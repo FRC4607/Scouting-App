@@ -22,7 +22,7 @@ let startTime = 0;
 let updateHandle: number | null = null; // The variable used to stop the timer counting
 const times = $ref(new Array<number>());
 
-const averageTime = $computed(() => times.length > 0 ? trunc(times.reduce((prev, current) => prev + current) / times.length) : "0.000")
+const averageTime = $computed(() => times.length > 0 ? trunc(times.reduce((prev, current) => prev + current) / times.length) : "0.000");
 // The exported value - reverse laps, then add the total elapsed time
 defineExpose({ index: useWidgetsStore().addWidgetValue(props.data, $$(averageTime)) });
 

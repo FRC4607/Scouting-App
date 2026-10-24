@@ -23,7 +23,7 @@ if (process.env.NODE_ENV === "production") {
       console.log("New content is available; reloading...");
       // Force the new service worker to activate immediately
       if (registration && registration.waiting) {
-        registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        registration.waiting.postMessage({ type: "SKIP_WAITING" });
       }
       // Reload the page to use the new content
       window.location.reload();

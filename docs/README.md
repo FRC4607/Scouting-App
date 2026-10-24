@@ -2,7 +2,7 @@
 
 ## Overview
 
-This app is a modified version of the [Black Hawks Scouting](https://github.com/FRC2834/blackhawks-scouting) app. The app is able to run in either a docker container or some other NodeJS compatible environment. It has integration with a MySQL database for external management and analysis along with a CSV export.
+This app is a modified version of the [Black Hawks Scouting](https://github.com/FRC2834/blackhawks-scouting) app. The app is able to run in either a docker container or some other NodeJS compatible environment. Scouted data can be submitted to a PostgreSQL database (through Knex and Objection) for external management and analysis, or exported as CSV.
 
 Powered by [Vue.js](https://vuejs.org) and [The Blue Alliance](https://thebluealliance.com).
 
@@ -11,43 +11,62 @@ Powered by [Vue.js](https://vuejs.org) and [The Blue Alliance](https://theblueal
 - Offline app and data storage
 - Works with most web browsers
 - Data transfer between devices via QR codes. (Requires a HTTPS connection)
-- MySQL database integration
-- Configurable without code changes by using pre-made widgets (see [config.md](docs/config.md) in docs)
+- PostgreSQL database integration (SQLite for local development)
+- Configurable without code changes by using pre-made widgets (see [config.md](config.md) in docs)
 
 ## Setup
 
+### Prerequisites
+
+- Node.js 24 or newer. (22 is the minimum the dependencies accept.)
+- A PostgreSQL server if you want to store scouting data centrally. Local development can use SQLite instead.
+- For Docker deploys: Docker, and a Docker Hub account with push access to the image named in the `docker-push` script in `package.json`.
+
+### Secrets and local configuration
+
+Three gitignored files hold the secrets. All three are compiled into the frontend bundle or the Docker image **at build time**. Nothing is read from environment variables or volumes while the app runs, so fill them in before building, and always build (including `docker build`) from a checkout that contains them.
+
+| File | Used by | Contents |
+| --- | --- | --- |
+| `.env.local` | Frontend build | `VITE_TBA_API_KEY=<key>`, The Blue Alliance read key. Inlined into the browser bundle. |
+| `backend/knexfile.ts` | Backend server and migrations | Database connection details per environment. The Docker image uses the `production` block. |
+| `imageServerConfig.ts` | Frontend build | WebDAV URL and credentials for the `pictureupload` widget. Only needed if a form uses that widget. Inlined into the browser bundle. |
+
+Because the TBA key and the WebDAV credentials ship to every browser that loads the app, use a read-only TBA key and a dedicated WebDAV app password that can only write to the upload folder.
+
+### Steps
+
 1. Obtain a Blue Alliance read API key from the [account page](https://www.thebluealliance.com/account).
-2. Create a file named `.env.local` in the root folder and inside of it put: `VITE_TBA_API_KEY=`***```your_api_key```***
+2. Create a file named `.env.local` in the root folder containing:
+   ```env
+   VITE_TBA_API_KEY=your_api_key
+   ```
 3. Install dependencies:
    ```bash
    npm run installPackages
    ```
-4. Setup the database. If `backend/knexfile.ts` does not exist, copy it from the example:
+4. Set up the database config. If `backend/knexfile.ts` does not exist, copy it from the example:
    ```bash
    cp backend/knexfile.example.ts backend/knexfile.ts
    ```
-   Then update `backend/knexfile.ts` with your database credentials. By default, the `development` environment uses SQLite. For PostgreSQL, update the `staging` or `production` section with your connection details.
-5. Run database migrations:
+   Then edit `backend/knexfile.ts`. The `development` block uses a local SQLite file through the `better-sqlite3` client and needs no changes. Put your PostgreSQL connection details in the `production` block (and `staging` if you use it).
+5. Run database migrations. Without `NODE_ENV` the knex scripts target the `development` block:
    ```bash
    npm run knex-migrate
    ```
-   If targeting a non-development environment (e.g. production), set `NODE_ENV` first:
+   To migrate a PostgreSQL database instead, use the environment-specific scripts:
    ```bash
-   # Linux/macOS
-   NODE_ENV=production npm run knex-migrate
-
-   # Windows PowerShell
-   $env:NODE_ENV = "production"; npm run knex-migrate
+   npm run knex-migrate:staging
+   npm run knex-migrate:production
    ```
-6. (Optional) If you plan to use the pictureupload widget, create a file named `imageServerConfig.ts` in the root folder:
-
-```ts
-export const imageServerConfig =  {
-    "server": "your hostname or IP (eg. host.com)",
-    "username": "your username",
-    "password": "your password"
-  }
-```
+6. (Optional) If a form uses the `pictureupload` widget, create `imageServerConfig.ts` in the root folder. `server` must be the full WebDAV base URL of the folder to upload into, not just a hostname. For Nextcloud it looks like this:
+   ```ts
+   export const imageServerConfig = {
+     "server": "https://cloud.example.com/remote.php/dav/files/<username>/<folder>/",
+     "username": "<username>",
+     "password": "<app password>"
+   };
+   ```
 
 ## Running the App
 
@@ -58,9 +77,13 @@ Start the frontend development server:
 npm run dev
 ```
 
-In a separate terminal, start the backend server:
+In a separate terminal, start the backend server. The server defaults to the `production` block of `backend/knexfile.ts`, so set `NODE_ENV=development` to use the local SQLite database instead:
 ```bash
-npm run dev:backend
+# Linux/macOS
+NODE_ENV=development npm run dev:backend
+
+# Windows PowerShell
+$env:NODE_ENV = "development"; npm run dev:backend
 ```
 
 - **Frontend**: http://localhost:5173/
@@ -86,9 +109,11 @@ npm run run
 npm run docker-build
 npm run docker-run
 
-# Build and push to Docker Hub
+# Build and push to Docker Hub (run `docker login` first with an account that can push to the image name in package.json)
 npm run docker-deploy
 ```
+
+The Dockerfile copies the working directory into the image, so the three secret files from [Setup](#secrets-and-local-configuration) must exist in the checkout you build from. The container sets `NODE_ENV=production`, runs `knex migrate:latest --env production` on start, and serves the app on port 4173. It keeps no state of its own; all scouting data lives in the PostgreSQL database named in `knexfile.ts`, so replacing the container with a newer image does not lose anything.
 
 ### Database Migrations
 
@@ -106,7 +131,7 @@ npm run knex-migrate
 
 ### Frontend
 
-Configuring the interface and data fields is easy and codeless! You just need to add widget configurations to a couple JSON files. Refer to [config.md](docs/config.md) in docs for details.
+Configuring the interface and data fields is easy and codeless! You just need to add widget configurations to a couple JSON files. Refer to [config.md](config.md) in docs for details.
 
 ### Backend
 
@@ -147,7 +172,7 @@ With internet often being unreliable at competitions, Black Hawks Scouting has t
 
 ### Security
 
-Black Hawks Scouting uses standard obfuscation techniques to isolate your TBA key from the app's source code. This makes it harder for users to access your key, but because the app runs entirely in the user's browser, it cannot completely hide the key.
+The TBA key from `.env.local` and the WebDAV credentials from `imageServerConfig.ts` are compiled into the JavaScript bundle in plain text. Anyone who can load the app can extract them, so use a read-only TBA key and a dedicated WebDAV app password limited to the upload folder. The database credentials in `backend/knexfile.ts` stay on the server inside the image and are never sent to browsers.
 
 The app also supports the security features of your browser, working even with HTTPS, tracking protection, and cookie blocking.
 

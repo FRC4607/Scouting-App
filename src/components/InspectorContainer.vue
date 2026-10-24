@@ -87,12 +87,12 @@ import InspectorTable from "./InspectorTable.vue";
 import { useWidgetsStore } from "@/common/stores";
 import Modal from "./ModalComponent.vue";
 
-import QrcodeVue from "qrcode.vue"
+import QrcodeVue from "qrcode.vue";
 
 import { QrcodeStream } from "vue-qrcode-reader";
 
 
-const windowSize = window.innerWidth
+const windowSize = window.innerWidth;
 const widgets = useWidgetsStore();
 let selectedIdx = $ref(0); // The index of the entry selected in the combobox
 

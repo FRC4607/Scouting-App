@@ -22,7 +22,7 @@
 
 <script setup lang="ts">
 // Logo
-const logoPath = import.meta.env.BASE_URL + 'assets/logo.png';
+const logoPath = import.meta.env.BASE_URL + "assets/logo.png";
 import { FetchError } from "@/common/shared";
 
 const version = APP_VERSION;
@@ -36,7 +36,7 @@ if (!fetchResult.ok) throw new FetchError("Configuration list", fetchResult);
 // Get text data, then convert to array
 const textData = await fetchResult.text();
 const list = $ref(textData.split("\n").map(value => value.trim()).filter(value => value.length > 0));
-console.log(list)
+console.log(list);
 </script>
 
 <style lang="postcss">

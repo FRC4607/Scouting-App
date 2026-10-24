@@ -83,15 +83,15 @@ const teamValues = $ref([1, 1, 1]);
 const teamResults = $ref([1, 2, 3]);
 const incap = $ref([false, false, false]);
 const rankings = $computed(() => {
-    let result: (number | boolean)[][] = [];
-    for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
-        const better = teamResults[a] <= teamResults[b] ? teamValues[a] : teamValues[b];
-        const worse = teamResults[a] <= teamResults[b] ? teamValues[b] : teamValues[a];
-        const level = Math.abs(teamResults[a] - teamResults[b]);
-        const incapLocal = incap[a] || incap[b];
-        result.push([better, worse, level, incapLocal])
-    }
-    return result;
+  const result: (number | boolean)[][] = [];
+  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+    const better = teamResults[a] <= teamResults[b] ? teamValues[a] : teamValues[b];
+    const worse = teamResults[a] <= teamResults[b] ? teamValues[b] : teamValues[a];
+    const level = Math.abs(teamResults[a] - teamResults[b]);
+    const incapLocal = incap[a] || incap[b];
+    result.push([better, worse, level, incapLocal]);
+  }
+  return result;
 });
 defineExpose({ index: useWidgetsStore().addWidgetValue(props.data, $$(rankings)) });
 </script>

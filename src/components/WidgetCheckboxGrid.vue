@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import { useWidgetsStore, WidgetValue } from "@/common/stores";
 import type { WidgetCheckboxGrid, Widget } from "../config.d.ts";
-import { computed } from "@vue/runtime-core";
+import { computed } from "vue";
 
 const props = defineProps<{
   data: WidgetCheckboxGrid,
@@ -17,12 +17,12 @@ const props = defineProps<{
 }>();
 
 
-let width = props.data.width ?? 0;
-let height = props.data.height ?? 0;
+const width = props.data.width ?? 0;
+const height = props.data.height ?? 0;
 
-let gridConstruct: boolean[][] = [];
+const gridConstruct: boolean[][] = [];
 for (let c = 0; c < width; c++) {
-  let column: boolean[] = []
+  const column: boolean[] = [];
   column.length = height;
   column.fill(false);
   gridConstruct.push(column);
@@ -36,7 +36,7 @@ useWidgetsStore().addWidgetValue(props.data as Widget, $$(value));
 
 
 const instanceWidgetStores: Array<WidgetValue> = useWidgetsStore().values;
-const stationColor = computed(() => { return instanceWidgetStores.find((widget: WidgetValue) => widget.name === "team_station")?.value.toString().match(/(BLUE)|(RED)/)?.[0] ?? "BLUE"; })
+const stationColor = computed(() => { return instanceWidgetStores.find((widget: WidgetValue) => widget.name === "team_station")?.value.toString().match(/(BLUE)|(RED)/)?.[0] ?? "BLUE"; });
 
 console.log(stationColor);
 
@@ -45,13 +45,13 @@ function exportData() {
   for (let column = 0; column < grid.length; column++) {
     // console.log(column);
     for (let row = 0; row < grid[column].length; row++) {
-      const cell = grid[stationColor.value == "BLUE" ? column : (grid.length - column - 1)][row]
+      const cell = grid[stationColor.value == "BLUE" ? column : (grid.length - column - 1)][row];
       if (cell) {
         scored |= Math.pow(2, (column * 9 + row));
       }
     }
   }
-  console.log(scored)
+  console.log(scored);
   return scored;
 }
 
@@ -72,13 +72,13 @@ function getImgSize(): Promise<{ width: number, height: number }> {
 }
 
 const dimensions = await getImgSize();
-const aspectRatio = dimensions.width / dimensions.height
+const aspectRatio = dimensions.width / dimensions.height;
 
 const offsets = computed(() => {
   return (props.data.topOffset ?? 0) * (200 / dimensions.height) + "px " +
     ((stationColor.value == "RED" ? props.data.leftOffset : props.data.rightOffset) ?? 0) * (200 / dimensions.width) + "px " +
     (props.data.bottomOffset ?? 0) * (200 / dimensions.height) + "px " +
-    ((stationColor.value == "RED" ? props.data.rightOffset : props.data.leftOffset) ?? 0) * (200 / dimensions.width) + "px"
+    ((stationColor.value == "RED" ? props.data.rightOffset : props.data.leftOffset) ?? 0) * (200 / dimensions.width) + "px";
 });
 
 </script>

@@ -2,16 +2,16 @@
 
 ## Table: `ranking_entries`
 
-> **Migration:** `20240307003853_create_ranking.ts`
+> **Migration:** `20261023000000_create_ranking_entries.ts`
 
-All fields are **NOT NULL**.
+All fields are **NOT NULL**. Each submitted comparison produces two rows (one per team compared), see `convertRanking` in `backend/src/conversions.ts`.
 
 | Column | DB Type | Description | Possible Values |
 |---|---|---|---|
 | `id` | integer (auto-increment) | Primary key | Auto-generated |
-| `better` | tinyint (unsigned) | Team number of the better robot | 1–32767 |
-| `worse` | tinyint (unsigned) | Team number of the worse robot | 1–32767 |
-| `diff` | tinyint (unsigned) | Score difference | 0–32767 |
-| `match` | tinyint (unsigned) | Match number | 1–32767 |
+| `better` | smallint (unsigned) | Team number of the better robot | 1–32767 |
+| `worse` | smallint (unsigned) | Team number of the worse robot | 1–32767 |
+| `diff` | smallint (unsigned) | Score difference | 0–32767 |
+| `match` | smallint (unsigned) | Match number | 1–32767 |
 | `incap` | boolean | Robot was incapacitated | `true` / `false` |
-| `ScoutedTime` | datetime | Timestamp of scouting entry | ISO datetime |
+| `scouted_time` | datetime | Timestamp of scouting entry | ISO datetime |

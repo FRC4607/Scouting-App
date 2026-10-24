@@ -89,7 +89,7 @@ let eventKey = $ref(widgets.teamSelectionConfig.eventKey || tba.eventCode || "")
 const matchLevel = $ref(0);
 const matchNumber = $ref(1);
 let selectedTeam = $ref(0);
-let selectedPitTeam = $ref(0);
+const selectedPitTeam = $ref(0);
 
 const teamNumberManual = $ref(1);
 const teamColorManual = $ref("Red");

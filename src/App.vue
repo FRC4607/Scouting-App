@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import ErrorList from "@/components/ErrorList.vue";
 import { onErrorCaptured } from "vue";
-import { reportError } from "@/common/stores"
+import { reportError } from "@/common/stores";
 
 const errors = $ref(new Array<string>());
 

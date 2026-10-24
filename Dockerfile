@@ -1,5 +1,5 @@
-# Base image for nodejs (LTS)
-FROM node:lts
+# Base image for nodejs (krypton v24)
+FROM node:krypton
 
 # Create app directory
 WORKDIR /usr/src/app

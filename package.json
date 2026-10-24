@@ -1,14 +1,14 @@
 {
   "name": "cis-scouting",
-  "version": "2026.2.0",
+  "version": "2026.2.1",
   "private": true,
-  "engine": {
+  "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
     "serve": "vite preview --host",
     "build-static": "vite build",
-    "lint": "eslint --ext .js,.ts,.vue --ignore-path .gitignore --fix src",
+    "lint": "eslint --fix src",
     "dev": "vite --host",
     "dev:backend": "cd backend && npm run buildAndRun",
     "dev:all": "npm run dev & npm run dev:backend",
@@ -32,77 +32,47 @@
     "knex-status:production": "cd backend && npx knex migrate:status --env production"
   },
   "dependencies": {
-    "@fortawesome/fontawesome-svg-core": "^7.2.0",
-    "@fortawesome/free-brands-svg-icons": "^7.2.0",
-    "@fortawesome/free-regular-svg-icons": "^7.2.0",
-    "@fortawesome/free-solid-svg-icons": "^7.2.0",
-    "@fortawesome/vue-fontawesome": "^3.1.3",
-    "@types/lodash": "^4.17.24",
-    "@types/node": "25.5.2",
-    "@vueuse/core": "^14.2.1",
+    "@fortawesome/fontawesome-svg-core": "^7.3.1",
+    "@fortawesome/free-brands-svg-icons": "^7.3.1",
+    "@fortawesome/free-regular-svg-icons": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/vue-fontawesome": "^3.3.3",
+    "@types/lodash": "^4.17.27",
+    "@types/node": "26.6.5",
+    "@vue/devtools-api": "^8.2.1",
+    "@vueuse/core": "^15.0.0",
+    "ajv": "^8.20.0",
     "buffer": "^6.0.3",
-    "pinia": "^3.0.4",
-    "qrcode.vue": "^3.8.1",
+    "lodash": "^4.18.1",
+    "pinia": "^4.1.0",
+    "qrcode.vue": "^3.11.0",
     "register-service-worker": "^1.7.2",
-    "vue": "^3.5.32",
+    "vue": "^3.5.44",
     "vue-qrcode-reader": "^5.7.3",
-    "vue-router": "^5.0.4",
-    "webdav": "^5.9.0"
+    "vue-router": "^5.4.0",
+    "webdav": "^5.11.0"
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "^8.58.0",
-    "@typescript-eslint/parser": "^8.58.0",
-    "@vitejs/plugin-vue": "^6.0.5",
-    "@vue-macros/reactivity-transform": "^3.1.2",
-    "@vue/cli-plugin-pwa": "~5.0.9",
-    "@vue/eslint-config-typescript": "^14.7.0",
-    "autoprefixer": "^10.4.27",
+    "@eslint/js": "^10.0.1",
+    "@typescript-eslint/eslint-plugin": "^8.72.0",
+    "@typescript-eslint/parser": "^8.72.0",
+    "@vitejs/plugin-vue": "^6.0.10",
+    "@vue-macros/reactivity-transform": "^3.1.4",
+    "@vue/eslint-config-typescript": "^14.9.0",
+    "autoprefixer": "^10.6.1",
     "common-types": "^1.33.2",
-    "eslint": "^10.2.0",
-    "eslint-plugin-vue": "^10.8.0",
-    "json-schema-to-typescript": "^15.0.4",
-    "npm-check-updates": "^19.6.6",
-    "pm2": "^6.0.14",
-    "postcss": "^8.5.8",
-    "postcss-nested": "^7.0.2",
-    "postcss-preset-env": "^11.2.0",
-    "typescript": "~6.0.2",
-    "vite": "^7.3.1",
-    "vite-plugin-live-reload": "^3.1.0",
-    "vite-plugin-pwa": "^1.2.0"
-  },
-  "eslintConfig": {
-    "root": true,
-    "extends": [
-      "@vue/typescript/recommended",
-      "eslint:recommended",
-      "plugin:vue/vue3-essential"
-    ],
-    "globals": {
-      "$$": "readonly",
-      "$": "readonly",
-      "$computed": "readonly",
-      "$customRef": "readonly",
-      "$ref": "readonly",
-      "$shallowRef": "readonly",
-      "$toRef": "readonly",
-      "APP_VERSION": "readonly"
-    },
-    "parserOptions": {
-      "ecmaVersion": "latest"
-    },
-    "rules": {
-      "no-unused-vars": "off",
-      "@typescript-eslint/no-unused-vars": "error",
-      "no-console": "warn",
-      "no-debugger": "warn",
-      "quotes": [
-        "warn",
-        "double",
-        {
-          "avoidEscape": true
-        }
-      ]
-    }
+    "eslint": "^10.13.0",
+    "eslint-plugin-vue": "^10.11.1",
+    "globals": "^17.13.0",
+    "json-schema-to-typescript": "^16.0.0",
+    "npm-check-updates": "^23.1.1",
+    "pm2": "^7.1.1",
+    "postcss": "^8.5.31",
+    "postcss-nested": "^9.0.1",
+    "postcss-preset-env": "^11.6.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.5",
+    "vite-plugin-live-reload": "^4.0.0",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }
