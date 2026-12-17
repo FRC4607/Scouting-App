@@ -18,7 +18,7 @@ Powered by [Vue.js](https://vuejs.org) and [The Blue Alliance](https://theblueal
 
 ### Prerequisites
 
-- Node.js 24 or newer. (22 is the minimum the dependencies accept.)
+- Node.js 26.15.1 or newer.
 - A PostgreSQL server if you want to store scouting data centrally. Local development can use SQLite instead.
 - For Docker deploys: Docker, and a Docker Hub account with push access to the image named in the `docker-push` script in `package.json`.
 

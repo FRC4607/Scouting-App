@@ -1,5 +1,5 @@
-# Base image for nodejs (krypton v24)
-FROM node:krypton
+# Base image for nodejs (lithium v26)
+FROM node:lithium
 
 # Create app directory
 WORKDIR /usr/src/app
