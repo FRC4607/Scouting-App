@@ -24,6 +24,22 @@ export const icons = {
   rank: "M4 20v-6h5v6M9.5 20V5h5v15M15 20v-9h5v9",
   heading: "M6 5v14M18 5v14M6 12h12",
   note: "M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h4",
+  stat: "M4 19h16M6 15l4-5 3 3 5-7",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01",
+  table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
+  grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  archive: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
+  redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
+  lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
+  look: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2.2-.6-1.4.3-2.8 2-2.8H18a3 3 0 0 0 3-3c0-5.5-4-10-9-10zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01",
+  history: "M4 5v5h5M4.6 10A8 8 0 1 1 4 13M12 8v4l3 2",
+  phone: "M7 3h10v18H7zM11 17.5h2",
+  tablet: "M4 4h16v16H4zM11 17h2",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
 };
 export type IconName = keyof typeof icons;
 

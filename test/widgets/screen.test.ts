@@ -51,11 +51,11 @@ test("eight big buttons fit on a phone of 320 by 568 px in every look, each at l
           const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect();
           return a.top >= b.top && a.bottom <= b.bottom && a.left >= b.left && a.right <= b.right;
         };
-        const tiles = [...document.querySelectorAll(".tile")];
+        const keys = [...document.querySelectorAll(".big-key")];
         return {
-          count: tiles.length,
-          high: tiles.every(tile => tile.getBoundingClientRect().height >= 44),
-          inSight: tiles.every(tile => isInside(tile, body) && isInside(tile.querySelector(".tile-value")!, tile)),
+          count: keys.length,
+          high: keys.every(key => key.getBoundingClientRect().height >= 44),
+          inSight: keys.every(key => isInside(key, body) && isInside(key.querySelector(".big-key-value")!, key)),
           scrolls: body.scrollHeight > body.clientHeight || document.documentElement.scrollHeight > innerHeight,
         };
       });
@@ -69,7 +69,7 @@ test("a short label on a big button is never cut, whatever the size of the lette
     for (const [width, height] of [[320, 568], [667, 375]] as const)
       for (const letters of ["100%", "150%", "200%"]) {
         await resize(page, width, height, letters);
-        const cut = await page.locator(".tile-label").evaluateAll(all => all.filter(label => label.scrollHeight > label.clientHeight + 1).map(label => label.textContent));
+        const cut = await page.locator(".big-key-label").evaluateAll(all => all.filter(label => label.scrollHeight > label.clientHeight + 1).map(label => label.textContent));
         assert.deepEqual(cut, [], [look, width, letters].join(" "));
       }
   }
@@ -82,9 +82,9 @@ test("big buttons fill the place they are given, up to the last pixel", async ()
       await resize(page, width, height);
       const rest = await page.evaluate(() => {
         const place = document.querySelector(".screen-body")!.getBoundingClientRect();
-        const tiles = [...document.querySelectorAll(".tile")].map(tile => tile.getBoundingClientRect());
+        const keys = [...document.querySelectorAll(".big-key")].map(key => key.getBoundingClientRect());
         // Each one with its share of the 8 px between them, and the place without the 10 px at its edges
-        const area = tiles.reduce((sum, tile) => sum + (tile.width + 8) * (tile.height + 8), 0);
+        const area = keys.reduce((sum, key) => sum + (key.width + 8) * (key.height + 8), 0);
         return Math.abs(area / ((place.width - 12) * (place.height - 12)) - 1);
       });
       assert.ok(rest < 0.01, form + " on " + width + " leaves " + (rest * 100).toFixed(1) + " percent");

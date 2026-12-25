@@ -4,10 +4,10 @@ import { computed, ref, useTemplateRef } from "vue";
 import type { ChangeSettings } from "../../shared/api.ts";
 import { seatName, SEATS, sideOf } from "../../shared/schedule.ts";
 import type { Seat } from "../../shared/types.ts";
-import Ask from "./Ask.vue";
-import Said from "./Said.vue";
-import { change, status } from "./status.ts";
-import { useWork } from "./work.ts";
+import Ask from "../common/Ask.vue";
+import Outcome from "../common/Outcome.vue";
+import { change, status } from "../common/status.ts";
+import { useWork } from "../common/work.ts";
 
 const address = location.host;
 
@@ -77,7 +77,7 @@ function forget(said = "") {
       <button type="submit" class="key" :aria-disabled="busy">{{ busy ? "One moment" : "Save names" }}</button>
       <button type="button" class="key" @click="forget()">Undo</button>
     </div>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
   </form>
 </template>
 

@@ -3,16 +3,16 @@
 import { computed, ref, useTemplateRef } from "vue";
 import type { ChangeSettings, Status } from "../../shared/api.ts";
 import { list } from "../../shared/text.ts";
+import Ask from "../common/Ask.vue";
+import Outcome from "../common/Outcome.vue";
+import { change, status } from "../common/status.ts";
+import { saveFile, useWork } from "../common/work.ts";
 import { fetchTable } from "../phone/api.ts";
-import Ask from "./Ask.vue";
 import Copy from "./Copy.vue";
-import Said from "./Said.vue";
-import { change, status } from "./status.ts";
 import { isMarked } from "./words.ts";
-import { saveFile, useWork } from "./work.ts";
 
-/** Also those that are off the phones, because their reports stay. */
-const forms = computed(() => status.value!.designs.filter(design => design.kind === "form"));
+/** Also those that are off the phones, because their reports stay. One that was never published has no table yet. */
+const forms = computed(() => status.value!.designs.filter(design => design.kind === "form" && design.versions));
 
 /* ---------- files ---------- */
 
@@ -53,6 +53,12 @@ const tables = computed(() => forms.value.map(form => form.slug + "_reports"));
 
 <template>
   <div class="card stack">
+    <h3>Every report</h3>
+    <p>Find a report, correct it or leave it out. What the scout has said is kept.</p>
+    <div class="keys"><a class="key" href="/reports">All reports</a></div>
+  </div>
+
+  <div class="card stack">
     <h3>Files for a spreadsheet</h3>
     <label for="table-event"><b>Which event</b></label>
     <span class="field"><select id="table-event" :value="event" @change="picked = ($event.target as HTMLSelectElement).value">
@@ -64,7 +70,7 @@ const tables = computed(() => forms.value.map(form => form.slug + "_reports"));
         {{ form.title }} as CSV
       </button>
     </div>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
   </div>
 
   <div class="card stack">
@@ -86,7 +92,7 @@ const tables = computed(() => forms.value.map(form => form.slug + "_reports"));
         Switch off all links that were ever made? Spreadsheets that read them get nothing new after that.
       </Ask>
     </div>
-    <Said :outcome="switchedOff" />
+    <Outcome :outcome="switchedOff" />
   </div>
 
   <!-- Nothing secret stands here. -->

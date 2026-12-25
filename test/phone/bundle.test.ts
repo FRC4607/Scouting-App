@@ -11,7 +11,7 @@ import {
 import type { World } from "../help/phone/server.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin, fresh } = stage(5324);
+const { begin, fresh } = stage();
 const session = (page: Page) => page.evaluate(() => window.phone.session.value);
 const refresh = (page: Page) => page.evaluate(() => window.phone.refresh());
 const matchVersion = (page: Page) => page.evaluate(() => window.phone.bundle.value!.designs.find(d => d.slug === "match")?.live.number);

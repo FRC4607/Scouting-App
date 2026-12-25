@@ -20,22 +20,31 @@ type Work<T> = (desk: Desk) => Promise<T> | T;
 
 export const read = <T>(work: Work<T>): Promise<T> => twice(work, "readonly", "relaxed");
 
-let line: Promise<unknown> = Promise.resolve();
-let hungAt = -Infinity; // when the storage last gave no answer
-
 /**
  * All of the work happens or none of it, and nobody gets in between. Resolves when the browser has confirmed it.
  * With "strict" that means it is on disk. Errors come with a sentence for the scout.
  */
-export function write<T>(work: Work<T>, durability: "relaxed" | "strict" = "relaxed"): Promise<T> {
+export const write = <T>(work: Work<T>, durability: "relaxed" | "strict" = "relaxed"): Promise<T> =>
+  inLine(() => twice(work, "readwrite", durability));
+
+/**
+ * For copies of what the server has, such as the reports of all other phones. When there is no room left for one, it is not stored, and the
+ * room that is kept for reports stays as it is. Nobody is told, because the server has it and can send it again.
+ */
+export const keepCopy = (work: Work<unknown>): Promise<void> => inLine(() => once(work, "readwrite", "relaxed")).then(() => {}, () => {});
+
+let line: Promise<unknown> = Promise.resolve();
+let hungAt = -Infinity; // when the storage last gave no answer
+
+/** One after the other. When a tap has to be stored a second time, it must not land on top of the next one. */
+function inLine<T>(store: () => Promise<T>): Promise<T> {
   const asked = performance.now();
-  // One after the other. When a tap has to be stored a second time, it must not land on top of the next one.
   const mine = line.then(() => {
     // Whoever waited behind a write that got no answer is told at once. Each would wait as long again, and the last one for minutes.
     if (asked < hungAt) throw new Error(NOT_STORED);
-    return twice(work, "readwrite", durability);
+    return store();
   });
-  line = mine.catch(e => { if (gotNoAnswer(e.cause)) hungAt = performance.now(); });
+  line = mine.catch(e => { if (gotNoAnswer(e) || gotNoAnswer(e.cause)) hungAt = performance.now(); });
   return mine;
 }
 

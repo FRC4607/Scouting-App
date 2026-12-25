@@ -1,11 +1,11 @@
 // Loads teams and matches from The Blue Alliance, which knows the schedule of every official event.
 import { isOn } from "../shared/schedule.ts";
-import { clean } from "../shared/text.ts";
+import { clean, isObject } from "../shared/text.ts";
 import type { Match, Team } from "../shared/types.ts";
 import { activeEvent, loadedBefore, saveLoaded, type Loaded, type LoadedBefore } from "./db/events.ts";
 import type { Db } from "./db/open.ts";
 import { refuse } from "./errors.ts";
-import { isDay, isMatchKey, isObject, isText, objectsIn } from "./read.ts";
+import { isDay, isMatchKey, isText, objectsIn } from "./read.ts";
 
 export const BLUE_ALLIANCE = "https://www.thebluealliance.com/api/v3";
 

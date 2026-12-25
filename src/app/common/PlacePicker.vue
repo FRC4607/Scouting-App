@@ -10,19 +10,23 @@ import { matchesOf, matchOf, placeName, timeOf } from "./lookup.ts";
 import SixRobots from "./SixRobots.vue";
 import { matchKey, teamFrom } from "./typed.ts";
 
-const { about, place, event, action } = defineProps<{
+const { about, place, event, action, events } = defineProps<{
   about: About;
   place: Place; // what stands there at first
   event: string; // key of the event it belongs to
   action: "Start" | "Change to"; // what the button does
+  events?: { key: string; name: string }[]; // where an admin can move it
 }>();
 const emit = defineEmits<{ pick: [place: Place & { event: string }] }>();
 
 /* ---------- event ---------- */
 
 const inEvent = ref(event);
-/** A phone that missed the switch to this event has put its first reports under the one before. */
-const active = computed(() => (bundle.value?.event?.key === event ? null : bundle.value?.event));
+/** A phone that missed the switch to the active event has put its first reports under the one before. */
+const choices = computed(() => {
+  const active = bundle.value?.event;
+  return events ?? (active && active.key !== event ? [{ key: event, name: event }, active] : []);
+});
 
 /* ---------- match ---------- */
 
@@ -90,12 +94,11 @@ function done() {
 
 <template>
   <form @submit.prevent="done">
-    <label v-if="active" class="labeled">
+    <label v-if="choices.length" class="labeled">
       Event
       <span class="field">
         <select v-model="inEvent" name="event">
-          <option :value="event">{{ event }}</option>
-          <option :value="active.key">{{ active.name }}</option>
+          <option v-for="{ key, name } in choices" :key="key" :value="key">{{ name }}</option>
         </select>
       </span>
     </label>

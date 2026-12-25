@@ -5,7 +5,7 @@ import type { Page } from "playwright-core";
 import { allSent, look, open, openPage, save, start, tap, until } from "../help/phone/scout.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const here = stage(5325, "allow"), { begin, fresh } = here;
+const here = stage("allow"), { begin, fresh } = here;
 const release = (page: Page) => page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name="release"]')!.content);
 /** The scout looks at another app and comes back. That is when this one looks for updates. */
 const comeBack = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));

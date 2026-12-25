@@ -1,7 +1,7 @@
 // Joining, the team code, the cookie, personal links, and who may do and see what.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Status } from "../../src/shared/api.ts";
+import type { Bundle, Status } from "../../src/shared/api.ts";
 import { uuid } from "../../src/shared/text.ts";
 import { makeInvite } from "../../src/server/db/people.ts";
 import { saveSetting, setting } from "../../src/server/db/settings.ts";
@@ -25,7 +25,7 @@ onBoth("a phone joins with the team code in any spelling and stays signed in for
     const joined = await phone.call("POST", "/api/join", body);
     assert.equal(joined.status, 200, code);
     const { device, installation, ...me } = joined.body;
-    assert.deepEqual([me, typeof device, typeof installation], [{ name: "Avery", admin: false }, "string", "string"]);
+    assert.deepEqual([me, typeof device, typeof installation], [{ name: "Avery", admin: false, adminUntil: null }, "string", "string"]);
     assert.match(joined.headers.get("set-cookie")!, /^device=[^;]+; Max-Age=34560000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
     assert.equal((await phone.call("GET", "/api/bundle")).status, 200);
   }
@@ -74,11 +74,12 @@ onBoth("a first name that another phone has already is asked about once", async 
 
 onBoth("Setup hears how many reports are not finished on each phone, and is spared the list of all it holds", async db => {
   const { phone, admin, report } = await makeApp(db), scout = await phone("Mia"), boss = await admin(), sent = await held(await report());
-  await scout.call("POST", "/api/hello", { reports: [sent], unfinished: 2 });
+  const begun = { id: "r_begun_1", form: sent.form, event: sent.event, match: "qm2", team: "9974", seat: "blue1" };
+  await scout.call("POST", "/api/hello", { reports: [sent], begun: [begun, begun] });
   const mia = async () => (await boss.call<Status>("GET", "/api/admin/status")).body.devices.find(d => d.name === "Mia")!;
   assert.deepEqual([(await mia()).waiting, (await mia()).unfinished, "holds" in (await mia())], [1, 2, false]);
-  assert.deepEqual((await db.query("select holds from app.devices where name = 'Mia'"))[0]!.holds, [sent], "the server knows it all the same");
-  for (const odd of [undefined, "many", -1, 1.5]) await scout.call("POST", "/api/hello", { unfinished: odd });
+  assert.deepEqual((await db.query("select holds from app.devices where name = 'Mia'"))[0]!.holds, [sent, ...[begun, begun].map(one => ({ ...one, begun: true }))], "the server knows it all the same");
+  for (const odd of [undefined, "many", -1, [1.5, null]]) await scout.call("POST", "/api/hello", { begun: odd });
   assert.equal((await mia()).unfinished, 0);
 });
 
@@ -152,7 +153,7 @@ onBoth("a scout cannot use any address for admins", async db => {
   const addresses = [
     ["GET", "/api/admin/status"], ["POST", "/api/admin/event"], ["PUT", "/api/admin/event"], ["PUT", "/api/admin/settings"],
     ["POST", "/api/admin/invites"], ["DELETE", "/api/admin/devices/x"], ["GET", "/api/admin/designs/match"],
-    ["POST", "/api/admin/designs/match/try"], ["POST", "/api/admin/designs/match/publish"], ["PUT", "/api/admin/fixes/" + uuid()],
+    ["POST", "/api/admin/designs"], ["DELETE", "/api/admin/designs/match"], ["PUT", "/api/admin/designs/match"], ["POST", "/api/admin/designs/match/edits"], ["POST", "/api/admin/designs/match/publish"], ["PUT", "/api/admin/fixes/" + uuid()],
     ["GET", "/export/match.csv"],
   ] as const;
   for (const [method, path] of addresses) {
@@ -260,4 +261,28 @@ onBoth("another web page cannot change anything, our own pages and programs can"
     (await scout.call("GET", "/api/bundle", undefined, { "sec-fetch-site": "cross-site" })).status, 200,
     "reading changes nothing, and other pages cannot see the answer",
   );
+});
+
+onBoth("a shared tablet can be an admin for two hours, cannot make others admins, and gives it back", async db => {
+  const { admin, phone } = await makeApp(db), boss = await admin("Sam"), tablet = await phone("Tablet 4"), scout = await phone("Mia");
+  const idOf = async (name: string) => (await boss.call<Status>("GET", "/api/admin/status")).body.devices.find(device => device.name === name)!.id;
+  const me = async () => (await tablet.call<Bundle>("GET", "/api/bundle")).body.me, id = await idOf("Tablet 4");
+  const lend = (who: Phone, lend: unknown, device = id) => who.call<Status>("PUT", "/api/admin/devices/" + device, { lend });
+  assert.equal((await lend(scout, true)).status, 403);
+  const { body } = await lend(boss, true), until = body.devices.find(device => device.id === id)!.adminUntil!;
+  assert.ok(Math.abs(Date.parse(until) - Date.now() - 2 * 3600_000) < 60_000);
+  assert.deepEqual([(await me()).admin, (await me()).adminUntil], [true, until]);
+  assert.equal((await tablet.call("GET", "/api/admin/status")).status, 200);
+  assert.equal((await tablet.call("POST", "/api/admin/invites", { name: "Me" })).status, 403);
+  assert.equal((await lend(tablet, true, await idOf("Mia"))).status, 403);
+  await tablet.call("POST", "/api/join", { code: await setting(db, "teamCode"), name: "Tablet 4", installation: tablet.installation });
+  assert.equal((await me()).admin, false, "whoever joins again begins as a scout, and not as an admin for good");
+
+  await lend(boss, true);
+  assert.deepEqual([(await tablet.call("POST", "/api/leave", {})).body.admin, (await me()).admin], [false, false]);
+  await lend(boss, true);
+  await db.query("update app.devices set admin_until = now() - interval '1 second' where id = $1", [id]);
+  assert.deepEqual([(await me()).admin, (await tablet.call("GET", "/api/admin/status")).status], [false, 403], "after two hours it is over by itself");
+  for (const [device, what, status] of [[await idOf("Sam"), true, 404], ["d_nothing", true, 404], [id, "yes", 400]] as const) assert.equal((await lend(boss, what, device)).status, status);
+  assert.equal((await boss.call("POST", "/api/leave", {})).status, 409);
 });

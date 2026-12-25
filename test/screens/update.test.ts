@@ -5,7 +5,7 @@ import type { Page } from "playwright-core";
 import { chipSays, join, named, press, reportsBy, shows, title } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 
-const here = stage({ port: 5343 });
+const here = stage();
 after(() => assert.deepEqual(here.problems, []));
 
 const isStored = (page: Page) => page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });

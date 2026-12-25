@@ -88,8 +88,8 @@ test("the edge of a big button counts too", async () => {
 
 test("a tap into the gap between two big buttons counts for one of them", async () => {
   // Chrome moves a finger to the nearest button by itself, Safari does not. A mouse is never moved, so it shows the difference.
-  const page = await openForm("eight", {}, { width: 320, height: 568 }), tiles = page.locator(".tile");
-  const [first, right, below] = await Promise.all([0, 1, 2].map(async n => (await tiles.nth(n).boundingBox())!));
+  const page = await openForm("eight", {}, { width: 320, height: 568 }), keys = page.locator(".big-key");
+  const [first, right, below] = await Promise.all([0, 1, 2].map(async n => (await keys.nth(n).boundingBox())!));
   await page.mouse.click((first!.x + first!.width + right!.x) / 2, first!.y + 20);
   await page.mouse.click(first!.x + 20, (first!.y + first!.height + below!.y) / 2);
   const { q_counter_auto_cycles: a, q_counter_teleop_cycles: b, q_counter_auto_high: c } = await stored();

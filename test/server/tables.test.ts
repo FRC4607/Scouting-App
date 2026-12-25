@@ -228,7 +228,7 @@ onBoth("the table for a spreadsheet has everything in today's words, in the orde
 
 test("no text in a table can start a formula, whatever stands before it", () => {
   const empty = { event: "", match: null, team: null, seat: null, outcome: "played", savedAt: "", untapped: [], answers: {} };
-  const row = { number: 1, counted: true, form_version: 1, problems: {} };
+  const row = { form_version: 1, problems: {} };
   const table = (scout: string) => csvOf([], [{ ...row, report: { ...empty, scout } as unknown as Report }], true);
   const wideSpace = String.fromCharCode(0xa0);
   for (const text of ["=1+1", "+1+1", "-1+1", "@SUM(1)", " =1+1", "\n=1+1", "\t=1+1", "\r\n =1+1", wideSpace + "=1+1", "-1.5.2-cmd"])

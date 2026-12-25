@@ -8,7 +8,7 @@ import { startChrome } from "../help/browser.ts";
 import { Day } from "../help/phone/day.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const here = stage(5327);
+const here = stage();
 const { DAY, DAYS = "150" } = process.env;
 const days = DAY ? [Number(DAY)] : Array.from({ length: Number(DAYS) }, (_, i) => i + 1);
 

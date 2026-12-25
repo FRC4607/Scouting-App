@@ -3,12 +3,13 @@
 import { computed, ref, useTemplateRef, watch } from "vue";
 import type { ChangeSettings, LoadEvent } from "../../../shared/api.ts";
 import { isOn } from "../../../shared/schedule.ts";
-import Ask from "../Ask.vue";
-import Question from "../Question.vue";
-import Said from "../Said.vue";
-import { change, now, status } from "../status.ts";
-import { ago, dayOf, daysInWords, isMarked, sizeOf } from "../words.ts";
-import { focusOn, useWork, type Outcome } from "../work.ts";
+import Ask from "../../common/Ask.vue";
+import Confirm from "../../common/Confirm.vue";
+import Outcome from "../../common/Outcome.vue";
+import { change, now, status } from "../../common/status.ts";
+import { ago, dayOf, daysInWords } from "../../common/times.ts";
+import { focusOn, useWork, type Feedback } from "../../common/work.ts";
+import { isMarked, sizeOf } from "../words.ts";
 import { draftOf, newDraft, type Draft } from "./draft.ts";
 import TypeEvent from "./TypeEvent.vue";
 
@@ -39,7 +40,7 @@ async function use(key: string) {
 
 /* ---------- from The Blue Alliance ---------- */
 
-const key = ref(""), isAsking = ref(false), loaded = ref<Outcome | null>(null);
+const key = ref(""), isAsking = ref(false), loaded = ref<Feedback | null>(null);
 const input = useTemplateRef<HTMLInputElement>("input");
 
 function askToLoad() {
@@ -111,7 +112,7 @@ function stopTyping(said = "") {
         <button type="button" class="key" @click="type(draftOf(event))">Change by hand</button>
       </div>
     </template>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
   </div>
 
   <div class="card stack">
@@ -151,10 +152,10 @@ function stopTyping(said = "") {
         ></span>
         <button type="submit" class="key">Load</button>
       </div>
-      <Question v-else :yes="'Load ' + key" no="Not now" :work="load" @close="answered">
+      <Confirm v-else :yes="'Load ' + key" no="Not now" :work="load" @close="answered">
         Load {{ key }} and make it the active event? Every phone switches to it.
-      </Question>
-      <Said :outcome="loaded" />
+      </Confirm>
+      <Outcome :outcome="loaded" />
     </form>
     <button v-if="!draft" type="button" class="link" @click="type(newDraft(dayOf(new Date(now))))">Type a new event by hand</button>
   </div>

@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { icons } from "../../src/app/style/icons.ts";
 import { contrast, lookVars } from "../../src/app/style/look.ts";
+import { LOOKS } from "../../src/app/style/looks.ts";
+import startLook from "../../src/server/start/look.json" with { type: "json" };
 import { widgets } from "../../src/widgets/index.ts";
 import { looks } from "../help/samples.ts";
 
@@ -26,6 +28,7 @@ test("the words on the accent are black or white and readable on every color an 
 test("all three looks are readable, also what is wrong and what is selected", () => {
   const pairs = ["ink on ground", "ink on panel", "soft on ground", "soft on panel", "panel on ink", "on-accent on accent", "wrong on panel"];
   for (const [name, look] of Object.entries(looks)) {
+    assert.equal(look.preset, name, "the editor finds by it which one a team has");
     const color = lookVars(look);
     for (const pair of pairs) {
       const [words, ground] = pair.split(" on ");
@@ -38,13 +41,16 @@ test("white is readable on the red and the blue of the alliances", () => {
   for (const side of ["--red", "--blue"]) assert.ok(contrast("#ffffff", inCss(side)!) >= 4.5, side);
 });
 
-test("a phone that has not joined yet wears the look from start/look.json", () => {
+test("a new server and a phone that has not joined yet both wear Dunes", () => {
+  const { kind, app, logo, ...look } = startLook;
+  assert.deepEqual(look, LOOKS.dunes.look);
   for (const [name, value] of Object.entries(lookVars(looks.dunes))) assert.equal(inCss(name), value, name);
 });
 
 test("every widget has a drawing and an icon", () => {
   for (const widget of widgets.values()) {
-    assert.ok(existsSync("src/widgets/" + widget.type + ".vue"), widget.type);
+    const drawings = ["src/widgets/", "src/widgets/results/"].map(folder => folder + widget.type + ".vue"); // of a form, or of a result screen
+    assert.ok(drawings.some(drawing => existsSync(drawing)), widget.type);
     assert.ok(widget.icon in icons, widget.icon);
   }
 });

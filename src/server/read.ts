@@ -1,15 +1,15 @@
 // Reads what comes from outside. Nothing here trusts a type, because anybody can send anything. What does not fit is refused
 // with a sentence that says what to do. Only reports and published versions are never refused, see upload.ts.
 import type { Context } from "hono";
-import type { Held, Hello, Publish, SendFix, TypeEvent } from "../shared/api.ts";
+import type { Begun, Held, Hello, Publish, SendFix, TypeEvent } from "../shared/api.ts";
+import type { Sent } from "../shared/draft.ts";
 import { SEATS } from "../shared/schedule.ts";
-import { clean } from "../shared/text.ts";
+import { clean, isObject } from "../shared/text.ts";
 import type { Seat } from "../shared/types.ts";
 import { refuse } from "./errors.ts";
 
 type Body = Record<string, unknown>;
 
-export const isObject = (x: unknown): x is Body => typeof x === "object" && x !== null && !Array.isArray(x);
 export const isText = (x: unknown, most = 200): x is string => typeof x === "string" && x.length <= most;
 export const objectsIn = (x: unknown): Body[] => (Array.isArray(x) ? x.filter(isObject) : []);
 
@@ -52,18 +52,21 @@ export function readPerson({ name, installation }: Body): { name: string; instal
 }
 
 /** Takes only what makes sense. A phone with an odd list still has to get an answer. name is the one the server knows so far. */
-export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" | "versions" | "reports" | "photos" | "unfinished"> {
+export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" | "versions" | "reports" | "photos" | "begun"> {
   const text = (x: unknown) => (isText(x) ? x : ""), place = (x: unknown) => (isText(x) ? x : null);
-  const report = (r: Body): Held => ({
+  const begun = (r: Body): Begun => ({
     id: text(r.id),
-    revision: Number.isInteger(r.revision) ? (r.revision as number) : 0,
-    hash: text(r.hash),
     form: text(r.form),
-    version: text(r.version),
     event: text(r.event),
     match: place(r.match),
     team: place(r.team),
     seat: place(r.seat) as Held["seat"],
+  });
+  const report = (r: Body): Held => ({
+    ...begun(r),
+    revision: Number.isInteger(r.revision) ? (r.revision as number) : 0,
+    hash: text(r.hash),
+    version: text(r.version),
   });
   return {
     app: text(body.app),
@@ -71,16 +74,25 @@ export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" 
     versions: Array.isArray(body.versions) ? body.versions.filter(id => isText(id)) : [],
     reports: objectsIn(body.reports).map(report),
     photos: objectsIn(body.photos).map(p => ({ id: text(p.id), report: text(p.report), sha256: text(p.sha256) })),
-    unfinished: Number.isInteger(body.unfinished) ? Math.min(Math.max(0, body.unfinished as number), 1e6) : 0,
+    begun: objectsIn(body.begun).map(begun),
   };
 }
 
 /* ---------- what admins send ---------- */
 
 /** The document itself is checked where it is published, see doc.ts. */
-export function readPublish({ doc, base, same, note }: Body): Publish {
+export function readPublish({ doc, base, same, note, edits }: Body): Publish {
   const confirmed = objectsIn(same).filter((s): s is { key: string; now: string } => isText(s.key) && isText(s.now, 1000));
-  return { doc: doc as Publish["doc"], base: isText(base) ? base : null, note: isText(note, 500) ? note : "", same: confirmed };
+  return {
+    doc: doc as Publish["doc"], base: isText(base) ? base : null, note: isText(note, 500) ? note : "", same: confirmed,
+    edits: Array.isArray(edits) ? edits.filter(id => isText(id)) : [],
+  };
+}
+
+/** Each needs an id of its own. What a change says is checked together with the whole draft, see db/drafts.ts. */
+export function readEdits(edits: unknown): Sent[] {
+  const all = objectsIn(edits), isGood = Array.isArray(edits) && all.length === edits.length && all.every(({ id }) => isText(id, 80) && /^[\w-]{8,}$/.test(id));
+  return isGood ? (all as unknown as Sent[]) : refuse(400, "The server could not read this change.");
 }
 
 /** Only real seats, and only those that have a name. */
@@ -122,7 +134,7 @@ function allianceFrom(x: unknown): string[] {
   return x.map(teamFrom);
 }
 
-const FIELD = /^(team|match|seat|counted|answers\.[a-z][\w-]{2,60})$/i;
+const FIELD = /^(event|match|team|seat|outcome|counted|answers\.[a-z][\w-]{2,60})$/i;
 
 export function readFix(id: string, { report, field, value = null, was = null, reason, undone }: Body): SendFix {
   if (!/^[\w-]{8,80}$/.test(id) || !isText(report, 80) || !isText(field) || !FIELD.test(field))
@@ -135,5 +147,8 @@ export function readFix(id: string, { report, field, value = null, was = null, r
 /** An answer can be anything here. It is checked against the form together with all others. */
 function isValueFor(field: string, value: unknown): boolean {
   if (field.startsWith("answers.")) return true;
-  return field === "counted" ? typeof value === "boolean" : value === null || isText(value, 40);
+  if (field === "counted") return typeof value === "boolean";
+  if (field === "outcome") return value === "played" || value === "no_show";
+  if (field === "seat") return value === null || SEATS.includes(value as Seat);
+  return (value === null && field !== "event") || (isText(value, 40) && value !== "");
 }

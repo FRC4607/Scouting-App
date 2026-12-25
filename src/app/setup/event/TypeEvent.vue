@@ -4,14 +4,15 @@ import { computed, ref, useTemplateRef } from "vue";
 import { matchName } from "../../../shared/schedule.ts";
 import { count, list } from "../../../shared/text.ts";
 import type { Match } from "../../../shared/types.ts";
-import Ask from "../Ask.vue";
-import Question from "../Question.vue";
-import Said from "../Said.vue";
-import { change, status } from "../status.ts";
-import { clockOf, sizeOf, zoneOf } from "../words.ts";
-import { focusOn, useWork } from "../work.ts";
+import Ask from "../../common/Ask.vue";
+import Confirm from "../../common/Confirm.vue";
+import Either from "../../common/Either.vue";
+import Outcome from "../../common/Outcome.vue";
+import { change, status } from "../../common/status.ts";
+import { clockOf, zoneOf } from "../../common/times.ts";
+import { focusOn, useWork } from "../../common/work.ts";
+import { sizeOf } from "../words.ts";
 import { hasDays, isChanged, keyFor, readFields, wishOf, type Draft } from "./draft.ts";
-import Either from "./Either.vue";
 import TextList from "./TextList.vue";
 
 const draft = defineModel<Draft>({ required: true });
@@ -141,9 +142,9 @@ const throwAway = async () => emit("close");
       </div>
     </div>
 
-    <Question v-if="losing" yes="Save it" no="Keep typing" :work="save" @close="answered">
+    <Confirm v-if="losing" yes="Save it" no="Keep typing" :work="save" @close="answered">
       This takes out {{ losing }} that phones have now. Reports about them are kept.
-    </Question>
+    </Confirm>
     <div v-else class="keys">
       <button ref="button" type="button" class="main" :aria-disabled="busy" @click="trySave">{{ busy ? "One moment" : "Save" }}</button>
       <Ask v-if="isChanged(draft)" label="Throw away" yes="Throw it away" no="Keep typing" :work="throwAway">
@@ -151,7 +152,7 @@ const throwAway = async () => emit("close");
       </Ask>
       <button v-else type="button" class="key" @click="emit('close')">Close</button>
     </div>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
   </div>
 </template>
 

@@ -1,10 +1,10 @@
 // Reads reports and versions as phones sent them. What cannot be read is not refused:
 // it is set aside for a person, because it may be the only copy of an hour of work.
 import type { HandBack, SendReport } from "../shared/api.ts";
-import { clean, hashOf, UUID } from "../shared/text.ts";
+import { readDoc } from "../shared/doc.ts";
+import { clean, hashOf, isObject, UUID } from "../shared/text.ts";
 import type { Report, Version } from "../shared/types.ts";
-import { readDoc } from "./doc.ts";
-import { isObject, isText, tooDeep } from "./read.ts";
+import { isText, tooDeep } from "./read.ts";
 import { fingerprint } from "./signin.ts";
 
 /** What came, as far as it can be read. The phone gets its own revision and hash back in any case, so that it stops sending. */

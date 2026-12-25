@@ -5,8 +5,8 @@ import type { Hello, HelloReply } from "../../shared/api.ts";
 import { widgets } from "../../widgets/index.ts";
 import { call, Failed, mustJoin } from "./api.ts";
 import { bundle, joinAgain, liveVersions } from "./bundle.ts";
-import { entries, note, photosHere, rewrite, type Entry, type Proof } from "./entries.ts";
-import { afterHello, countOf, heldOf, heldPhotos, marksOf, mayGo } from "./states.ts";
+import { entries, note, rewrite, type Entry, type Proof } from "./entries.ts";
+import { afterHello, begunOf, heldOf, heldPhotos, marksOf, mayGo } from "./states.ts";
 import { read, write } from "./store.ts";
 import { build } from "./update.ts";
 import { onNews, tell } from "./windows.ts";
@@ -29,8 +29,8 @@ export const proofFrom = (at: string | null): Proof => ({ store: server.store, a
 export async function compare(): Promise<HelloReply | null> {
   const held = entries.value.filter(e => e.report), reports = held.map(e => heldOf(e)!), photos = held.flatMap(heldPhotos);
   const versions = await read(d => d.keys("versions")), store = server.store || (bundle.value?.store ?? null);
-  const { unfinished } = countOf(entries.value, photosHere.value), { name } = bundle.value!.me;
-  const came = await hello({ app: build, name, store, draws: [...widgets.keys()], versions, reports, photos, unfinished });
+  const begun = entries.value.flatMap(e => begunOf(e) ?? []), { name } = bundle.value!.me;
+  const came = await hello({ app: build, name, store, draws: [...widgets.keys()], versions, reports, photos, begun });
   if (!came) return null;
   const { lacks } = came.reply;
 

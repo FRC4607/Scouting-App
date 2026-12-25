@@ -3,16 +3,17 @@
 import "./setup.css"; // first, so that the styles of a part can change it
 import { computed, type Component } from "vue";
 import ScreenHead from "../common/ScreenHead.vue";
+import { keepFresh, now, status, trouble, tryAgain } from "../common/status.ts";
+import { clockOf } from "../common/times.ts";
+import { go } from "../route.ts";
 import { Icon } from "../style/icons.ts";
+import Designs from "./Designs.vue";
 import Event from "./event/Event.vue";
-import Forms from "./forms/Forms.vue";
 import Phones from "./Phones.vue";
 import { problemsOf, type PartId } from "./rightNow.ts";
 import Safety from "./Safety.vue";
 import Scouts from "./Scouts.vue";
-import { keepFresh, now, status, trouble, tryAgain } from "./status.ts";
 import Tables from "./Tables.vue";
-import { clockOf } from "./words.ts";
 
 keepFresh();
 const problems = computed(() => problemsOf(status.value!, now.value));
@@ -22,7 +23,7 @@ const PARTS: Record<PartId, { title: string; cards: Component }> = {
   event: { title: "Event", cards: Event },
   scouts: { title: "Scouts", cards: Scouts },
   phones: { title: "Phones and admins", cards: Phones },
-  forms: { title: "Forms", cards: Forms },
+  forms: { title: "Forms and screens", cards: Designs },
   tables: { title: "Tables", cards: Tables },
   safety: { title: "Safety", cards: Safety },
 };
@@ -57,9 +58,9 @@ function show(part: PartId): void {
             </template>
           </div>
           <ul v-if="problems.length" class="rows">
-            <li v-for="{ part, says } in problems" :key="says">
-              <a class="line" :href="'#' + part" @click.prevent="show(part)">
-                <Icon name="alert" /><span>{{ says }} <u>{{ PARTS[part].title }}</u></span>
+            <li v-for="{ part, says, address } in problems" :key="says">
+              <a class="line" :href="address ?? '#' + part" @click.prevent="address ? go(address) : show(part)">
+                <Icon name="alert" /><span>{{ says }} <u>{{ address ? "Reports" : PARTS[part].title }}</u></span>
               </a>
             </li>
           </ul>

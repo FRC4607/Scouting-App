@@ -1,0 +1,53 @@
+// Made-up reports. Development starts with some, and the editor shows them on a result screen while there are no real ones.
+import type { Design, Row } from "./api.ts";
+import { questionsOf, startAnswers } from "./form.ts";
+import { SEATS, teamIn } from "./schedule.ts";
+import { NA, type Answer, type Answers, type EventInfo, type FormDoc, type Item, type Match, type Seat } from "./types.ts";
+
+export const SCOUTS: Record<Seat, string> = { red1: "Jonah", red2: "Avery", red3: "Priya", blue1: "Mia", blue2: "Theo", blue3: "Sam" };
+const COMMENTS = [
+  "Fast cycles, clean driving", "Jammed once, cleared it", "Plays strong defense", "Slow to line up", "Great in auto", "Smooth all match",
+];
+
+/** Looks random and is the same every time. null: nothing can be made up here, such as a photo. */
+function madeUpAnswer(item: Item, mix: number, match?: Match): Answer {
+  if (item.type === "counter") return mix % 9;
+  if (item.type === "yesno") return mix % 11 === 0;
+  if (item.type === "rating") return item.set.extra && mix % 6 === 0 ? NA : (mix % 5) + 1;
+  if (item.type === "text") return COMMENTS[mix % COMMENTS.length]!;
+  if (item.type === "number") return 10 + (mix % 20);
+  if (item.type === "choice") {
+    const { id } = item.options![mix % item.options!.length]!;
+    return item.set.many ? [id] : id;
+  }
+  if (item.type !== "ranking" || !match) return null;
+  return Object.fromEntries(match[item.set.side as "red" | "blue"].map((team, n) => [team, { place: (((mix + n) % 3) + 1) as 1 | 2 | 3 }]));
+}
+
+/** What a scout could have answered. Every number for mix gives other answers. */
+export function madeUpAnswers(doc: FormDoc, mix: number, match?: Match): Answers {
+  const answers = startAnswers(doc);
+  for (const [n, item] of questionsOf(doc).entries()) answers[item.id] = madeUpAnswer(item, mix + n * 3, match) ?? answers[item.id]!;
+  return answers;
+}
+
+const MATCHES = 8;
+/** A match for an event that has none yet. */
+export const PLAN: Match = { key: "qm1", time: null, red: ["9971", "9972", "9973"], blue: ["9974", "9975", "9976"] };
+
+/** Enough to see what a result screen will look like: eight matches, and every team in the pits. */
+export function madeUpRows(designs: Design[], event: EventInfo | null): Row[] {
+  const rows: Row[] = [], isPlanned = event && event.matches.length >= MATCHES;
+  const matches = isPlanned ? event.matches.slice(0, MATCHES) : Array.from({ length: MATCHES }, (_, n) => ({ ...PLAN, key: "qm" + (n + 1) }));
+  for (const { id: form, kind, live } of designs) {
+    if (kind !== "form") continue;
+    const doc = live.doc as FormDoc, add = (match: Match | null, team: string | null, seat: Seat | null, mix: number) => rows.push({
+      id: "r" + rows.length, number: rows.length + 1, counted: true, form, match: match?.key ?? null, team, seat,
+      scout: SCOUTS[seat ?? "red2"], outcome: "played", answers: madeUpAnswers(doc, mix, match ?? undefined), savedAt: "",
+    });
+    if (doc.about === "team") [...new Set(matches.flatMap(({ red, blue }) => [...red, ...blue]))].forEach((team, n) => add(null, team, null, n * 7));
+    if (doc.about === "match") matches.forEach((match, n) => add(match, null, null, n * 7));
+    if (doc.about === "robot") matches.forEach((match, n) => SEATS.forEach((seat, s) => add(match, teamIn(match, seat), seat, n * 7 + s * 5)));
+  }
+  return rows;
+}

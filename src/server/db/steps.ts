@@ -165,6 +165,8 @@ export const STEPS = [
   `,
   "alter table app.set_aside add column looked_at timestamptz", // since then it is no longer in the list on the Setup screen
   "alter table app.devices add column unfinished integer not null default 0", // reports that somebody has begun on this phone and not saved
+  "alter table app.draft_edits add column published boolean not null default false", // only its id is left then, so that a repeat still counts once
+  "alter table app.devices add column admin_until timestamptz", // a shared tablet that has the rights of an admin for a while
 ];
 
 /** Runs what is missing. A database that is already further, because a newer release ran on it, is fine. */

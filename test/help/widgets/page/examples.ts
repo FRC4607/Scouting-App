@@ -9,6 +9,7 @@ export interface Example {
   readonly?: boolean;
   want?: boolean; // the scout tried to save, and every question is required
   big?: boolean;
+  over?: boolean; // as in the editor, with a handle over every question
   around?: AroundMatch;
   start?: (place: HTMLElement) => void; // brings the example into a state only a person can reach
 }
@@ -33,6 +34,17 @@ const neverReady = () => new Promise<string>(() => {});
 const noRoom = async () => {
   throw new Error("This phone has no room for more photos. Delete something and take it again.");
 };
+
+declare global {
+  interface Window {
+    damaged: { toString(): string; valueOf(): number }; // a test repairs it
+  }
+}
+const fail = (): never => {
+  throw new Error("A damaged setting");
+};
+/** No widget can draw this setting. It stands for whatever can go wrong in one. */
+window.damaged = { toString: fail, valueOf: fail };
 
 const RANK = { low: "Worst", high: "Best", extra: "Can’t tell" };
 const BRANDS = ["MK", "Duracell", "Interstate", "Mighty Max", "Power Sonic", "Other"];
@@ -192,6 +204,33 @@ export const sections: Section[] = [
     ],
   },
   {
+    id: "broken", title: "Cannot be shown",
+    examples: [
+      {
+        name: "Two of four",
+        items: [
+          question("yesno", "Tips over"),
+          question("counter", "Penalties", { max: window.damaged }),
+          question("heading", "Pneumatics", {}, { help: window.damaged as unknown as string }),
+          question("counter", "Restarts"),
+        ],
+        answers: { q_counter_penalties: null },
+      },
+    ],
+  },
+  {
+    id: "over", title: "In the editor",
+    examples: [
+      {
+        name: "Handles over a page", over: true,
+        items: [
+          half("counter", "Deliveries"), half("yesno", "Stalls"), question("rating", "Agility"), choice("Bumper color", ["Red", "Blue"]),
+          question("text", "Remarks"), half("photo", "Gearbox"), question("ranking", "Red alliance in the editor", { side: "red" }),
+        ],
+      },
+    ],
+  },
+  {
     id: "widths", title: "Widths",
     examples: [
       {
@@ -223,4 +262,10 @@ export const bigPages: Example[] = [
     name: "Read only", big: true, readonly: true, items: [question("counter", "Teleop cycles"), question("yesno", "Broke down?")],
     answers: { q_counter_teleop_cycles: 7, q_yesno_broke_down_: true },
   },
+  {
+    name: "One cannot be shown", big: true,
+    items: [question("counter", "Pickups"), question("counter", "Penalties", { max: window.damaged }), question("yesno", "Lost a bumper?")],
+    answers: { q_counter_penalties: null },
+  },
+  { name: "Handles over big buttons", big: true, over: true, items: [question("counter", "Deliveries"), half("counter", "Drops"), half("yesno", "Stalls")] },
 ];

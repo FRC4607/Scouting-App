@@ -18,7 +18,7 @@ import { readBuilt, servePages } from "../../src/server/pages.ts";
 import { fingerprint } from "../../src/server/signin.ts";
 import { jpeg, tempFolder } from "../help/app.ts";
 import { onBoth } from "../help/db.ts";
-import { DEV_PORTS, STOPPER, withPort } from "../help/ports.ts";
+import { freePort, STOPPER, withPort } from "../help/ports.ts";
 
 const WORKER = "// the service worker\nself.addEventListener('install', () => {});\n";
 /** The smallest app that has one of everything. */
@@ -198,7 +198,7 @@ const develop = (cwd: string, more: Record<string, string> = {}) => withPort(asy
   const [said] = await server.until(/Admin link|uses this port/);
   if (said === "uses this port") throw Object.assign(new Error(said), { code: "EADDRINUSE" });
   return { server, env, url: "http://localhost:" + port };
-}, DEV_PORTS);
+});
 
 test("development goes on when the file .env changes while it runs", async () => {
   const cwd = tempFolder(), file = join(cwd, ".env");
@@ -238,7 +238,7 @@ test("development starts by itself with a demo event that is going on now, whate
     assert.equal(event!.key, "2027demo");
     assert.equal(event!.matches.filter(m => m.time! < now).length, 8);
     assert.ok(event!.matches[8]!.time! - now < 600, "the next match starts soon");
-    assert.equal(designs.length, 4);
+    assert.equal(designs.length, 7);
 
     const opened = await send("/api/admin/open", { invite, name: "Sam", installation: uuid() });
     const boss = opened.headers.get("set-cookie")!.split(";")[0]!;
@@ -265,7 +265,7 @@ test("development starts by itself with a demo event that is going on now, whate
 test("a server that cannot have its port lets go of everything again", async () => {
   const other = await withPort(port => new Promise<Server>((done, fail) => {
     const server = createServer().once("error", fail).listen(port, "127.0.0.1", () => done(server));
-  }), DEV_PORTS);
+  }));
   const port = String((other.address() as AddressInfo).port), data = tempFolder();
   await assert.rejects(start({ ...readConfig({ PORT: port }, true), data }), { code: "EADDRINUSE" });
   assert.equal(existsSync(join(data, "db.lock")), false, "or nobody could open this database again");
@@ -275,7 +275,7 @@ test("a server that cannot have its port lets go of everything again", async () 
 onBoth("development refuses a database that belongs to a real server before it changes anything", async db => {
   await withServer(db, async () => {});
   await db.query("update app.settings set value = '0' where key = 'step'"); // as if this code had a step that no release has yet
-  const code = await setting(db, "teamCode"), config = { ...readConfig({ PORT: String(DEV_PORTS[0]) }, true), data: tempFolder() };
+  const code = await setting(db, "teamCode"), config = { ...readConfig({ PORT: String(await freePort()) }, true), data: tempFolder() };
   const started = start(config, { db }).then(server => server.stop()); // should it start after all, it must not keep this test waiting
   await assert.rejects(started, /This is not a development database/);
   assert.equal(await setting(db, "teamCode"), code);

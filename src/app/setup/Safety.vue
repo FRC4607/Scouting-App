@@ -2,10 +2,10 @@
 // Is everything saved, and what went wrong.
 import { computed, useTemplateRef } from "vue";
 import type { LookedAside } from "../../shared/api.ts";
-import Said from "./Said.vue";
-import { change, now, status } from "./status.ts";
-import { moment } from "./words.ts";
-import { useWork } from "./work.ts";
+import Outcome from "../common/Outcome.vue";
+import { change, now, status } from "../common/status.ts";
+import { moment } from "../common/times.ts";
+import { useWork } from "../common/work.ts";
 
 const backup = computed(() => status.value!.backup);
 const aside = computed(() => status.value!.aside);
@@ -28,7 +28,7 @@ const at = (time: string | null) => (time ? moment(time, now.value) : "none yet"
         <div><dt>Last backup</dt><dd>{{ at(backup.at) }}</dd></div>
         <div><dt>Last copy on the second machine</dt><dd>{{ at(backup.copiedAt) }}</dd></div>
       </dl>
-      <Said v-if="backup.problem" :outcome="{ good: false, text: backup.problem }" />
+      <Outcome v-if="backup.problem" :outcome="{ good: false, text: backup.problem }" />
       <p><small>
         The server saves everything every night at 3 and soon after a form is published.
         Phones keep their reports until the second machine has them.
@@ -43,7 +43,8 @@ const at = (time: string | null) => (time ? moment(time, now.value) : "none yet"
       <p>
         The server could not take what is in this list as it was sent. It keeps it, but does not count it in the results.
         When it is a report, open it on that phone and save it again. Then it is sent once more.
-        When it is a form that your team has used, download it and publish that file under Forms. Then its reports are in the tables.
+        When it is a form that your team has used, download it. Open that form under Forms and screens, or add one that is still empty.
+        Choose History there, then Open a file, and publish it. Then its reports are in the tables.
       </p>
       <ul class="rows">
         <li v-for="upload in aside" :key="upload.id">
@@ -55,7 +56,7 @@ const at = (time: string | null) => (time ? moment(time, now.value) : "none yet"
       </ul>
       <button type="button" class="key" :aria-disabled="busy" @click="haveLooked">{{ busy ? "One moment" : "I have looked at them" }}</button>
     </template>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
   </div>
 </template>
 

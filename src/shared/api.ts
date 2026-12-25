@@ -1,5 +1,6 @@
 // Every address the app calls, with what it sends and what comes back.
-import type { Asked, Doc, EventInfo, Fix, Report, Seat, Version } from "./types.ts";
+import type { Sent } from "./draft.ts";
+import type { Answers, Asked, Doc, EventInfo, Fix, FormDoc, Item, Report, Seat, Version } from "./types.ts";
 
 /** Errors always come back as JSON with a sentence a person can read. Anything else did not come from our server. */
 export interface ApiError {
@@ -17,6 +18,7 @@ export interface Me {
   device: string;
   name: string;
   admin: boolean;
+  adminUntil: string | null; // for a shared tablet that is an admin only for a while
   installation: string; // as in Join; a phone whose storage was cleared takes it from here
 }
 
@@ -34,6 +36,7 @@ export interface Bundle {
   store: string; // changes when a backup was put back
   tag: string; // changes when anything in here changes; also sent as ETag
   designs: Design[];
+  away: Design[]; // taken off the phones. Nobody can begin one, but result screens still show what was asked there
   event: EventInfo | null;
   seats: Partial<Record<Seat, string>>; // who watches which robot, first names
   reported: Record<string, string[]>; // by id of a form: what has a report at this event, from any phone: "qm14 red2", "qm14" or "9971"
@@ -53,6 +56,8 @@ export interface Held {
   team: string | null;
   seat: Seat | null;
 }
+/** A report that somebody has begun on this phone and not saved, or a correction of one. */
+export type Begun = Omit<Held, "revision" | "hash" | "version">;
 export interface HeldPhoto {
   id: string;
   report: string;
@@ -72,7 +77,7 @@ export interface Hello {
   versions: string[]; // design versions this phone holds
   reports: Held[];
   photos: HeldPhoto[];
-  unfinished: number; // reports and corrections that somebody has begun and not saved
+  begun: Begun[];
 }
 export interface HelloReply {
   store: string;
@@ -111,6 +116,34 @@ export interface VersionReceipt {
   aside?: string; // as in Receipt
 }
 
+/* ---------- results ---------- */
+
+/** One report as results use it: with every correction, and without the answers that do not fit. */
+export interface Row {
+  id: string;
+  number: number; // from the event; whatever changes gets a higher one
+  counted: boolean; // false: it does not count any more, and a phone that has it forgets it
+  form: string; // design id
+  match: string | null;
+  team: string | null;
+  seat: Seat | null;
+  scout: string; // empty for everybody who is not an admin
+  outcome: Report["outcome"];
+  answers: Answers; // null also when the answer did not fit
+  savedAt: string; // by the clock of the server
+}
+
+/**
+ * GET /api/results?event=KEY&after=N: every report of the event that is new or has changed since number N, from all phones.
+ * A phone keeps them, so results can be read without signal.
+ */
+export interface NewResults {
+  rows: Row[];
+  upTo: number; // for after, the next time
+  held: (Omit<Begun, "id" | "event"> & { name: string; begun: boolean })[]; // on some phone and not here yet. begun: it is not even saved there
+  phones: Pick<Device, "name" | "waiting" | "unfinished" | "seenAt">[]; // only for admins, and so is every name
+}
+
 /* ---------- admins only ---------- */
 
 /** POST /api/admin/open: a personal link works once and makes this phone or laptop an admin device. The answer is Me, with the cookie. */
@@ -124,11 +157,12 @@ export interface Device {
   id: string;
   name: string;
   admin: boolean;
+  adminUntil: string | null; // as in Me
   app: string | null; // build of the app it runs
   seenAt: string | null;
   joinedAt: string | null; // null: an admin link nobody has opened yet
   waiting: number; // reports and photos it still held at the last contact
-  unfinished: number; // as in Hello
+  unfinished: number; // so many has somebody begun on it and not saved
 }
 
 /** GET /api/admin/status: everything the Setup screen shows. Every address below that changes the setup answers with the new Status. */
@@ -143,9 +177,11 @@ export interface Status {
     slug: string;
     kind: Doc["kind"];
     title: string;
+    live: { number: number; by: string; at: string } | null; // null: it was never published, or only came back from a phone
     versions: number;
     hasNewer: boolean; // a phone has brought back a version that is newer than the live one
-    isAway: boolean; // no phone offers it
+    isAway: boolean; // no phone offers it, also when it was never published
+    changes: number; // made in the editor and not published yet
   }[];
   aside: { id: number; what: string; why: string; at: string }[]; // uploads nobody has looked at yet, the newest first
   backup: { at: string | null; copiedAt: string | null; problem: string | null } | null; // null in development, which makes none
@@ -153,6 +189,7 @@ export interface Status {
   tba: boolean; // a key for The Blue Alliance is set
   links: boolean; // there are links to the tables that work without signing in
   exportKey?: string; // only in the answer to a change that asked for a new one, because the server keeps no copy it could show later
+  odd: number; // reports of the active event that a person should look at, see ReportLine
 }
 
 /** POST /api/admin/event loads an event from The Blue Alliance and makes it the active one. */
@@ -177,6 +214,14 @@ export interface ChangeSettings {
   exportKey?: "new" | "off"; // for /export/match.csv?event=KEY&key=..., which needs no sign-in and leaves out the scouts' names
 }
 /** DELETE /api/admin/devices/:id takes away a phone, an admin device or a link nobody has opened. */
+/**
+ * PUT /api/admin/devices/:id gives a shared tablet the rights of an admin for LENT_HOURS, or takes them back. Nobody can invite admins with them.
+ * POST /api/leave: the tablet itself gives them back. The answer is Me.
+ */
+export interface Lend {
+  lend: boolean;
+}
+export const LENT_HOURS = 2;
 
 /**
  * GET /api/admin/aside/:id: an upload set aside, as a file, byte for byte as it was sent.
@@ -194,38 +239,89 @@ export interface InviteLink {
   link: string; // https://.../open#INVITE, works once, for three days. The part after # is never sent to a server by itself
 }
 
-/**
- * POST /api/admin/designs/:slug/try and /publish. try changes nothing and answers what publish would do.
- * same lists the rewordings a person has confirmed, with the words they saw.
- */
+/** POST /api/admin/designs/:slug/publish. The answer is the new Version, or a sentence that says what stops it. */
 export interface Publish {
   doc: Doc;
   base: string | null; // id of the version this was made from; refused when somebody published in between
-  same: { key: string; now: string }[];
+  same: { key: string; now: string }[]; // new words that a person says still mean the same, exactly as this person has seen them
   note: string;
+  edits?: string[]; // ids of the changes in the draft that doc has in it. They leave the draft, and all others stay
 }
-export interface PublishPreview {
-  stops: string[]; // sentences; empty when it can go live
-  asks: { key: string; was: string; now: string; option: boolean; answers: number }[];
-  changes: { what: string; about: string; data: string }[];
-  number: number; // the version it would become
-}
-/* publish answers with the new Version, or with an ApiError that says what stops it. */
-
 /**
- * GET /api/admin/designs/:slug: the live document, to save as a file and publish again, and every version so far.
- * With ?version=ID the document is the one of that version. Published again, it takes the place of the live one.
+ * GET /api/admin/designs/:slug: everything the editor needs. With ?version=ID the document is the one of that version.
  */
 export interface DesignFile {
   slug: string;
   base: string | null; // id of the live version, for Publish.base; null when nothing is live
-  doc: Doc; // the live one, or the newest when nothing is live, or the one that was asked for
+  doc: Doc; // the live one, or the newest when nothing is live, or the one that was asked for; empty when it was never published
   versions: { id: string; number: number; note: string; by: string; at: string }[]; // newest first
+  edits: Made[]; // the draft: what comes on top of doc
+  asked: Asked[]; // every question it has ever asked; for a result screen those of all forms
+  known: Item[]; // every question it has ever had, each as it was last. What the draft does not have can be brought back
+  saved: Record<string, number>; // how many reports answered it: by id of the question, and by "question/option"
 }
 
-/** PUT /api/admin/designs/:slug takes a form off the phones or puts it back. Its reports stay, and those that still come are accepted. */
+/** A change that is not published yet. */
+export interface Made {
+  edit: Sent;
+  by: string;
+  at: string;
+}
+/**
+ * POST /api/admin/designs/:slug/edits adds changes to the draft, in this order. What the server has already counts once.
+ * An empty list only asks what others have changed. The answer is Draft.
+ */
+export interface SendEdits {
+  edits: Sent[];
+}
+export interface Draft {
+  base: string | null; // as in DesignFile. When it is another one, somebody has published
+  edits: Made[]; // all of them, in the order that counts
+}
+
+/**
+ * POST /api/admin/designs begins a new form or result screen as a draft. No phone sees it before it is published. The server makes its short name
+ * from the title and gives it back. DELETE /api/admin/designs/:slug throws one away that was never published, and answers with the new Status.
+ */
+export interface NewDesign {
+  doc: Doc;
+}
+export interface Named {
+  slug: string;
+}
+
+/** PUT /api/admin/designs/:slug takes a form or a result screen off the phones or puts it back. Reports stay, and those that still come are accepted. */
 export interface PutAway {
   isAway: boolean;
+}
+
+/** GET /api/admin/reports?event=KEY: every report of an event, also those that do not count, the newest first. */
+export interface ReportLine {
+  id: string;
+  form: string; // design id
+  match: string | null; // this and all others with every correction
+  team: string | null;
+  seat: Seat | null;
+  scout: string;
+  outcome: Report["outcome"];
+  savedAt: string; // by the clock of the server
+  counted: boolean;
+  takenBack: boolean; // by its scout
+  fixes: number; // so many things about it are corrected now. Whether it counts is one of them
+  unfit: number; // answers that do not fit and count as left empty
+  asks: number; // corrections that the scout has contradicted since, so a person has to choose
+}
+
+/** GET /api/admin/reports/:id: everything that is known about one report. */
+export interface ReportFile {
+  sent: Report; // exactly as the scout saved it last
+  now: Report; // with every correction
+  version: Version<FormDoc> | null; // the form it was filled in with, or the live one when the server has lost that. null: neither is here
+  counted: boolean;
+  problems: Record<string, string>; // a sentence for each answer that does not fit, by question id
+  asks: string[]; // ids of the corrections in question
+  fixes: Fix[]; // also those that were undone, in the order they came
+  earlier: Report[]; // what the scout had saved before, the oldest first
 }
 
 /** PUT /api/admin/fixes/:id: a correction beside a report. Sent again with undone it is taken back. The answer is the Fix. */

@@ -10,10 +10,13 @@ interface Joined {
   cookie: string;
 }
 
-const meOf = ({ id, name, admin, installation }: { [column: string]: any }): Me => ({ device: id, name, admin, installation });
+const meOf = ({ id, name, admin, admin_until = null, installation }: { [column: string]: any }): Me =>
+  ({ device: id, name, admin, adminUntil: admin_until, installation });
+/** An admin device, or a shared tablet that has the rights for a while. */
+const RIGHTS = "admin or coalesce(admin_until > now(), false) as admin, case when not admin and admin_until > now() then admin_until end as admin_until";
 
 export async function signedIn(db: Sql, id: string, secret: string): Promise<Me | null> {
-  const [d] = await db.query(`select id, name, admin, installation, token from app.devices
+  const [d] = await db.query(`select id, name, ${RIGHTS}, installation, token from app.devices
     where id = $1 and joined_at > now() - interval '400 days'`, [id]);
   return d?.token && sameText(d.token, fingerprint(secret)) ? meOf(d) : null;
 }
@@ -29,7 +32,7 @@ export async function join(db: Sql, name: string, installation: string, admin: b
   const [d] = await db.query(`
     insert into app.devices (id, name, admin, installation, token, joined_at, seen_at) values ($1, $2, $3, $4, $5, now(), now())
     on conflict (installation) do update
-      set name = excluded.name, admin = excluded.admin, token = excluded.token, joined_at = now(), seen_at = now()
+      set name = excluded.name, admin = excluded.admin, admin_until = null, token = excluded.token, joined_at = now(), seen_at = now()
     returning id, name, admin, installation`, [newId("d"), name, admin, installation, fingerprint(secret)]);
   return { me: meOf(d!), cookie: d!.id + "." + secret };
 }
@@ -69,17 +72,26 @@ export async function openInvite(db: Db, invite: string, installation: string, n
 
 /** What a phone said about itself at its last contact. */
 export async function sawDevice(
-  db: Sql, id: string, hello: Pick<Hello, "app" | "name" | "reports" | "unfinished">, waiting: number,
+  db: Sql, id: string, hello: Pick<Hello, "app" | "name" | "reports" | "begun">, waiting: number,
 ): Promise<void> {
+  const holds = [...hello.reports, ...hello.begun.map(one => ({ ...one, begun: true }))];
   await db.query("update app.devices set seen_at = now(), app = $2, name = $3, waiting = $4, holds = $5, unfinished = $6 where id = $1",
-    [id, hello.app, hello.name, waiting, JSON.stringify(hello.reports), hello.unfinished]);
+    [id, hello.app, hello.name, waiting, JSON.stringify(holds), hello.begun.length]);
 }
 
 /** Without what each phone holds: with thirty phones that would be most of a megabyte, every time somebody looks at Setup. */
 export async function devices(db: Sql): Promise<Device[]> {
   return db.query<Device>(`
-    select id, name, admin, app, seen_at as "seenAt", joined_at as "joinedAt", waiting, unfinished
+    select id, name, ${RIGHTS.replace("as admin_until", 'as "adminUntil"')}, app, seen_at as "seenAt", joined_at as "joinedAt", waiting, unfinished
     from app.devices order by admin desc, name, id`);
+}
+
+/** Gives a shared tablet the rights of an admin for a while, or takes them back. Its name, or null when it is not there or is an admin device anyway. */
+export async function lendRights(db: Sql, id: string, hours: number): Promise<string | null> {
+  const [lent] = await db.query(`
+    update app.devices set admin_until = case when $2 > 0 then now() + make_interval(hours => $2) end
+    where id = $1 and not admin and joined_at is not null returning name`, [id, hours]);
+  return lent?.name ?? null;
 }
 
 /** Gives the name of the one that was taken away, or null when there was none. */

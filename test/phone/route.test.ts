@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { Page } from "playwright-core";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin } = stage(5328);
+const { begin } = stage();
 const path = (page: Page) => page.evaluate(() => [window.phone.path.value, location.pathname + location.search + location.hash]);
 
 test("an ordinary link changes the screen without loading the page, and Back works", async () => {

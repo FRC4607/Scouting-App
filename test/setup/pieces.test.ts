@@ -1,9 +1,9 @@
 // The parts of the Setup screen that need no browser: what is wrong, and what goes to the server after typing.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ago, clockOf, dayInWords, daysInWords, moment } from "../../src/app/common/times.ts";
 import { draftOf, isChanged, keyFor, newDraft, wishOf } from "../../src/app/setup/event/draft.ts";
-import { playedNow, problemsOf } from "../../src/app/setup/rightNow.ts";
-import { ago, clockOf, dayInWords, daysInWords, moment } from "../../src/app/setup/words.ts";
+import { problemsOf } from "../../src/app/setup/rightNow.ts";
 import type { Device, Status } from "../../src/shared/api.ts";
 import { count, list } from "../../src/shared/text.ts";
 import type { EventInfo, Match } from "../../src/shared/types.ts";
@@ -16,9 +16,9 @@ const event: EventInfo = {
   matches: [{ key: "qm1", time: NOW / 1000 + 30, red: ["9971"], blue: ["9972"] }, { key: "qm2", time: null, red: [], blue: [] }],
 };
 const phone = (name: string, waiting: number): Device =>
-  ({ id: name, name, admin: false, app: null, seenAt: before(1), joinedAt: before(5), waiting, unfinished: 0 });
+  ({ id: name, name, admin: false, adminUntil: null, app: null, seenAt: before(1), joinedAt: before(5), waiting, unfinished: 0 });
 const fine: Status = {
-  teamCode: "ABCD-EFGH", event, events: [], seats: {}, devices: [phone("Mia", 0)], designs: [], aside: [], loaded: true, tba: true, links: false,
+  teamCode: "ABCD-EFGH", event, events: [], seats: {}, devices: [phone("Mia", 0)], designs: [], aside: [], loaded: true, tba: true, links: false, odd: 0,
   backup: { at: before(7), copiedAt: before(7), problem: null }, tables: { problem: null },
 };
 const said = (change: Partial<Status>) => problemsOf({ ...fine, ...change }, NOW).map(({ part, says }) => part + ": " + says);
@@ -83,20 +83,15 @@ test("a backup that is missing, old or broken is said, with the sentence of the 
   assert.deepEqual(said({ backup: null }), [], "development makes none, so there is nothing that anybody could put right");
 });
 
+test("reports that a person has to look at are counted, and lead to the list of them", () => {
+  assert.deepEqual([said({ odd: 1 }), said({ odd: 3 })], [["tables: 1 report needs a look."], ["tables: 3 reports need a look."]]);
+  assert.deepEqual(problemsOf({ ...fine, odd: 3 }, NOW).map(({ address }) => address), ["/reports#look"]);
+});
+
 test("uploads set aside are said as long as they are in the list", () => {
   const upload = (id: number) => ({ id, what: "A report from Mia", why: "This is not a report.", at: before(1) });
   assert.match(said({ aside: [upload(7), upload(5)] })[0]!, /^safety: 2 uploads were set aside, because the server could not take them as sent/);
   assert.match(said({ aside: [upload(8)] })[0]!, /^safety: 1 upload was set aside, because the server could not take it as sent/);
-});
-
-/* ---------- the match on the field ---------- */
-
-test("a match is being played from two minutes before its time until eight minutes after it", () => {
-  const time = NOW / 1000, match = (key: string, time: number | null) => ({ key, time, red: [], blue: [] });
-  const matches = [match("qm1", time), match("qm2", time + 600), match("qm3", null)];
-  const at = (minutes: number) => playedNow(matches, NOW + minutes * 60_000)?.key;
-  assert.deepEqual([-3, -1, 0, 7, 8.1, 9, 17, 19].map(at), [undefined, "qm1", "qm1", "qm1", "qm2", "qm2", "qm2", undefined]);
-  assert.equal(playedNow([{ ...matches[0]!, score: { red: 1, blue: 2 } }], NOW), undefined, "with a score it is over");
 });
 
 /* ---------- typing an event ---------- */

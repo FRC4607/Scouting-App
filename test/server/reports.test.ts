@@ -5,7 +5,7 @@ import { hashOf, uuid } from "../../src/shared/text.ts";
 import type { FormDoc, Item, Report } from "../../src/shared/types.ts";
 import type { Db } from "../../src/server/db/open.ts";
 import { handBack } from "../../src/server/db/publish.ts";
-import { resultsOf } from "../../src/server/db/reports.ts";
+import { newResults } from "../../src/server/db/results.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
 import { change, counter, fix, held, itemByColumn, makeApp, rowOf, sealed, type Phone } from "../help/app.ts";
 import { onBoth, onServer } from "../help/db.ts";
@@ -335,31 +335,26 @@ onBoth("a report for an event and a form nobody knows is kept all the same", asy
 });
 
 onBoth("everything after a number is everything that changed since", async db => {
-  const { phone, report, admin, design } = await makeApp(db);
-  const scout = await phone();
-  const boss = await admin();
-  const form = (await design("match")).id;
+  const { phone, report, admin } = await makeApp(db), scout = await phone(), boss = await admin();
+  const since = async (after: number) => (await newResults(db, "practice", after, true)).rows.map(row => [row.number, row.id, row.counted]);
   const [a, b] = [await report(), await report({}, { seat: "red2" })];
   await scout.send(a);
   await scout.send(b);
-  const seen = await resultsOf(db, "practice", form);
-  assert.deepEqual(seen.map(r => [r.number, r.report.id]), [[1, a.id], [2, b.id]]);
-  assert.deepEqual(await resultsOf(db, "practice", form, 2), []);
+  assert.deepEqual(await since(0), [[1, a.id, true], [2, b.id, true]]);
+  assert.deepEqual(await since(2), []);
   await fix(boss, a, "counted", false, true);
-  assert.deepEqual((await resultsOf(db, "practice", form, 2)).map(r => [r.number, r.report.id, r.counted]), [[3, a.id, false]]);
+  assert.deepEqual(await since(2), [[3, a.id, false]]);
 });
 
 onServer("a reader who asks again and again never misses a report while many phones send", async db => {
-  const { phone, report, design } = await makeApp(db);
+  const { phone, report } = await makeApp(db);
   const phones = await Promise.all(Array.from({ length: 7 }, (_, n) => phone("Scout " + n)));
-  const form = (await design("match")).id;
   const seen = new Set<string>();
   let last = 0, sending = true;
   const look = async () => {
-    for (const r of await resultsOf(db, "practice", form, last)) {
-      seen.add(r.report.id);
-      last = r.number;
-    }
+    const { rows, upTo } = await newResults(db, "practice", last, false);
+    for (const row of rows) seen.add(row.id);
+    last = upTo;
   };
   const reader = (async () => { while (sending) await look(); await look(); })();
   await Promise.all(phones.map(async scout => { for (let n = 0; n < 30; n++) await scout.send(await report({ auto_cycles: n % 9 })); }));

@@ -1,4 +1,4 @@
-// Reads what people type or paste for a team and for a match.
+// Reads what people type or paste for a team, for a match and for a number.
 
 /** Off-season robots are called 9980B, and nobody types the space or the small letter on purpose. */
 export const teamFrom = (typed: string): string => typed.replace(/\s+/g, "").toUpperCase();
@@ -26,4 +26,21 @@ export function matchKey(typed: string): string | null {
   const plain = typed.toLowerCase().replace(/\s+/g, "");
   const [all, word = "", number, game] = /^([a-z]*)([1-9]\d{0,2})(?:(?:-|m|,game)([1-9]\d?))?$/.exec(plain) ?? [];
   return all ? keyOf(word, Number(number), game ? Number(game) : null) : null;
+}
+
+/* ---------- numbers ---------- */
+
+const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)$/; // 12, 2.5, -3 and .5
+const THOUSANDS = /^[-+]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/; // 1,200
+const STARTED = /^[-+]?[.,]?$/; // what a number can begin with
+
+/**
+ * A comma is a point for people whose phone has no other key, except between thousands. Null while there is only the start of a number.
+ * "About 20" stays what it is, so that whoever looks at it can still see what was meant.
+ */
+export function numberFrom(typed: string): number | string | null {
+  const words = typed.trim();
+  if (STARTED.test(words)) return null;
+  const plain = THOUSANDS.test(words) ? words.replaceAll(",", "") : words.replace(",", ".");
+  return NUMBER.test(plain) ? Number(plain) : words;
 }

@@ -1,6 +1,7 @@
 // Looks, teams, questions and forms for tests. Teams are made up. The states of each widget are in widgets/page/examples.ts.
 import type { Around } from "../../src/app/form/around.ts";
-import dunes from "../../src/server/start/look.json" with { type: "json" };
+import { LOOKS, type LookName } from "../../src/app/style/looks.ts";
+import startLook from "../../src/server/start/look.json" with { type: "json" };
 import match from "../../src/server/start/match.json" with { type: "json" };
 import pit from "../../src/server/start/pit.json" with { type: "json" };
 import ranking from "../../src/server/start/ranking.json" with { type: "json" };
@@ -9,17 +10,12 @@ import type { Answers, FormDoc, Item, LookDoc, Option, Seat } from "../../src/sh
 
 /* ---------- looks ---------- */
 
-export type LookName = "dunes" | "hex" | "sunlight";
+const noLogo = { kind: "look", app: "Scouting", logo: "" } as const;
+/** The three looks as a team would publish them. Dunes has the name and the logo of a new server. */
 export const looks: Record<LookName, LookDoc> = {
-  dunes: dunes as LookDoc,
-  hex: {
-    kind: "look", app: "Scouting", logo: "", preset: "hex", ground: "#171717", panel: "#262626", ink: "#ffffff",
-    soft: "#bdbdbd", line: "#444444", accent: "#ffffff", radius: 2, size: "normal", edge: 1,
-  },
-  sunlight: {
-    kind: "look", app: "Scouting", logo: "", preset: "sunlight", ground: "#ffffff", panel: "#ffffff", ink: "#000000",
-    soft: "#2e2e2e", line: "#000000", accent: "#ffd60a", radius: 6, size: "large", edge: 2,
-  },
+  dunes: { ...(startLook as LookDoc), ...LOOKS.dunes.look },
+  hex: { ...noLogo, ...LOOKS.hex.look },
+  sunlight: { ...noLogo, ...LOOKS.sunlight.look },
 };
 
 /* ---------- teams and pictures ---------- */

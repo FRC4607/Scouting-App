@@ -24,7 +24,7 @@ test("a refresh brings the form back as it was: the counts, Undo and the page", 
   await untilStored(page, ({ reports }) => reports[0]!.taps.length === 3);
   await page.reload();
   await undo(page, "Teleop cycles 1");
-  await shows(page, ".tile", /Auto cycles .* 2$/);
+  await shows(page, ".big-key", /Auto cycles .* 2$/);
   await press(page, "Next: Finish");
   await untilStored(page, ({ reports }) => reports[0]!.page === 1);
   await page.reload();

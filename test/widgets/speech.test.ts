@@ -65,7 +65,7 @@ test("everything that can be pressed has its own name on every page of every for
       assert.ok(names.length > 2 && names.every(Boolean), form + " " + title);
       assert.equal(new Set(names).size, names.length, form + " " + title + ": " + names.filter((name, n) => names.indexOf(name) < n));
       const strange = await page.locator("button[aria-label]").evaluateAll(buttons => buttons.filter(button => {
-        const words = (button.querySelector(".tile-label") ?? button).textContent!.trim();
+        const words = (button.querySelector(".big-key-label") ?? button).textContent!.trim();
         return !button.getAttribute("aria-label")!.startsWith(words);
       }).map(button => button.getAttribute("aria-label")));
       assert.deepEqual(strange, [], "people who speak to their phone say what they see");

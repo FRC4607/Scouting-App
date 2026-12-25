@@ -1,35 +1,24 @@
 <script setup lang="ts">
 // A number that is typed, with its unit. While somebody types, the box keeps every sign, because "28." is on its way to 28.5.
 import { ref, watch } from "vue";
+import { numberFrom } from "../app/common/typed.ts";
 import type { Item } from "../shared/types.ts";
 
 const { item } = defineProps<{ item: Item }>();
 const answer = defineModel<number | string | null>({ required: true });
 
-const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)$/; // 12, 2.5, -3 and .5
-const THOUSANDS = /^[-+]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/; // 1,200
-const STARTED = /^[-+]?[.,]?$/; // what a number can begin with
 const MOST = 40; // characters; more than any number has, for a text that is pasted by mistake
 
 const typed = ref<string | null>(null); // null: nobody types, and the box shows the answer
 
-/**
- * A comma is a point for people whose phone has no other key, except between thousands.
- * "About 20" stays what it is: the page flags it, and an admin can still see what the scout meant.
- */
-function read(text: string): number | string | null {
-  const words = text.trim();
-  if (STARTED.test(words)) return null;
-  const plain = THOUSANDS.test(words) ? words.replaceAll(",", "") : words.replace(",", ".");
-  return NUMBER.test(plain) ? Number(plain) : words;
-}
+/** What is no number is kept as well: the page flags it, and an admin can still see what the scout meant. */
 function type(event: Event) {
   typed.value = (event.target as HTMLInputElement).value;
-  answer.value = read(typed.value);
+  answer.value = numberFrom(typed.value);
 }
 // When the answer changes somewhere else, the box must not go on showing what was typed before.
 watch(answer, now => {
-  if (typed.value !== null && now !== read(typed.value)) typed.value = null;
+  if (typed.value !== null && now !== numberFrom(typed.value)) typed.value = null;
 });
 </script>
 

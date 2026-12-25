@@ -39,6 +39,8 @@ export function clean<T>(x: T): T {
   return x;
 }
 
+export const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
 /* ---------- for people to read ---------- */
 
 /** "1 phone", "3 phones" */

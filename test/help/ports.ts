@@ -1,40 +1,44 @@
-// Ports for tests: 5311 to 5319 for those of the server, and a row of its own for each other folder.
-// Test files run at the same time, so whoever starts a server tries one port after the other.
+// Ports for tests. Many test files run at the same time, and so may those of another copy of this project.
+// So no file has a port of its own: whoever starts a server takes a free one by chance.
 import { createServer, type RequestListener } from "node:http";
 
-const PORTS = [5311, 5312, 5313, 5314, 5315, 5316, 5317];
-/** The development server listens on 127.0.0.1 only. Windows gives it a port that another server has on all addresses, so it gets its own. */
-export const DEV_PORTS = [5318, 5319];
+const FIRST = 20_000, MANY = 12_000; // below the ports a system gives to programs that only call others. Chrome refuses none of them
 
-/** Fails at once when somebody has the port. Starting a whole server only to find that out keeps a processor busy. */
+/**
+ * Fails at once when somebody has the port. Starting a whole server only to find that out keeps a processor busy.
+ * It tries both addresses, because Windows gives a port on all of them although the development server has it on 127.0.0.1.
+ */
 async function probe(port: number): Promise<void> {
   for (const host of ["127.0.0.1", undefined]) await new Promise<void>((free, taken) => {
     const server = createServer().once("error", taken).listen(port, host, () => server.close(() => free()));
   });
 }
 
-const PATIENCE = 20 * 60_000; // ms; when there are more test files than ports, some wait until others are done
+const PATIENCE = 60_000; // ms, for a server that comes back to the port it had
+const isTaken = (e: unknown) => ["EADDRINUSE", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? ""); // Windows keeps some for itself
 
-/** start must fail with the code EADDRINUSE when somebody else has the port. */
-export async function withPort<T>(start: (port: number) => Promise<T>, ports = PORTS): Promise<T> {
-  for (let n = process.pid, until = Date.now() + PATIENCE; ; n++) {
-    const port = ports[n % ports.length]!;
+/** start must fail with the code EADDRINUSE when somebody else has the port. With own it is that one and no other. */
+export async function withPort<T>(start: (port: number) => Promise<T>, own?: number): Promise<T> {
+  for (const until = Date.now() + PATIENCE; ;) {
+    const port = own ?? FIRST + Math.floor(Math.random() * MANY);
     try {
       await probe(port);
       return await start(port);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE" || Date.now() > until) throw e;
+      if (!isTaken(e) || Date.now() > until) throw e;
       await new Promise(done => setTimeout(done, 50));
     }
   }
 }
+/** For a program that starts its server later. */
+export const freePort = (): Promise<number> => withPort(async port => port);
 
 export interface SmallServer {
   base: string; // its address
   close(): Promise<void>;
 }
 /** For a few files, or in the place of a server in the outside world. */
-export async function listen(answer: RequestListener, ports = PORTS): Promise<SmallServer> {
+export async function listen(answer: RequestListener): Promise<SmallServer> {
   return withPort(async port => {
     const server = createServer(answer);
     await new Promise<void>((done, fail) => server.once("error", fail).listen(port, done));
@@ -42,7 +46,7 @@ export async function listen(answer: RequestListener, ports = PORTS): Promise<Sm
       base: "http://localhost:" + port,
       close: () => new Promise(done => { server.close(() => done()); server.closeAllConnections(); }),
     };
-  }, ports);
+  });
 }
 
 /**

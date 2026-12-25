@@ -2,11 +2,10 @@
 // to practice with. An older one becomes current. Development also gets an event that is going on right now.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { questionsOf, startAnswers } from "../shared/form.ts";
+import { madeUpAnswers, SCOUTS } from "../shared/madeup.ts";
 import { SEATS, teamIn } from "../shared/schedule.ts";
 import { hashOf, uuid } from "../shared/text.ts";
-import { NA } from "../shared/types.ts";
-import type { Answer, EventInfo, FormDoc, Item, Match, Report, Seat, Version } from "../shared/types.ts";
+import type { EventInfo, FormDoc, Match, Report, Seat, Version } from "../shared/types.ts";
 import type { Config } from "./config.ts";
 import { designBy, liveDesigns } from "./db/designs.ts";
 import { eventInfo, saveTyped } from "./db/events.ts";
@@ -56,7 +55,7 @@ async function refuseRealData(db: Db): Promise<void> {
 
 /* ---------- the first start ---------- */
 
-const FIRST = ["match", "pit", "ranking", "look"]; // files in start/, in the order in which scouts see them
+const FIRST = ["match", "pit", "ranking", "look", "teams", "board", "team"]; // files in start/, in the order in which people see them
 
 /* 18 made-up teams, and a plan in which each of them plays nine times. */
 const TEAMS = {
@@ -81,17 +80,22 @@ function madeUpEvent(key: string, name: string, day: string, timeOf: (match: num
   return { key, name, starts: day, ends: day, teams, matches } satisfies Partial<EventInfo>;
 }
 
-/** Does nothing when it was finished before. When it stopped halfway, it goes on. */
+/** When it was finished before, it only adds what is new since. When it stopped halfway, it goes on. */
 export async function firstStart(db: Db): Promise<void> {
   if (!(await setting(db, "sealKey"))) await saveSetting(db, "sealKey", makeSecret()); // also in a database from before there was one
-  if (await setting(db, "started")) return;
-  await saveSetting(db, "store", uuid());
-  await saveSetting(db, "teamCode", makeTeamCode());
+  const isFirst = !(await setting(db, "started"));
+  if (isFirst) {
+    await saveSetting(db, "store", uuid());
+    await saveSetting(db, "teamCode", makeTeamCode());
+  }
   for (const slug of FIRST) {
     if (await designBy(db, "slug", slug)) continue;
     const doc = JSON.parse(readFileSync(join(import.meta.dirname, "start", slug + ".json"), "utf8"));
-    await publish(db, slug, { doc, base: null, same: [], note: "First version" }, "First start");
+    const work = publish(db, slug, { doc, base: null, same: [], note: "First version" }, "First start");
+    // A newer release can bring more of them. When one does not fit what is here, the server has to start all the same.
+    await (isFirst ? work : work.catch(e => logProblem("The first version of " + slug + " could not be published", e)));
   }
+  if (!isFirst) return;
   await saveTyped(db, { ...madeUpEvent("practice", "Practice", new Date().toISOString().slice(0, 10), () => null), practice: true });
   await saveSetting(db, "event", "practice"); // so that the app can be tried at once
   await saveSetting(db, "started", true);
@@ -101,10 +105,6 @@ export async function firstStart(db: Db): Promise<void> {
 
 export const DEMO_CODE = "DEMODEMO";
 const EVENT = "2027demo", PLAYED = 8, MINUTES = 8; // matches that are over, and minutes from one to the next
-const SCOUTS: Record<Seat, string> = { red1: "Jonah", red2: "Avery", red3: "Priya", blue1: "Mia", blue2: "Theo", blue3: "Sam" };
-const COMMENTS = [
-  "Fast cycles, clean driving", "Jammed once, cleared it", "Plays strong defense", "Slow to line up", "Great in auto", "Smooth all match",
-];
 
 /**
  * An event that is going on right now, with reports from its first matches.
@@ -129,22 +129,10 @@ export async function startDemo(db: Db): Promise<void> {
 }
 
 function madeUpReport(form: Version<FormDoc>, match: Match, seat: Seat, n: number): Report {
-  const answers = startAnswers(form.doc), at = new Date(match.time! * 1000 + 150_000).toISOString(); // the end of the match
-  for (const [q, item] of questionsOf(form.doc).entries()) {
-    const mix = n * 7 + SEATS.indexOf(seat) * 5 + q * 3;
-    answers[item.id] = madeUpAnswer(item, mix) ?? answers[item.id]!;
-  }
+  const at = new Date(match.time! * 1000 + 150_000).toISOString(); // the end of the match
   return {
     id: uuid(), form: form.design, version: form.id, revision: 1,
     event: EVENT, match: match.key, team: teamIn(match, seat), seat, scout: SCOUTS[seat], outcome: "played",
-    answers, untapped: [], startedAt: at, savedAt: at,
+    answers: madeUpAnswers(form.doc, n * 7 + SEATS.indexOf(seat) * 5), untapped: [], startedAt: at, savedAt: at,
   };
-}
-
-/** Looks random and is the same every time. */
-function madeUpAnswer(item: Item, mix: number): Answer {
-  if (item.type === "counter") return mix % 9;
-  if (item.type === "yesno") return mix % 11 === 0;
-  if (item.type === "rating") return item.set.extra && mix % 6 === 0 ? NA : (mix % 5) + 1;
-  return item.type === "text" ? COMMENTS[mix % COMMENTS.length]! : null;
 }

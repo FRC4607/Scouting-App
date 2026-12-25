@@ -42,7 +42,7 @@ function filled(row: number[]): number[] {
 }
 
 /** Columns per big button. All of them have to fit without scrolling, so where the screen is low they stand side by side. */
-export function tileSpansOf(items: Item[], room: number, height: number): number[] {
+export function bigSpansOf(items: Item[], room: number, height: number): number[] {
   const wanted = spansOf(items, room);
   let rows = rowsOf(wanted);
   for (const most of [6, 4, 3]) {

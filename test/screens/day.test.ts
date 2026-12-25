@@ -6,7 +6,7 @@ import { chipSays, countAndSave, join, named, open, press, reportsBy, scoutNext,
 import { killablePhone, stage } from "../help/screens/stage.ts";
 import { untilTyped } from "../help/screens/storage.ts";
 
-const here = stage({ port: 5342 }), chrome = killablePhone(here.problems);
+const here = stage(), chrome = killablePhone(here.problems);
 /** While the storage is locked, the app says so in the console and goes on trying. The last test is about that. */
 const isLock = (problem: string) => problem.startsWith("The storage does not open yet.");
 after(() => assert.deepEqual(here.problems.filter(problem => !isLock(problem)), []));

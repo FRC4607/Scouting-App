@@ -8,9 +8,11 @@ import { listen, type SmallServer } from "../ports.ts";
 import type { FormName } from "../samples.ts";
 import { buildSite } from "../site.ts";
 
-/** Damaged reports hold answers of the wrong kind. Vue says so in development, and the widgets have to cope with them. */
-const DAMAGED = /type check failed for prop "modelValue"/;
-const PORTS = [5331, 5332, 5333, 5334, 5335, 5336, 5337, 5338, 5339];
+/**
+ * Damaged reports hold answers of the wrong kind. Vue says so in development, and the widgets have to cope with them.
+ * And one setting in the gallery is damaged so badly that no widget can draw it. PageView says that.
+ */
+const DAMAGED = /type check failed for prop "modelValue"|A damaged setting/;
 
 interface Screen {
   width: number;
@@ -35,17 +37,21 @@ export const answerOf = async (place: Locator): Promise<Answer | undefined> => O
 export const changeOutside = (place: Locator, question: string, value: unknown): Promise<unknown> =>
   place.evaluate((element, detail) => element.dispatchEvent(new CustomEvent("outside", { detail })), { question, value });
 
+/** Changes the settings of a question, as somebody does in the editor. */
+export const changeSettings = (place: Locator, question: string, set: object): Promise<unknown> =>
+  place.evaluate((element, detail) => element.dispatchEvent(new CustomEvent("settings", { detail })), { question, set });
+
 /**
  * One gallery and one Chrome for all tests of a file. The functions look at the page that was opened last.
  * After the last test, no page may have had an error, a warning or a wish for something from another server.
  */
-export function useGallery() {
+export function useGallery(kind: "production" | "development" = "development") {
   let server: SmallServer, browser: Browser, page: Page, origin: string;
   const problems: string[] = [];
 
   before(async () => {
-    const site = await buildSite("widgets/page", "development");
-    server = await listen((request, response) => void site.answer(request, response), PORTS);
+    const site = await buildSite("widgets/page", kind);
+    server = await listen((request, response) => void site.answer(request, response));
     origin = server.base;
     browser = await startChrome();
     // On a busy machine a new Chrome may need a minute for its first page. No test should fail because of that.

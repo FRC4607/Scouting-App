@@ -6,6 +6,7 @@ export default defineWidget({
   hint: "1 to 5, with words at both ends",
   icon: "star",
   kind: "number",
+  on: ["form"],
   minWidth: 260,
   settings: [
     { id: "low", label: "Word at 1", is: "text", start: "Weak", effect: "words" },

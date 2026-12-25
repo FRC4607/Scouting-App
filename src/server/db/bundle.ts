@@ -17,6 +17,7 @@ export async function bundleFor(db: Sql, me: Me): Promise<Bundle> {
   const inside: Omit<Bundle, "tag"> = {
     store: (await setting(db, "store"))!,
     designs,
+    away: await liveDesigns(db, true),
     event,
     seats: (await setting(db, "seats")) ?? {},
     reported: event ? await placesReported(db, event.key) : {},

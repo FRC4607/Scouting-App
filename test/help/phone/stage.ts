@@ -19,8 +19,8 @@ interface Stage {
   begin(query?: string): Promise<{ world: World; address: string; phone: BrowserContext; page: Page }>;
 }
 
-/** Call it once at the top of a test file, with a port nobody else uses. Service workers only run in the tests that are about them. */
-export function stage(port: number, serviceWorkers: "allow" | "block" = "block"): Stage {
+/** Call it once at the top of a test file. Service workers only run in the tests that are about them. */
+export function stage(serviceWorkers: "allow" | "block" = "block"): Stage {
   let worlds = 0;
   const here = {
     async fresh(more = {}) {
@@ -34,7 +34,7 @@ export function stage(port: number, serviceWorkers: "allow" | "block" = "block")
   } as Stage;
   before(async () => {
     here.site = await buildSite("phone/page");
-    here.server = await withPort(port => standIn(port, here.site), [port]);
+    here.server = await withPort(port => standIn(port, here.site));
     here.chrome = await startChrome();
   });
   after(async () => {

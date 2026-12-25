@@ -1,17 +1,19 @@
 // The addresses that only admins may use.
 import type { Hono } from "hono";
-import type { DesignFile, InviteLink, Me, PutAway, Status } from "../shared/api.ts";
+import { LENT_HOURS } from "../shared/api.ts";
+import type { DesignFile, Draft, InviteLink, Lend, Me, Named, NewDesign, PutAway, ReportFile, ReportLine, Status } from "../shared/api.ts";
 import { asideList, asideUpload, lookedAside } from "./db/aside.ts";
 import { designFile, designList, putAway } from "./db/designs.ts";
+import { addEdits, makeDesign, throwAway } from "./db/drafts.ts";
 import { activeEvent, eventInfo, eventList, loadedBefore, saveTyped } from "./db/events.ts";
 import type { Sql } from "./db/open.ts";
-import { devices, inviteLink, openInvite, removeDevice } from "./db/people.ts";
-import { publish, tryPublish } from "./db/publish.ts";
-import { keepFix } from "./db/reports.ts";
+import { devices, inviteLink, lendRights, openInvite, removeDevice } from "./db/people.ts";
+import { publish } from "./db/publish.ts";
+import { countOdd, keepFix, reportFile, reportList } from "./db/reports.ts";
 import { saveSetting, setting, writeLog } from "./db/settings.ts";
 import { viewProblem } from "./db/views.ts";
 import { refuse } from "./errors.ts";
-import { isText, readEvent, readFix, readPerson, readPublish, readSeats, typed } from "./read.ts";
+import { isText, readEdits, readEvent, readFix, readPerson, readPublish, readSeats, typed } from "./read.ts";
 import type { Ask, Deps } from "./routes.ts";
 import { fingerprint, giveCookie, makeSecret, makeTeamCode, showCode } from "./signin.ts";
 import { loadEvent } from "./tba.ts";
@@ -80,11 +82,25 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, published }: Deps, 
     return c.json({ ...(await status()), exportKey: key } satisfies Status);
   });
 
+  /** A student who has a shared tablet for two hours must not make an admin of themselves. */
+  const forGood = (who: Me) => who.adminUntil && refuse(403, "This device is an admin only for a while. Do this on your own phone or laptop.");
+
   app.post("/api/admin/invites", async c => {
-    const who = await admin(c), name = typed((await json(c)).name, 40, "Type the name of the person this link is for.");
+    const who = await admin(c);
+    forGood(who);
+    const name = typed((await json(c)).name, 40, "Type the name of the person this link is for.");
     const link = await inviteLink(db, publicUrl, name);
     await writeLog(db, who.name, "Made a personal link for " + name);
     return c.json({ link } satisfies InviteLink);
+  });
+
+  app.put("/api/admin/devices/:id", async c => {
+    const who = await admin(c), { lend } = (await json(c)) as Partial<Lend>;
+    if (typeof lend !== "boolean") refuse(400, "The server could not read this. Reload the page and try again.");
+    forGood(who);
+    const name = (await lendRights(db, c.req.param("id"), lend ? LENT_HOURS : 0)) ?? refuse(404, "This device is not on the list any more, or it is an admin already.");
+    await writeLog(db, who.name, lend ? "Made the device of " + name + " an admin for " + LENT_HOURS + " hours" : "Took the rights of an admin from the device of " + name);
+    return c.json(await status());
   });
 
   app.delete("/api/admin/devices/:id", async c => {
@@ -95,26 +111,39 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, published }: Deps, 
     return c.json(await status());
   });
 
-  /* ---------- forms, pages and the look ---------- */
+  /* ---------- forms, result screens and the look ---------- */
 
   app.get("/api/admin/designs/:slug", async c => {
     await admin(c);
     const file = await designFile(db, c.req.param("slug"), c.req.query("version"));
-    if (!file) return refuse(404, "There is no form, page or look with this name, or it has no such version.");
+    if (!file) return refuse(404, "There is no form, result screen or look with this name, or it has no such version.");
     return c.json(file satisfies DesignFile);
+  });
+
+  app.post("/api/admin/designs", async c => {
+    const who = await admin(c), slug = await makeDesign(db, (await json(c)) as unknown as NewDesign, who.name);
+    await writeLog(db, who.name, "Began a new form or result screen called " + slug);
+    return c.json({ slug } satisfies Named);
+  });
+
+  app.delete("/api/admin/designs/:slug", async c => {
+    const who = await admin(c), slug = c.req.param("slug");
+    if (!(await throwAway(db, slug))) refuse(409, "This was published once, so it can only be taken off the phones.");
+    await writeLog(db, who.name, "Threw away " + slug + ", which was never published");
+    return c.json(await status());
+  });
+
+  app.post("/api/admin/designs/:slug/edits", async c => {
+    const who = await admin(c);
+    return c.json((await addEdits(db, c.req.param("slug"), readEdits((await json(c)).edits), who.name)) satisfies Draft);
   });
 
   app.put("/api/admin/designs/:slug", async c => {
     const who = await admin(c), slug = c.req.param("slug"), { isAway } = (await json(c)) as Partial<PutAway>;
     if (typeof isAway !== "boolean") return refuse(400, "The server could not read this. Reload the page and try again.");
-    if (!(await putAway(db, slug, isAway))) refuse(404, "There is no form with this name.");
+    if (!(await putAway(db, slug, isAway))) refuse(404, "There is no form or result screen with this name.");
     await writeLog(db, who.name, isAway ? "Took " + slug + " off the phones" : "Put " + slug + " back on the phones");
     return c.json(await status());
-  });
-
-  app.post("/api/admin/designs/:slug/try", async c => {
-    await admin(c);
-    return c.json(await tryPublish(db, c.req.param("slug"), readPublish(await json(c))));
   });
 
   app.post("/api/admin/designs/:slug/publish", async c => {
@@ -142,10 +171,22 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, published }: Deps, 
     return c.json(await status());
   });
 
-  /* ---------- corrections ---------- */
+  /* ---------- reports and corrections ---------- */
+
+  app.get("/api/admin/reports", async c => {
+    await admin(c);
+    return c.json((await reportList(db, c.req.query("event") ?? "")) satisfies ReportLine[]);
+  });
+
+  app.get("/api/admin/reports/:id", async c => {
+    await admin(c);
+    const file = (await reportFile(db, c.req.param("id"))) ?? refuse(404, "This report is not on the server.");
+    return c.json(file satisfies ReportFile);
+  });
 
   app.put("/api/admin/fixes/:id", async c => {
     const who = await admin(c), fix = readFix(c.req.param("id"), await json(c));
+    if (fix.field === "event" && !(await eventInfo(db, fix.value as string))) refuse(404, "The server does not know this event. Load it first.");
     const kept = (await keepFix(db, { ...fix, by: who.name })) ?? refuse(404, "This report is not on the server.");
     return c.json(kept);
   });
@@ -168,5 +209,6 @@ export async function statusOf(db: Sql, hasTbaKey: boolean): Promise<Status> {
     tables: { problem: tables.filter(Boolean).join(" ") || null },
     tba: hasTbaKey,
     links: (await setting(db, "exportKey")) !== null,
+    odd: event ? await countOdd(db, event.key) : 0,
   };
 }

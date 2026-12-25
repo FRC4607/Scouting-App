@@ -23,12 +23,12 @@ function add(by: number) {
 <template>
   <template v-if="big">
     <button
-      type="button" class="tile" :aria-label="item.label + ', add one'" :aria-describedby="item.help ? countId + ' ' + hintId : countId"
+      type="button" class="big-key" :aria-label="item.label + ', add one'" :aria-describedby="item.help ? countId + ' ' + hintId : countId"
       :aria-disabled="isFull" v-on="onTouch(() => add(1))"
     >
-      <span class="tile-label">{{ item.label }}</span>
-      <small :id="hintId" class="tile-hint">{{ hint }}</small>
-      <b class="tile-value">{{ count ?? "–" }}</b>
+      <span class="big-key-label">{{ item.label }}</span>
+      <small :id="hintId" class="big-key-hint">{{ hint }}</small>
+      <b class="big-key-value">{{ count ?? "–" }}</b>
     </button>
     <output :id="countId" class="hidden-text">{{ count ?? "No answer" }}</output>
   </template>

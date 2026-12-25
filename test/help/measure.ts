@@ -36,8 +36,8 @@ function faultsOnPage(): Fault[] {
 
   type Color = [red: number, green: number, blue: number, alpha: number];
   const read = (text: string): Color => {
-    const [red, green, blue, alpha = 1] = text.match(/[\d.]+/g)!.map(Number);
-    return [red!, green!, blue!, alpha];
+    const [red, green, blue, alpha = 1] = text.match(/[\d.]+/g)!.map(Number), most = text.startsWith("color(") ? 255 : 1; // a mixed color counts from 0 to 1
+    return [red! * most, green! * most, blue! * most, alpha];
   };
   const over = (top: Color, below: Color): Color => {
     const mix = (n: 0 | 1 | 2) => top[n] * top[3] + below[n] * (1 - top[3]);
@@ -88,7 +88,7 @@ function faultsOnPage(): Fault[] {
 
   const wide = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > wide) add("scrolls sideways", document.documentElement);
-  const mayBeCut = ".name, .label, .tile-label"; // these end in three dots
+  const mayBeCut = ".name, .label, .big-key-label, .sideways"; // these end in three dots, or scroll sideways by themselves
   for (const element of document.querySelectorAll<HTMLElement>("body *")) {
     if (!visible(element) || element.closest("svg")) continue;
     const { left, right } = element.getBoundingClientRect();
@@ -151,12 +151,23 @@ function overlapsOnPage(): Fault[] {
   }
   for (const line of lines) if (!inSight.some(other => other.element === line.element)) add("is out of sight", line);
 
-  // What scrolls lies under the header and the buttons at the bottom, so only things that move together are compared.
-  const layerOf = (element: Element) => element.closest(".screen-body");
+  const isClear = (element: Element) => getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)"; // what lies below it can be read
+  // What scrolls lies under the header and the buttons at the bottom, so only things that move together are compared. The same holds for the
+  // titles and the first column of a table, which stay in sight while all others go by below them. And a long table scrolls by itself: the lines
+  // that are out of its sight lie below whatever comes after it.
+  const isOnTop = (element: Element) => getComputedStyle(element).position === "sticky" && !isClear(element);
+  const layers = new Map<Element, Element | null>();
+  function layerOf(element: Element): Element | null {
+    if (!layers.has(element)) {
+      const isLayer = element.matches(".screen-body, .sideways") || isOnTop(element);
+      layers.set(element, isLayer ? element : element.parentElement && layerOf(element.parentElement));
+    }
+    return layers.get(element)!;
+  }
   const isOver = (a: Line, b: { left: number; right: number; top: number; bottom: number }) =>
     a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
-  const isClear = (element: Element) => getComputedStyle(element).backgroundColor === "rgba(0, 0, 0, 0)"; // what lies below it can be read
-  const buttons = [...document.querySelectorAll("button, label:has(input)")].filter(button => visible(button) && !isClear(button));
+  const buttons = [...document.querySelectorAll("button, label:has(input)")]
+    .filter(button => visible(button) && !isClear(button) && !button.closest("[inert]")); // what lies below the handles of the editor covers nothing
   inSight.forEach((line, n) => {
     const others = inSight.slice(n + 1).filter(other => other.element !== line.element && layerOf(other.element) === layerOf(line.element));
     const over = others.find(other => isOver(line, other));

@@ -33,7 +33,7 @@ export function complain(problem: unknown): void {
   clearTimeout(timer);
   said.value = { text: sentenceOf(problem), isProblem: true, screen: path.value };
 }
-function hush(): void {
+export function hush(): void {
   said.value = null;
 }
 /** Nothing that was said on one screen follows the scout to the next. */

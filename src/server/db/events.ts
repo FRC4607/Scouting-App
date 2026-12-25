@@ -43,7 +43,7 @@ function infoOf({ key, practice, loaded, typed, updated_at }: EventRow): EventIn
   const plan = { name: key, starts: "", ends: "", ...loaded, ...typed };
   return {
     key, name: plan.name, starts: plan.starts, ends: plan.ends, practice,
-    teams: [...teams.values()].sort(byNumber), matches: [...matches.values()].sort(byPlay), updatedAt: updated_at,
+    teams: [...teams.values()].sort(byNumber), matches: [...matches.values()].sort((a, b) => byPlay(a.key, b.key)), updatedAt: updated_at,
   };
 }
 

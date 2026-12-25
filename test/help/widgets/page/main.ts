@@ -4,9 +4,10 @@
 import { createApp, h } from "vue";
 import "../../../../src/app/style/base.css";
 import { wear } from "../../../../src/app/style/look.ts";
+import type { LookName } from "../../../../src/app/style/looks.ts";
 import FormFrame from "./FormFrame.vue";
 import Gallery from "./Gallery.vue";
-import { forms, looks, type FormName, type LookName } from "../../samples.ts";
+import { forms, looks, type FormName } from "../../samples.ts";
 
 const wish = new URLSearchParams(location.search);
 const form = forms[wish.get("form") as FormName];

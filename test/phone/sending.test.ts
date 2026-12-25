@@ -8,7 +8,7 @@ import {
 import type { Trick } from "../help/phone/server.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin } = stage(5322);
+const { begin } = stage();
 
 /* ---------- replies that do not count ---------- */
 
@@ -103,19 +103,20 @@ test("a phone with nothing to send says All sent after its first contact, and No
   await until(page, () => window.phone.chip.value.text === "No signal");
 });
 
-test("a form that was never saved is no reason to say All sent, and the server hears how many there are", async () => {
+test("a form that was never saved is no reason to say All sent, and the server hears which ones there are", async () => {
   const { world, page } = await begin(), id = await scout(page, "qm1", 3), draft = await start(page, { ...RED1, match: "qm2" });
   await tap(page, draft, "q_auto", 6);
   await allSent(page);
-  assert.deepEqual([await chipOf(page), world.hellos.at(-1)!.unfinished], ["1 not finished", 1]);
+  const heard = () => world.hellos.at(-1)!.begun.map(({ match, seat }) => match + " " + seat);
+  assert.deepEqual([await chipOf(page), heard()], ["1 not finished", ["qm2 red1"]]);
   await change(page, id); // a correction that was not saved is left behind just as easily
   await tap(page, id, "q_auto", 4);
   await allSent(page);
-  assert.deepEqual([await chipOf(page), world.hellos.at(-1)!.unfinished], ["2 not finished", 2]);
+  assert.deepEqual([await chipOf(page), heard().sort()], ["2 not finished", ["qm1 red1", "qm2 red1"]]);
   await save(page, id);
   await save(page, draft);
   await allSent(page);
-  assert.deepEqual([await chipOf(page), world.hellos.at(-1)!.unfinished], ["All sent", 0]);
+  assert.deepEqual([await chipOf(page), heard()], ["All sent", []]);
 });
 
 /* ---------- one thing that fails ---------- */

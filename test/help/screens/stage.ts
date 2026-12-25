@@ -14,20 +14,16 @@ import { KillableChrome, newDevice, startChrome, watch } from "../browser.ts";
 import { wholeDatabase } from "../db.ts";
 import { withPort } from "../ports.ts";
 
-// Several test files run at the same time. 5349 is for development, see dev.test.ts. Bonjour uses 5354 on many Windows machines.
-const SHARED = [5344, 5345, 5346, 5347, 5348, 5352, 5353, 5355, 5356, 5357, 5358];
 export const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 export const LAPTOP = { viewport: { width: 1280, height: 720 } };
 
 interface Wishes {
-  /** For a file that stops its server in between. On a shared port another file would take its place. */
-  port?: number;
   /** The demo event is going on. Or everything is as after the very first start, and that on a real PostgreSQL when there is one. */
   begin?: "demo event" | "first start";
   /** Vue warns about mistakes only in a build for development. That one has no service worker, so it does not open without signal. */
   kind?: "production" | "development";
-  /** For a server with a key for The Blue Alliance: the address that takes its place. */
-  tba?: string;
+  /** For a server with a key for The Blue Alliance: starts what takes its place, and gives the address. */
+  tba?: () => Promise<string>;
   /** Runs once, when everything stands. Hooks of their own would not wait for the one here. */
   then?: () => Promise<void>;
 }
@@ -44,7 +40,7 @@ export interface Stage {
   phone(more?: BrowserContextOptions, rests?: "short rests" | "real rests"): Promise<Page>;
   /** Everything as on the first day with the demo event. */
   fresh(): Promise<void>;
-  /** The server is gone, as without signal. Only for a file with a port of its own. */
+  /** The server is gone, as without signal. */
   goDown(): Promise<void>;
   comeBack(): Promise<void>;
   /** The server comes back with another version of the app. The mark makes it different. */
@@ -58,10 +54,10 @@ export function tempFolder(): { folder: string; remove(): void } {
 }
 
 /** Call it once at the top of a test file. */
-export function stage({ port: ownPort, begin = "demo event", kind = "production", tba, then }: Wishes = {}): Stage {
+export function stage({ begin = "demo event", kind = "production", tba, then }: Wishes = {}): Stage {
   const temp = tempFolder(), dist = join(temp.folder, "dist"), data = join(temp.folder, "data");
   const here = { problems: [] as string[], data } as Stage;
-  let running: Running | null = null, port = 0, drop = () => here.db?.close();
+  let running: Running | null = null, port = 0, alliance: string | undefined, drop = () => here.db?.close();
 
   const configFor = (port: number): Config => {
     const url = "http://localhost:" + port, nowhere = "postgres://nobody@localhost/unused"; // the database comes ready-made below
@@ -70,10 +66,10 @@ export function stage({ port: ownPort, begin = "demo event", kind = "production"
     // Without the address of a database the server makes no backups by itself. They would change the Setup screen in the middle of a test.
     return begin === "demo event" ? { ...config, database: null } : config;
   };
-  const serve = (ports: number[]) => withPort(async wanted => {
-    running = await start(configFor(wanted), { db: here.db, dist, tba, run: standIn(here.db) });
+  const serve = (own?: number) => withPort(async wanted => {
+    running = await start(configFor(wanted), { db: here.db, dist, tba: alliance, run: standIn(here.db) });
     port = wanted;
-  }, ports);
+  }, own);
 
   const stop = async () => {
     await running?.stop();
@@ -84,11 +80,8 @@ export function stage({ port: ownPort, begin = "demo event", kind = "production"
     await prepareDatabase(here.db, configFor(port));
     await startDemo(here.db);
   };
-  here.goDown = async () => {
-    if (!ownPort) throw new Error("Another test file would take the port. Give stage() one of its own.");
-    await stop();
-  };
-  here.comeBack = () => serve([port]);
+  here.goDown = stop;
+  here.comeBack = () => serve(port);
   here.release = async mark => {
     await here.goDown();
     const page = join(dist, "index.html"), html = readFileSync(page, "utf8").replace(/<meta name="release"[^>]*>/, "");
@@ -107,7 +100,8 @@ export function stage({ port: ownPort, begin = "demo event", kind = "production"
     await build({ logLevel: "error", build: { outDir: dist, emptyOutDir: true } });
     if (begin === "first start") ({ db: here.db, drop } = await wholeDatabase());
     else here.db = await openEmbedded(null);
-    await serve(ownPort ? [ownPort] : SHARED);
+    alliance = await tba?.();
+    await serve();
     if (begin === "demo event") await startDemo(here.db);
     here.url = "http://localhost:" + port;
     here.chrome = await startChrome();

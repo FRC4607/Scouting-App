@@ -105,7 +105,9 @@ test("the page of a Wi-Fi that wants somebody to sign in is not taken for an ans
   await onTop(page).getByText("The server does not answer.").waitFor();
   await button(page, "Match as CSV").click();
   await page.locator("#tables").getByText(SILENT).waitFor();
-  await button(page, "Download file, Match").click();
+  await button(page, "A whole match, One report is about").click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Fouls");
+  await button(page, "Add it").click();
   await page.locator("#forms").getByText(SILENT).waitFor();
   assert.equal(await page.getByText("Sign in to the Wi-Fi").count(), 0);
   await page.unroute("**/{api,export}/**");

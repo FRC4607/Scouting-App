@@ -1,5 +1,5 @@
 // What state a report is in, worked out from numbers every time. Nothing here is ever stored, so nothing can get stuck.
-import type { Held, HeldPhoto, HelloReply } from "../../shared/api.ts";
+import type { Begun, Held, HeldPhoto, HelloReply } from "../../shared/api.ts";
 import { startAnswers } from "../../shared/form.ts";
 import { isOver } from "../../shared/schedule.ts";
 import type { Answer, FormDoc, Report } from "../../shared/types.ts";
@@ -109,6 +109,11 @@ export function heldOf({ id, report, hash }: Entry): Held | null {
   if (!report) return null;
   const { revision, form, version, event, match, team, seat } = report;
   return { id, revision, hash, form, version, event, match, team, seat };
+}
+export function begunOf({ id, draft }: Entry): Begun | null {
+  if (!draft) return null;
+  const { form, event, match, team, seat } = draft;
+  return { id, form, event, match, team, seat };
 }
 export const heldPhotos = (e: Entry): HeldPhoto[] => savedPhotos(e).map(p => ({ id: p.id, report: e.id, sha256: p.sha256 }));
 

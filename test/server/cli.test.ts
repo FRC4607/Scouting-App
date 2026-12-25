@@ -76,7 +76,7 @@ onBoth("publishing new words needs --same, and what is wrong is listed", async d
   await assert.rejects(run("form", "nothing"), /no form called nothing/);
 });
 
-onBoth("a file from the Setup screen can be published too, but not over a version it does not know, and not over another form", async db => {
+onBoth("a file from the editor can be published too, but not over a version it does not know, and not over another form", async db => {
   const { run, admin, design } = await terminal(db), file = join(tempFolder(), "match-version-1.json"), boss = await admin();
   const text = fileText((await boss.call<DesignFile>("GET", "/api/admin/designs/match")).body);
   writeFileSync(file, text.replace('"title": "Match"', '"title": "Matches"'));
@@ -85,7 +85,7 @@ onBoth("a file from the Setup screen can be published too, but not over a versio
   writeFileSync(file, text);
   await assert.rejects(run("publish", "match", file), /Nothing was published:\n  Version 2 was published in between, by Command line\./);
   assert.equal((await design("match")).live.number, 2);
-  assert.match(await run("publish", "quick", file), /First version: Match\. Nothing is saved yet\.\nquick version 1 is live\./);
+  await assert.rejects(run("publish", "quick", file), /Auto cycles has the id of a question of another form\. A copy needs new ids/);
 });
 
 onBoth("a new form gets its own table with its first publish", async db => {
@@ -94,7 +94,7 @@ onBoth("a new form gets its own table with its first publish", async db => {
     kind: "form", title: "Cage", about: "team",
     pages: [{ id: "p_cage", title: "Cage", items: [{ id: "q_cage1", type: "yesno", label: "Deep cage?", width: "full", set: {} }] }],
   }));
-  assert.match(await run("publish", "cage", file), /First version: Cage\. Nothing is saved yet\.\ncage version 1 is live\./);
+  assert.match(await run("publish", "cage", file), /First version: Cage\. It has no answers yet\.\ncage version 1 is live\./);
   assert.deepEqual(await db.query("select deep_cage from cage_reports"), []);
 });
 

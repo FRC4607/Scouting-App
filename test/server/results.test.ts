@@ -1,0 +1,69 @@
+// What result screens get: what counts now, only what is new, and names only for admins.
+import assert from "node:assert/strict";
+import type { NewResults } from "../../src/shared/api.ts";
+import { hashOf } from "../../src/shared/text.ts";
+import type { FormDoc } from "../../src/shared/types.ts";
+import { fix, held, itemByColumn, makeApp, type Phone } from "../help/app.ts";
+import { onBoth } from "../help/db.ts";
+
+const results = async (phone: Phone, after = 0, event = "practice") =>
+  (await phone.call<NewResults>("GET", "/api/results?event=" + event + "&after=" + after)).body;
+
+onBoth("a phone gets every report once, with its corrections, and again whenever something about it changes", async db => {
+  const { phone, admin, report, design } = await makeApp(db), scout = await phone("Avery"), boss = await admin();
+  const cycles = itemByColumn((await design("match")).live.doc as FormDoc, "teleop_cycles").id;
+  const first = await report({ teleop_cycles: 7 }), second = await report({ teleop_cycles: 9 }, { match: "qm2", team: "9974" });
+  await scout.send(first);
+  await scout.send(second);
+  const all = await results(scout);
+  assert.deepEqual(all.rows.map(row => [row.id, row.match, row.team, row.answers[cycles], row.counted, row.scout]), [
+    [first.id, "qm1", "9971", 7, true, ""], [second.id, "qm2", "9974", 9, true, ""],
+  ]);
+  assert.deepEqual(await results(scout, all.upTo), { rows: [], upTo: all.upTo, held: [], phones: [] });
+
+  await fix(boss, first, ("answers." + cycles) as "team", 8, 7);
+  const next = await results(scout, all.upTo);
+  assert.deepEqual(next.rows.map(row => [row.id, row.answers[cycles]]), [[first.id, 8]]);
+  await fix(boss, second, "counted", false, true);
+  assert.deepEqual((await results(scout, next.upTo)).rows.map(row => [row.id, row.counted]), [[second.id, false]]);
+  assert.deepEqual((await results(scout, 0, "2027other")).rows, []);
+});
+
+onBoth("an answer that does not fit reads as left empty and not as never asked", async db => {
+  const { phone, report, design } = await makeApp(db), scout = await phone(), form = (await design("match")).live.doc as FormDoc;
+  const cycles = itemByColumn(form, "teleop_cycles").id, auto = itemByColumn(form, "auto_cycles").id;
+  await scout.send(await report({ teleop_cycles: 2.5, auto_cycles: 3 }));
+  const { answers } = (await results(scout)).rows[0]!;
+  assert.deepEqual([answers[cycles], answers[auto]], [null, 3]);
+});
+
+onBoth("the time of a report goes by the clock of the server, because phones can be hours off", async db => {
+  const { phone, report } = await makeApp(db), scout = await phone(), ahead = 3 * 3600_000, sent = await report({}, { savedAt: new Date(Date.now() + ahead).toISOString() });
+  await scout.call("PUT", "/api/reports/" + sent.id, { report: sent, hash: await hashOf(sent), clock: new Date(Date.now() + ahead).toISOString() });
+  assert.ok(Math.abs(Date.parse((await results(scout)).rows[0]!.savedAt) - Date.now()) < 60_000);
+});
+
+onBoth("a report that was moved to another event leaves the first one on every phone that had it", async db => {
+  const { phone, report } = await makeApp(db), scout = await phone(), first = await report(), before = await scout.send(first);
+  assert.equal(before.status, 200);
+  const { upTo } = await results(scout);
+  await scout.send({ ...first, revision: 2, event: "2027other" });
+  assert.deepEqual((await results(scout, upTo)).rows.map(({ id, counted }) => [id, counted]), [[first.id, false]]);
+  assert.deepEqual((await results(scout, 0)).rows, [], "a new phone never hears of it here");
+  assert.equal((await results(scout, 0, "2027other")).rows.length, 1);
+});
+
+onBoth("only admins see who has scouted and which phones hold something, but everybody sees what is still on a phone", async db => {
+  const { phone, admin, report } = await makeApp(db), avery = await phone("Avery"), mia = await phone("Mia"), boss = await admin("Sam");
+  const sent = await report(), waiting = await report({}, { match: "qm3", team: "9976", seat: "blue2" });
+  await avery.send(sent);
+  const { hash: _, revision: __, version: ___, ...begun } = { ...(await held(waiting)), id: "r_begun_1", match: "qm4" };
+  const correcting = { ...begun, id: sent.id }; // it is here already, so nobody has to look for it
+  await mia.call("POST", "/api/hello", { name: "Mia", reports: [await held(sent), await held(waiting)], photos: [], versions: [], begun: [begun, correcting] });
+  const place = { form: waiting.form, match: "qm3", team: "9976", seat: "blue2", begun: false }, other = { ...place, match: "qm4", begun: true };
+  const forMia = await results(mia), forSam = await results(boss);
+  assert.deepEqual([forMia.held, forMia.phones, forMia.rows[0]!.scout], [[{ ...place, name: "" }, { ...other, name: "" }], [], ""]);
+  assert.deepEqual([forSam.held, forSam.rows[0]!.scout], [[{ ...place, name: "Mia" }, { ...other, name: "Mia" }], "Avery"]);
+  assert.deepEqual(forSam.phones.map(({ name, waiting, unfinished }) => [name, waiting, unfinished])[0], ["Mia", 1, 2]);
+  assert.equal((await (await phone("Theo")).raw("GET", "/api/results?event=practice&after=x")).status, 400);
+});

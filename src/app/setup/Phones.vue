@@ -1,16 +1,16 @@
 <script setup lang="ts">
 // Every phone and laptop that may talk to the server, what is still only on it, and personal links for new admins.
 import { computed, ref, useTemplateRef } from "vue";
-import type { Device, Invite, InviteLink } from "../../shared/api.ts";
+import { LENT_HOURS, type Device, type Invite, type InviteLink, type Lend } from "../../shared/api.ts";
 import { count } from "../../shared/text.ts";
+import Ask from "../common/Ask.vue";
+import Outcome from "../common/Outcome.vue";
+import { change, load, now, status } from "../common/status.ts";
+import { ago, clockOf } from "../common/times.ts";
+import { focusOn, useWork } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
-import Ask from "./Ask.vue";
 import Copy from "./Copy.vue";
-import Said from "./Said.vue";
-import { change, load, now, status } from "./status.ts";
-import { ago } from "./words.ts";
-import { focusOn, useWork } from "./work.ts";
 
 /** Also for a link that nobody has opened. */
 const remove = ({ id }: Device) => change("DELETE", "/api/admin/devices/" + id);
@@ -25,7 +25,8 @@ const devices = computed(() => status.value!.devices.filter(device => device.joi
 const shown = computed(() => (isShort.value ? devices.value.filter((device, n) => n < FEW || open(device)) : devices.value));
 
 const isMine = (device: Device) => device.id === bundle.value?.me.device;
-const marksOf = (device: Device) => [device.admin && "Admin", isMine(device) && "This device"].filter(mark => mark !== false);
+const untilOf = ({ adminUntil }: Device) => (adminUntil ? " until " + clockOf(new Date(adminUntil)) : "");
+const marksOf = (device: Device) => [device.admin && "Admin" + untilOf(device), isMine(device) && "This device"].filter(mark => mark !== false);
 
 const CURRENT = 15 * 60_000; // ms; an app that is open looks at the server every five minutes
 /** A phone without signal cannot say what it holds. So nobody may read here that nothing waits on it. */
@@ -42,6 +43,27 @@ const { outcome, tell } = useWork(useTemplateRef<HTMLElement>("title"));
 async function signOut(device: Device) {
   await remove(device);
   tell(device.name + " is off the list.");
+}
+
+/* ---------- a shared tablet ---------- */
+
+const isLent = (device: Device) => device.adminUntil !== null;
+const scouts = computed(() => devices.value.filter(device => !device.admin)), tablet = ref("");
+/** Whoever has only borrowed the rights cannot lend them. */
+const canLend = computed(() => !bundle.value?.me.adminUntil);
+const { busy: isLending, outcome: lent, run: runLend } = useWork();
+const setRights = (id: string, lend: boolean) => change("PUT", "/api/admin/devices/" + id, { lend } satisfies Lend);
+
+const lend = () => runLend(async () => {
+  const { name } = devices.value.find(({ id }) => id === tablet.value) ?? {};
+  if (!name) throw new Error("Choose a device first.");
+  await setRights(tablet.value, true);
+  tablet.value = "";
+  return name + " is an admin for " + LENT_HOURS + " hours. It shows there when the app is opened again.";
+});
+async function endRights({ id, name }: Device) {
+  await setRights(id, false);
+  tell(name + " is no admin any more.");
 }
 
 /* ---------- links for admins ---------- */
@@ -73,13 +95,16 @@ async function takeBack(link: Device) {
 <template>
   <div class="card stack">
     <h3 ref="title" tabindex="-1">{{ count(devices.length, "phone or laptop", "phones and laptops") }}</h3>
-    <Said :outcome="outcome" />
+    <Outcome :outcome="outcome" />
     <ul class="rows">
       <li v-for="device in shown" :key="device.id" class="device">
         <span>
           <b>{{ device.name }}</b> <template v-for="word in marksOf(device)" :key="word"><span class="pill">{{ word }}</span>{{ " " }}</template>
           <small class="under" :class="{ waits: open(device) }">{{ stateOf(device) }}</small>
         </span>
+        <Ask v-if="isLent(device) && canLend" label="End admin" :about="device.name" yes="End it" no="Leave it" :work="() => endRights(device)">
+          End the rights of {{ device.name }} now?
+        </Ask>
         <Ask
           v-if="!isMine(device)" label="Remove" :about="device.name" :yes="'Remove ' + device.name" no="Keep it"
           :work="() => signOut(device)"
@@ -110,7 +135,21 @@ async function takeBack(link: Device) {
         <button type="submit" class="key" :aria-disabled="busy">{{ busy ? "One moment" : "Make a link" }}</button>
       </div>
     </form>
-    <Said :outcome="invited" />
+    <Outcome :outcome="invited" />
+
+    <template v-if="canLend">
+      <label for="lend"><b>Or make a shared tablet an admin for {{ LENT_HOURS }} hours</b></label>
+      <div class="keys">
+        <span class="field">
+          <select id="lend" v-model="tablet">
+            <option value="">Choose a device</option>
+            <option v-for="{ id, name } in scouts" :key="id" :value="id">{{ name }}</option>
+          </select>
+        </span>
+        <button type="button" class="key" :aria-disabled="isLending" @click="lend">Make it an admin</button>
+      </div>
+      <Outcome :outcome="lent" />
+    </template>
 
     <template v-if="unopened.length">
       <h4>Links nobody has opened yet</h4>
@@ -130,7 +169,7 @@ async function takeBack(link: Device) {
 .device, .unopened { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .device > span { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
 .unopened b { min-width: 0; }
-:is(.device, .unopened) > .ask:has(.question) { flex-basis: 100%; }
+:is(.device, .unopened) > .ask:has(.confirm) { flex-basis: 100%; }
 .waits { color: var(--ink); font-weight: 650; }
 
 .field { flex: 3 1 160px; }

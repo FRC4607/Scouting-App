@@ -19,12 +19,12 @@ function change() {
 
 <template>
   <button
-    v-if="big" type="button" class="tile" :aria-label="item.label" :aria-pressed="answer === true"
+    v-if="big" type="button" class="big-key" :aria-label="item.label" :aria-pressed="answer === true"
     :aria-describedby="item.help ? hintId : undefined" v-on="onTouch(change)"
   >
-    <span class="tile-label">{{ item.label }}</span>
-    <small :id="hintId" class="tile-hint">{{ item.help || "Tap to change" }}</small>
-    <b class="tile-value tile-word">{{ answer === true ? "Yes" : answer === false ? "No" : "–" }}</b>
+    <span class="big-key-label">{{ item.label }}</span>
+    <small :id="hintId" class="big-key-hint">{{ item.help || "Tap to change" }}</small>
+    <b class="big-key-value big-key-word">{{ answer === true ? "Yes" : answer === false ? "No" : "–" }}</b>
   </button>
 
   <div v-else class="segments">

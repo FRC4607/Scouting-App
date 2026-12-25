@@ -6,7 +6,7 @@ import { join as pathOf } from "node:path";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import { SEATS, seatName } from "../../src/shared/schedule.ts";
-import type { FormDoc, Seat } from "../../src/shared/types.ts";
+import type { Seat } from "../../src/shared/types.ts";
 import { makeDump } from "../../src/server/backup/dumps.ts";
 import { runCommand } from "../../src/server/cli.ts";
 import { readConfig } from "../../src/server/config.ts";
@@ -21,7 +21,7 @@ import {
   viewRow, type Told,
 } from "../help/told.ts";
 
-const here = stage({ port: 5381, begin: "first start" }), averysPhone = killablePhone(here.problems);
+const here = stage({ begin: "first start" }), averysPhone = killablePhone(here.problems);
 after(() => assert.deepEqual(here.problems, []));
 
 let laptop: Page, code = "", key = "";
@@ -190,24 +190,27 @@ step("two pits with photos, one of them without signal, and the others see which
 
 /* ---------- the server and the forms change ---------- */
 
-step("a form gets a new question from a file while a report is open: that one ends as it began, the next ones have the question", async () => {
+step("a form gets a new question in the editor while a report is open: that one ends as it began, the next ones have the question", async () => {
   await press(phones[priya], "Start scouting");
   const told = toldAbout(4, priya);
   truth.push(told);
   await phones[priya].getByRole("button", { name: "Teleop cycles, add one" }).click();
 
-  const [download] = await Promise.all([laptop.waitForEvent("download"), named(laptop, "Download file, Match").click()]);
-  const file = JSON.parse(readFileSync(await download.path(), "utf8")) as { doc: FormDoc };
-  file.doc.pages[0]!.items.push({ id: "q_climbs_2027", type: "counter", label: "Climbs", width: "full", set: {} });
-  const changed = { name: "match.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) };
-  await laptop.getByLabel("Publish from a file, Match", { exact: true }).setInputFiles(changed);
-  await press(laptop, "Publish version 2");
+  await named(laptop, "Edit Match").click();
+  await named(laptop, "Add a question").click();
+  await named(laptop, /^Counter/).click();
+  await laptop.getByLabel("Label", { exact: true }).fill("Climbs");
+  await named(laptop, "Publish").click();
+  await laptop.getByLabel("What did you change?").fill("Climbs are counted now");
+  await named(laptop, "Publish version 2").click();
   await laptop.getByText("Version 2 is live.").waitFor();
+  await open(laptop, here.url + "/setup");
 
   await everybody(async seat => {
     await lookAtServer(phones[seat]);
     await untilStored(phones[seat], ({ forms }) => forms.match === 2);
   });
+  await phones[jonah].getByText("Climbs are counted now").waitFor();
   assert.equal(await phones[priya].getByText("Climbs").count(), 0);
   await enterCounts(phones[priya], { ...told, teleop: told.teleop - 1 });
   await press(phones[priya], "Next: Finish");

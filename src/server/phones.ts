@@ -1,13 +1,14 @@
 // The addresses that phones use: joining, everything they need without signal, and sending what they hold.
 import type { Context, Hono } from "hono";
-import { PHOTO_HEADERS, type HelloReply, type PhotoReceipt, type Receipt, type VersionReceipt } from "../shared/api.ts";
+import { PHOTO_HEADERS, type HelloReply, type Me, type NewResults, type PhotoReceipt, type Receipt, type VersionReceipt } from "../shared/api.ts";
 import { UUID } from "../shared/text.ts";
 import { setAside } from "./db/aside.ts";
 import { bundleFor, lacking } from "./db/bundle.ts";
-import { isNameTaken, join, sawDevice, signedIn } from "./db/people.ts";
+import { isNameTaken, join, lendRights, sawDevice, signedIn } from "./db/people.ts";
 import { keepPhoto, photosById } from "./db/photos.ts";
 import { handBack } from "./db/publish.ts";
 import { keepReport } from "./db/reports.ts";
+import { newResults } from "./db/results.ts";
 import { setting } from "./db/settings.ts";
 import { logProblem, refuse } from "./errors.ts";
 import { hasPhoto, inTurn, photoFile, readPhoto, writeSafely } from "./files.ts";
@@ -30,10 +31,17 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
       refuse(409, "Another phone has the name " + name + " already. If that is you as well, tap the button once more. "
         + "If not, add a letter to your name, such as " + name + " M, or both of you are sent to the same robot.");
     const cookie = readCookie(c), before = cookie && (await signedIn(db, ...cookie));
-    const staysAdmin = before?.installation === installation && before.admin;
+    const staysAdmin = before?.installation === installation && before.admin && !before.adminUntil;
     const { me, cookie: fresh } = await join(db, name, installation, staysAdmin);
     giveCookie(c, fresh, publicUrl);
     return c.json(me);
+  });
+
+  app.post("/api/leave", async c => {
+    const me = await joined(c);
+    if (me.admin && !me.adminUntil) refuse(409, "This device belongs to an admin. Another admin can remove it in Setup.");
+    await lendRights(db, me.device, 0);
+    return c.json({ ...me, admin: false, adminUntil: null } satisfies Me);
   });
 
   app.get("/api/bundle", async c => {
@@ -87,6 +95,12 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
       await keepPhoto(db, { id, report, question, installation, sha256, bytes: bytes.length });
     });
     return c.json({ id, sha256 } satisfies PhotoReceipt);
+  });
+
+  app.get("/api/results", async c => {
+    const { admin } = await joined(c), after = Number(c.req.query("after") ?? 0);
+    if (!Number.isSafeInteger(after)) refuse(400, "The server could not read this. Reload the page and try again.");
+    return c.json((await newResults(db, c.req.query("event") ?? "", after, admin)) satisfies NewResults);
   });
 
   app.get("/api/photos/:id", async c => {

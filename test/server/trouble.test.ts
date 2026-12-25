@@ -2,15 +2,14 @@
 // nothing is spoiled by it, and neither an answer nor the log gives away a secret.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hashOf, newId, uuid } from "../../src/shared/text.ts";
+import { hashOf, isObject, newId, uuid } from "../../src/shared/text.ts";
 import type { FormDoc, Item } from "../../src/shared/types.ts";
 import type { Db } from "../../src/server/db/open.ts";
 import { setting } from "../../src/server/db/settings.ts";
 import { updateViews, viewProblem } from "../../src/server/db/views.ts";
 import { logProblem } from "../../src/server/errors.ts";
-import { isObject } from "../../src/server/read.ts";
 import { routes } from "../../src/server/routes.ts";
-import { itemByColumn, makeApp, Phone } from "../help/app.ts";
+import { attempt, itemByColumn, makeApp, Phone } from "../help/app.ts";
 import { onBoth } from "../help/db.ts";
 
 /* ---------- what others send ---------- */
@@ -51,7 +50,9 @@ onBoth("nonsense in any part of a request ends with a sentence and never with a 
     [boss, "PUT", "/api/admin/settings", { event: "practice", seats: { red1: "Ann" }, teamCode: "old", exportKey: "old" }],
     [boss, "POST", "/api/admin/invites", { name: "Ann" }],
     [boss, "PUT", "/api/admin/fixes/" + uuid(), fix],
-    [boss, "POST", "/api/admin/designs/match/try", { doc: DOC, base: null, same: [{ key: "x", now: "x" }], note: "" }],
+    [boss, "POST", "/api/admin/designs/match/publish", { doc: DOC, base: null, same: [{ key: "x", now: "x" }], note: "", edits: ["x"] }],
+    [boss, "POST", "/api/admin/designs/match/edits", { edits: [{ id: "e_00000001", do: "add", home: "", after: null, value: DOC.pages[0] }] }],
+    [boss, "POST", "/api/admin/designs", { doc: DOC }],
   ];
   for (const [who, method, path, body] of requests) await Promise.all([...spoiled(body)].map(async bad => {
     const answer = await who.call(method, path, bad), what = method + " " + path + " " + JSON.stringify(bad)?.slice(0, 200);
@@ -78,7 +79,7 @@ onBoth("a report or a version full of nonsense gets a receipt, and the good ones
 
   assert.equal((await scout.send(await app.report())).body.aside, undefined);
   const { doc, base } = (await boss.call("GET", "/api/admin/designs/match")).body;
-  assert.deepEqual((await boss.call("POST", "/api/admin/designs/match/try", { doc, base })).body.stops, []);
+  assert.deepEqual((await attempt(boss, "match", { doc, base })).stops, []);
   await updateViews(db);
   assert.equal(await viewProblem(db), null);
   assert.equal((await boss.raw("GET", "/export/match.csv")).status, 200);
@@ -87,7 +88,7 @@ onBoth("a report or a version full of nonsense gets a receipt, and the good ones
 onBoth("a zero character in an address or in a cookie finds nothing, and that is all", async db => {
   const { admin, app } = await makeApp(db), boss = await admin(), stranger = new Phone(app);
   for (const [method, path] of [
-    ["GET", "/api/admin/designs/%00"], ["POST", "/api/admin/designs/a%00/try"], ["DELETE", "/api/admin/devices/%00"],
+    ["GET", "/api/admin/designs/%00"], ["POST", "/api/admin/designs/a%00/edits"], ["DELETE", "/api/admin/devices/%00"],
     ["PUT", "/api/reports/%00"], ["GET", "/export/match.csv?event=%00"], ["GET", "/export/%00.csv"],
   ] as const) assert.equal((await boss.call(method, path, method === "GET" ? undefined : {})).status, 404, method + " " + path);
   for (const cookie of ["device=%00.x", "device=d_1%00.x", "device=d_1.x%00", "device=%ED%A0%BD.x"]) {
@@ -134,7 +135,7 @@ onBoth("when everything goes wrong, an answer is still one plain sentence", asyn
     ["POST", "/api/join", { code: "x" }], ["GET", "/api/bundle"], ["POST", "/api/hello", {}], ["PUT", "/api/reports/" + id, {}],
     ["PUT", "/api/versions/v_1", {}], ["GET", "/api/admin/status"], ["PUT", "/api/admin/event", event],
     ["PUT", "/api/admin/settings", { seats: {} }], ["POST", "/api/admin/invites", { name: "x" }], ["DELETE", "/api/admin/devices/x"],
-    ["GET", "/api/admin/designs/match"], ["POST", "/api/admin/designs/match/try", {}], ["POST", "/api/admin/designs/match/publish", {}],
+    ["GET", "/api/admin/designs/match"], ["POST", "/api/admin/designs/match/edits", { edits: [] }], ["POST", "/api/admin/designs/match/publish", {}],
     ["GET", "/export/match.csv"],
   ];
   const said = await logged(async () => {

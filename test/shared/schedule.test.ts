@@ -1,7 +1,7 @@
-// The days of an event, the same for phones, for the Setup screen and for the server. And which match a phone offers next.
+// The days of an event, the same for phones, for the Setup screen and for the server. Which match is on the field, and which one a phone offers next.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOn, isOver, nextMatch } from "../../src/shared/schedule.ts";
+import { isOn, isOver, nextMatch, playedNow } from "../../src/shared/schedule.ts";
 import type { Match } from "../../src/shared/types.ts";
 
 test("an event is over only when its last day has ended everywhere on earth", () => {
@@ -17,6 +17,16 @@ test("an event goes on from the day before to the day after", () => {
   for (const [now, goesOn] of [
     ["2027-03-10T23:00Z", false], ["2027-03-11T06:00Z", true], ["2027-03-15T04:00Z", true], ["2027-03-16T01:00Z", false],
   ] as const) assert.equal(isOn(days, Date.parse(now)), goesOn, now);
+});
+
+/* ---------- the match on the field ---------- */
+
+test("a match is being played from two minutes before its time until eight minutes after it", () => {
+  const time = clock("10:00"), match = (key: string, time: number | null) => ({ key, time, red: [], blue: [] });
+  const matches = [match("qm1", time), match("qm2", time + 600), match("qm3", null)];
+  const at = (minutes: number) => playedNow(matches, (time + minutes * 60) * 1000)?.key;
+  assert.deepEqual([-3, -1, 0, 7, 8.1, 9, 17, 19].map(at), [undefined, "qm1", "qm1", "qm1", "qm2", "qm2", "qm2", undefined]);
+  assert.equal(playedNow([{ ...matches[0]!, score: { red: 1, blue: 2 } }], time * 1000), undefined, "with a score it is over");
 });
 
 /* ---------- the next match ---------- */

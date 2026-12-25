@@ -1,0 +1,309 @@
+// What a phone has of the reports of all others: it asks for each of them once, never says that they are newer than they are, and has them
+// without signal too.
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import type { Page } from "playwright-core";
+import { clockOf } from "../../src/app/common/times.ts";
+import { eventInfo, saveLoaded } from "../../src/server/db/events.ts";
+import { makeInvite } from "../../src/server/db/people.ts";
+import { keepFix } from "../../src/server/db/reports.ts";
+import { saveSetting } from "../../src/server/db/settings.ts";
+import { uuid } from "../../src/shared/text.ts";
+import type { FormDoc, PageDoc } from "../../src/shared/types.ts";
+import { publishNow, putAway, withEvent } from "../help/screens/event.ts";
+import { correct, lines, send, until } from "../help/screens/results.ts";
+import { begin, chipSays, join, lookAtServer, open, press, TELEOP_ID } from "../help/screens/scout.ts";
+import { stage } from "../help/screens/stage.ts";
+
+const here = stage();
+after(() => assert.deepEqual(here.problems, []));
+
+const AGE = ".state > span", TEAM = "/results/team/9974";
+const CYCLES = "[data-question=t_2c829a4ad581] .widget"; // the first tile of src/server/start/team.json: Teleop cycles
+
+/** Everything this window asks for about results from now on. */
+function asksOf(page: Page): string[] {
+  const asks: string[] = [];
+  page.on("request", ask => { if (ask.url().includes("/api/results")) asks.push(new URL(ask.url()).search); });
+  return asks;
+}
+/** The app itself is on the phone, so it opens without signal. */
+async function isStored(page: Page): Promise<void> {
+  await open(page, here.url + "/mine");
+  await page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
+}
+
+test("a phone that is opened again asks only for what is new, and without signal it shows what it has and from when", async () => {
+  const { page, end } = await begin(here), asks = asksOf(page);
+  await open(page, here.url + TEAM);
+  await until(page, CYCLES, ["5, 6 2 matches"]);
+  await isStored(page);
+  asks.length = 0;
+  await open(page, here.url + TEAM);
+  await until(page, AGE, ["Updated just now."]);
+  assert.deepEqual([...new Set(asks)], ["?event=2027demo&after=36"], "the 36 reports are here already");
+
+  const before = clockOf(new Date());
+  await here.goDown();
+  try {
+    await open(page, here.url + TEAM);
+    await until(page, CYCLES, ["5, 6 2 matches"]);
+    await page.locator(AGE, { hasText: "No signal." }).waitFor();
+    const [age] = await lines(page, AGE), possible = [before, clockOf(new Date(Date.now() - 60_000)), clockOf(new Date())];
+    assert.ok(possible.some(time => age === "No signal. From " + time + "."), age);
+  } finally {
+    await here.comeBack();
+  }
+  await send(here, { teleop_cycles: 9 }, { match: "qm7", team: "9974", seat: "red1" });
+  await until(page, CYCLES, ["6.7 Early, 3 matches"]); // by itself, as soon as there is signal
+  await until(page, AGE, ["Updated just now."]);
+  await end();
+});
+
+test("an open screen follows every report: one that comes, is corrected, taken back or left out, or goes to another event", async () => {
+  await here.fresh();
+  const { page, end } = await begin(here), says = async (words: string) => {
+    await lookAtServer(page);
+    await until(page, CYCLES, [words]);
+  };
+  await open(page, here.url + TEAM);
+  await says("5, 6 2 matches");
+  let report = await send(here, { teleop_cycles: 9 }, { match: "qm7", team: "9974", seat: "red1" });
+  await says("6.7 Early, 3 matches");
+  report = await correct(here, report, { answers: { ...report.answers, [TELEOP_ID]: 1 } });
+  await says("4.0 Early, 3 matches");
+  report = await correct(here, report, { team: "9975" });
+  await says("5, 6 2 matches");
+  report = await correct(here, report, { team: "9974", takenBack: true });
+  await says("5, 6 2 matches");
+  report = await correct(here, report, { takenBack: undefined });
+  await says("4.0 Early, 3 matches");
+  await keepFix(here.db, { id: uuid(), report: report.id, field: "counted", value: false, was: true, reason: "", by: "Sam" });
+  await says("5, 6 2 matches");
+  const other = await send(here, { teleop_cycles: 7 }, { match: "qm7", team: "9974", seat: "red1" });
+  await says("6.0 Early, 3 matches");
+  await correct(here, other, { event: "2027other" });
+  await says("5, 6 2 matches");
+  await end();
+});
+
+test("when nothing is new, nothing is worked out again, also after a report has gone to another event", async () => {
+  await here.fresh();
+  const moved = await send(here, {}, { match: "qm8", team: "9971", seat: "red1" });
+  await correct(here, moved, { event: "2027other" }); // the server names it with every answer from now on
+  const { page, end } = await begin(here), asks = asksOf(page);
+  await open(page, here.url + TEAM);
+  await until(page, CYCLES, ["5, 6 2 matches"]);
+  await page.evaluate(() => { // the comments are sorted whenever anything about the reports has changed
+    const real = Array.prototype.toSorted;
+    Array.prototype.toSorted = function (...args) { document.title += " sorted"; return real.apply(this, args); };
+  });
+  const look = async () => {
+    const before = asks.length;
+    await lookAtServer(page);
+    while (asks.length === before) await page.waitForTimeout(20);
+    await page.waitForTimeout(300);
+    return / sorted/.test(await page.title());
+  };
+  assert.equal(await look(), false);
+  await send(here, {}, { match: "qm8", team: "9971", seat: "red1" });
+  assert.equal(await look(), true, "or this test would see nothing");
+  await end();
+});
+
+/** The phone comes to a screen with its clock wrong by so many hours. */
+async function withClock(hours: number) {
+  const page = await here.phone();
+  await page.clock.install({ time: Date.now() + hours * 3_600_000 });
+  await open(page, here.url);
+  await page.fill("[name=code]", "DEMO-DEMO");
+  await page.fill("[name=name]", "Clock" + hours);
+  await press(page, "Join");
+  await press(page, "Start scouting");
+  await open(page, here.url + "/results");
+  await until(page, AGE, ["Updated just now."]);
+  return page;
+}
+
+for (const [hours, words] of [[3, "3 hours ahead"], [-3, "3 hours behind"]] as const)
+  test("the age of the numbers goes by the clock of the server, on a phone that is " + words, async () => {
+    const page = await withClock(hours);
+    await page.route("**/api/results?*", () => {}); // the answer is on its way for a long time
+    await page.clock.fastForward(130_000);
+    await until(page, AGE, ["Updated 2 minutes ago."]);
+    await page.context().setOffline(true);
+    await page.evaluate(() => dispatchEvent(new Event("offline"))); // as the browser of a phone says it
+    await page.locator(AGE, { hasText: "No signal." }).waitFor();
+    const [age] = await lines(page, AGE), possible = [0, 1, 2].map(minutes => clockOf(new Date(Date.now() - minutes * 60_000)));
+    assert.ok(possible.some(time => age === "No signal. From " + time + "."), age + ", and it is " + possible[0]);
+    await page.context().close();
+  });
+
+test("numbers from another day say the day", async () => {
+  const page = await withClock(0);
+  await page.context().setOffline(true);
+  await page.clock.fastForward(26 * 3_600_000);
+  await page.locator(AGE, { hasText: /^No signal\. From \w+ \d+ at \d+:\d\d [AP]M\.$/ }).waitFor();
+  await page.context().close();
+});
+
+test("a phone that comes out of a pocket asks at once", async () => {
+  const { page, end } = await begin(here), asks = asksOf(page);
+  await chipSays(page, "All sent");
+  await page.waitForTimeout(300);
+  asks.length = 0;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  for (const until = Date.now() + 5000; !asks.length && Date.now() < until;) await page.waitForTimeout(20);
+  assert.equal(asks.length, 1);
+  await end();
+});
+
+test("when another event is chosen, nothing of the old one is left, also when its reports were just on their way", async () => {
+  await here.fresh();
+  const { page, end } = await begin(here);
+  await open(page, here.url + TEAM);
+  await until(page, CYCLES, ["5, 6 2 matches"]);
+  await send(here, { teleop_cycles: 9 }, { match: "qm7", team: "9974", seat: "red1" });
+  const { promise, resolve: letGo } = Promise.withResolvers<void>();
+  let isHeld = false;
+  await page.route("**/api/results?event=2027demo*", async route => {
+    const answer = await route.fetch();
+    isHeld = true;
+    await promise;
+    await route.fulfill({ response: answer }).catch(() => {});
+  });
+  await lookAtServer(page);
+  while (!isHeld) await page.waitForTimeout(20);
+  await withEvent(here, {}, async () => {
+    await here.db.query("delete from app.reports where event = '2027other'");
+    await lookAtServer(page);
+    await page.getByText("Getting the reports.").waitFor(); // it knows of the new event, and the answer about the old one is still to come
+    await page.evaluate(() => new MutationObserver(() => {
+      if (document.querySelector("[data-question]")) document.title += " old numbers";
+    }).observe(document.querySelector(".screen-body")!, { childList: true, subtree: true }));
+    letGo();
+    await page.getByText("Nobody has reported 9974 yet.").waitFor();
+    assert.doesNotMatch(await page.title(), /old numbers/);
+    await send(here, { teleop_cycles: 2 }, { event: "2027other", match: "qm1", team: "9974", seat: "red1" });
+    await lookAtServer(page);
+    await until(page, CYCLES, ["2 1 match"]);
+  });
+  await page.unroute("**/api/results?event=2027demo*");
+  await lookAtServer(page);
+  await until(page, CYCLES, ["6.7 Early, 3 matches"]);
+  await end();
+});
+
+test("a device that becomes an admin gets everything again, now with the names of the scouts", async () => {
+  await here.fresh();
+  const { page, end } = await begin(here), comments = "[data-question=t_77e920d2e93e] li";
+  await open(page, here.url + "/results/board");
+  const wanted = [
+    ["9973 Q6 Slow to line up", "Sam"], ["9986 Q6 Great in auto", "Theo"], ["9981 Q6 Smooth all match", "Mia"],
+    ["9976 Q6 Fast cycles, clean driving", "Priya"], ["9971 Q6 Jammed once, cleared it", "Avery"],
+  ];
+  await until(page, comments, wanted.map(([words]) => words!));
+  const asks = asksOf(page);
+  await open(page, here.url + "/open#" + (await makeInvite(here.db, "Sam")));
+  await page.fill("[name=name]", "Sam");
+  await press(page, "Join");
+  await press(page, "Go to Setup");
+  await press(page, "Results");
+  await press(page, "Event board");
+  await until(page, comments, wanted.map(([words, scout]) => words + " " + scout));
+  assert.ok(asks.includes("?event=2027demo&after=0"), "or those from before would stay without a name");
+  await end();
+});
+
+test("a full phone shows everything all the same, says nothing about it, and keeps the room for reports", async () => {
+  const page = await here.phone(), asks = asksOf(page);
+  await page.addInitScript(() => {
+    const real = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (args[1] === "results") throw new DOMException("Full", "QuotaExceededError");
+      return real.apply(this, args);
+    };
+  });
+  await join(page, here.url, "Full");
+  for (let start = 1; start <= 2; start++) {
+    asks.length = 0;
+    await open(page, here.url + TEAM);
+    await until(page, CYCLES, ["5, 6 2 matches"]);
+    assert.equal(asks[0], "?event=2027demo&after=0", "start " + start);
+  }
+  assert.deepEqual(await lines(page, ".said"), [""]);
+  const keys = await page.evaluate(() => new Promise<IDBValidKey[]>(done => {
+    const asked = indexedDB.open("scouting");
+    asked.onsuccess = () => {
+      const all = asked.result.transaction("kv").objectStore("kv").getAllKeys();
+      all.onsuccess = () => { asked.result.close(); done(all.result); };
+    };
+  }));
+  assert.ok(keys.includes("reserve") && !keys.includes("results"), keys.join());
+  await page.context().close();
+});
+
+test("a second window begins with what the first one has, and both follow", async () => {
+  await here.fresh();
+  const { page, end } = await begin(here);
+  await open(page, here.url + TEAM);
+  await until(page, CYCLES, ["5, 6 2 matches"]);
+  const second = await page.context().newPage(), asks = asksOf(second);
+  await open(second, here.url + TEAM);
+  await until(second, CYCLES, ["5, 6 2 matches"]);
+  assert.equal(asks[0], "?event=2027demo&after=36");
+  await send(here, { teleop_cycles: 9 }, { match: "qm7", team: "9974", seat: "red1" });
+  for (const one of [second, page]) {
+    await lookAtServer(one);
+    await until(one, CYCLES, ["6.7 Early, 3 matches"]);
+  }
+  await end();
+});
+
+test("a form that is off the phones keeps its answers on the result screens, and its reports are not missing all of a sudden", async () => {
+  await here.fresh();
+  const event = (await eventInfo(here.db, "2027demo"))!, score = { red: 5, blue: 4 };
+  const matches = event.matches.slice(0, 6).map(match => ({ ...match, score }));
+  await saveLoaded(here.db, "2027demo", { loaded: { ...event, matches }, etags: {} }); // six matches are over, whatever scouts have sent
+  await putAway(here, "match");
+  const { page, end } = await begin(here, { seat: null });
+  await open(page, here.url + "/results");
+  await until(page, AGE, ["Updated just now."]);
+  assert.deepEqual((await lines(page, "thead th")).slice(1, 3), ["Auto cycles Average", "Teleop cycles Average"]);
+  assert.equal((await lines(page, "tbody tr"))[3], "9974 2 matches 2, 3 5, 6 0 of 2 4, 3 2 1 of 2 matches");
+  await end();
+});
+
+test("when two scouts disagree, a phone that has followed all day and a new one say it in the same words", async () => {
+  await here.fresh();
+  const options = [{ id: "o_none", label: "None" }, { id: "o_high", label: "Level 3" }];
+  await publishNow(here, "match", (doc: FormDoc) => {
+    doc.pages[1]!.items.push({ id: "q_climb_test", type: "choice", label: "Climb", width: "full", column: "climb", options, set: {} });
+    return doc;
+  });
+  await publishNow(here, "team", (doc: PageDoc) => ({ ...doc, items: [{ ...doc.items[0]!, set: { question: "q_climb_test" } }] }));
+  const { page, end } = await begin(here), place = { match: "qm7", team: "9974", seat: "red1" } as const;
+  await open(page, here.url + TEAM);
+  const first = await send(here, { climb: "o_none" }, place);
+  await send(here, { climb: "o_high" }, place);
+  await lookAtServer(page);
+  await until(page, CYCLES, ["None, Level 3 1 of 1 match"]);
+  await correct(here, first, { savedAt: new Date().toISOString() }); // the server counts it as the newest now
+  await lookAtServer(page);
+  const other = await begin(here);
+  await open(other.page, here.url + TEAM);
+  await until(other.page, CYCLES, ["Level 3, None 1 of 1 match"]);
+  await until(page, CYCLES, ["Level 3, None 1 of 1 match"]);
+  await other.end();
+  await end();
+});
+
+test("without an event nothing is asked for", async () => {
+  await here.fresh();
+  await saveSetting(here.db, "event", null);
+  const { page, end } = await begin(here, { seat: null }), asks = asksOf(page);
+  await open(page, here.url + "/results");
+  await page.getByText("No event is active yet. Ask an admin to choose one.").waitFor();
+  assert.deepEqual([asks, await lines(page, AGE)], [[], [""]]);
+  await end();
+});

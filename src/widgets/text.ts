@@ -6,6 +6,7 @@ export default defineWidget({
   hint: "A few words or a longer comment",
   icon: "text",
   kind: "text",
+  on: ["form"],
   minWidth: 260,
   settings: [
     { id: "lines", label: "Several lines", is: "yesno", start: true, effect: "look" },

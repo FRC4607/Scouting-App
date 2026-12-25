@@ -12,7 +12,8 @@ import type { Answers, FormDoc, Item, Report } from "../../src/shared/types.ts";
 import { statusOf } from "../../src/server/admin.ts";
 import { readConfig } from "../../src/server/config.ts";
 import { makeInvite } from "../../src/server/db/people.ts";
-import { resultsOf } from "../../src/server/db/reports.ts";
+import { tryPublish } from "../../src/server/db/publish.ts";
+import { newResults } from "../../src/server/db/results.ts";
 import { saveSetting, setting } from "../../src/server/db/settings.ts";
 import { letToolsIn, updateViews } from "../../src/server/db/views.ts";
 import { photoFolder } from "../../src/server/files.ts";
@@ -202,7 +203,7 @@ onServer(TITLE, async (db, address) => {
     const publish = async (slug: string, change: (doc: FormDoc) => void) => {
       const { base, doc } = (await boss.ask("GET", "/api/admin/designs/" + slug)) as DesignFile, start = performance.now();
       change(doc as FormDoc);
-      const { asks } = await boss.ask("POST", "/api/admin/designs/" + slug + "/try", { doc, base, same: [], note: "" });
+      const { asks } = await tryPublish(db, slug, { doc, base, same: [], note: "" });
       await boss.ask("POST", "/api/admin/designs/" + slug + "/publish", { doc, base, same: asks, note: "" });
       return Math.round(performance.now() - start);
     };
@@ -213,14 +214,16 @@ onServer(TITLE, async (db, address) => {
     // The tool opens both tables and then does nothing for the rest of the day.
     await tool.query("begin; select count(*) from match_reports; select count(*) from pit_reports");
     // Somebody on another screen always asks for what is new.
-    const seen = new Set<string>(), forms = await db.query("select id from app.designs where slug in ('match', 'pit')");
+    const seen = new Set<string>();
     let sending = true;
-    const watching = Promise.all(forms.map(async ({ id }) => {
+    const watching = (async () => {
       for (let last = 0, more = true; more; await wait(20)) {
         more = sending;
-        for (const row of await resultsOf(db, "2027load", id, last)) { seen.add(row.report.id); last = row.number; }
+        const { rows, upTo } = await newResults(db, "2027load", last, false);
+        for (const row of rows) seen.add(row.id);
+        last = upTo;
       }
-    }));
+    })();
 
     const phones = await Promise.all(Array.from({ length: PHONES }, async (_, n) => {
       const phone = new Browser(url);

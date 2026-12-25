@@ -1,6 +1,7 @@
 // Commands for the terminal of the server: node src/server/cli.ts <command>
 import { existsSync, readFileSync } from "node:fs";
-import type { Publish, PublishPreview } from "../shared/api.ts";
+import type { Publish } from "../shared/api.ts";
+import type { Reworded } from "../shared/changes.ts";
 import { readFormFile } from "../shared/formfile.ts";
 import { count } from "../shared/text.ts";
 import { runBackup, type BackupParts } from "./backup/backup.ts";
@@ -20,7 +21,7 @@ import { BLUE_ALLIANCE, loadEvent, type Tba } from "./tba.ts";
 
 const HELP = `Commands:
   admin <name>                    prints a personal link that makes one phone or laptop an admin device
-  publish <slug> <file> [--same]  publishes a form, a page or a look, also from a file that Setup has saved;
+  publish <slug> <file> [--same]  publishes a form, a result screen or a look, also from a file that the editor has saved;
                                   --same says that new words still mean the same
   form <slug>                     prints the live form, to be saved in a file and changed
   event <key>                     loads an event from The Blue Alliance and makes it the active one, for example 2027ilch
@@ -66,7 +67,7 @@ async function printForm({ db, print }: CommandParts, slug: string): Promise<voi
   print(JSON.stringify(file.doc, null, 2).replace(/[^\x00-\x7f]/g, code));
 }
 
-/** A file from Setup also says which form it is and which version it was made from. */
+/** A file from the editor also says which form it is and which version it was made from. */
 async function publishFile({ db, print }: CommandParts, slug: string, file: string, same: boolean): Promise<void> {
   if (!existsSync(file)) fail("There is no file " + file + ".");
   const read = readFormFile(readFileSync(file)), live = (await designBy(db, "slug", slug))?.live ?? null;
@@ -84,7 +85,7 @@ async function publishFile({ db, print }: CommandParts, slug: string, file: stri
   if (waits) print(waits);
 }
 
-function newWords(asks: PublishPreview["asks"]): string {
+function newWords(asks: Reworded[]): string {
   const lines = asks.map(a => "  " + a.was + " is now " + a.now + " (" + count(a.answers, "answer") + ")");
   return ["Nothing was published yet. These words are new:", ...lines,
     "If all of them still mean the same, run it again with --same. If not, give the question a new id."].join("\n");

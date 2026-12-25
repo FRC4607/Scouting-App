@@ -154,7 +154,7 @@ function madeUp(seed: number): EventInfo {
     return chance(10) ? { key, time, red: [], blue: [] } : { key, time, red: robots.slice(0, red), blue: robots.slice(red) };
   });
   const about = { key: "2027x", name: "X", starts, ends: ends.toISOString().slice(0, 10), practice: false, updatedAt: null };
-  return { ...about, teams, matches: matches.sort(byPlay) };
+  return { ...about, teams, matches: matches.sort((a, b) => byPlay(a.key, b.key)) };
 }
 
 test("whatever an event holds, its text is read back as the same teams and matches, to the minute", () => {

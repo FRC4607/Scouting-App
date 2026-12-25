@@ -1,0 +1,18 @@
+/* The marks of the event board, one for every report. The shape says what has to be done and the icon says which state it is,
+   so nobody needs the colors. */
+
+/* Thin: nobody has to do anything yet. */
+.mark {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * .5); background: none; color: var(--ink);
+}
+/* It is here. The board has hundreds of these. With a check that is made of two borders, and not an icon in each of them, it opens much
+   faster on a slow phone. */
+.mark.solid { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+.mark.solid::after {
+  content: ""; width: 40%; height: 20%; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-40%) rotate(-48deg);
+}
+/* Somebody has to act. The accent can be any color, also that of the words. The frame with a gap is always seen. */
+.mark.framed { border: 3px solid var(--ink); background: var(--accent); color: var(--on-accent); box-shadow: inset 0 0 0 2px var(--panel); }
+/* It needs a signal. */
+.mark.dashed { border: 2px dashed var(--soft); }

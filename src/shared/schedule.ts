@@ -1,4 +1,4 @@
-// Matches, seats, the days of an event, and what a scout should do next.
+// Matches, seats, the days of an event, the match on the field, and what a scout should do next.
 import type { EventInfo, Match, Seat } from "./types.ts";
 
 export const SEATS: Seat[] = ["red1", "red2", "red3", "blue1", "blue2", "blue3"];
@@ -22,9 +22,9 @@ export function matchName(key: string, short = false): string {
   return name[short ? 0 : 1] + set! + (game && game !== "1" ? (short ? "-" : ", game ") + game : "");
 }
 
-/** In the order they are played. */
-export function byPlay(a: Match, b: Match): number {
-  const [, la, sa, ga] = KEY.exec(a.key) ?? [], [, lb, sb, gb] = KEY.exec(b.key) ?? [];
+/** Sorts keys of matches in the order they are played. What has no match, such as a report from the pits, comes first. */
+export function byPlay(a: string | null, b: string | null): number {
+  const [, la, sa, ga] = KEY.exec(a ?? "") ?? [], [, lb, sb, gb] = KEY.exec(b ?? "") ?? [];
   return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(sa) - Number(sb) || Number(ga ?? 0) - Number(gb ?? 0);
 }
 
@@ -38,6 +38,15 @@ export const isOver = ({ ends }: Pick<EventInfo, "ends">, now: number): boolean 
 export const isOn = ({ starts, ends }: Pick<EventInfo, "starts" | "ends">, now: number): boolean =>
   now > Date.parse(starts) - DAY && now < Date.parse(ends) + 2 * DAY;
 
+/* ---------- the match on the field ---------- */
+
+export const LASTS = 8 * 60; // seconds from the planned time of a match until it is over
+const BEFORE = 2 * 60; // seconds; by then the robots stand on the field
+
+/** The match on the field, probably, because the times are planned ones. A match with a score is over. now is in milliseconds. */
+export const playedNow = (matches: Match[], now: number): Match | undefined =>
+  matches.findLast(({ time, score }) => time !== null && !score && now / 1000 > time - BEFORE && now / 1000 < time + LASTS);
+
 /* ---------- what comes next ---------- */
 
 interface Next {
@@ -45,7 +54,6 @@ interface Next {
   after: Match[]; // the two that follow
   likely: Match[]; // offered instead of the big button when the phone cannot know where the event is
 }
-const LASTS = 8 * 60; // seconds from the planned time of a match until it is over
 const BREAK = 25 * 60; // seconds; whoever has begun no report for so long has missed something, or the field had a break
 
 /**

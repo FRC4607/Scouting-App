@@ -6,6 +6,7 @@ export default defineWidget({
   hint: "One question with two answers",
   icon: "toggle",
   kind: "yesno",
+  on: ["form"],
   minWidth: 156,
   big: true,
   line: true,

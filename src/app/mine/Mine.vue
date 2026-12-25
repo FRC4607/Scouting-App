@@ -159,7 +159,7 @@ h2 small { margin-inline-start: 4px; }
 .reports .card { padding-block: 6px; }
 .trouble { display: flex; gap: 6px; padding-bottom: 4px; }
 .trouble .icon { flex: none; margin-top: 2px; color: var(--wrong); }
-.keys { display: flex; align-items: center; gap: 16px; padding-bottom: 4px; }
+.keys { flex-wrap: nowrap; align-items: center; gap: 16px; padding-bottom: 4px; }
 .group > .link { justify-self: start; }
 
 .who { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -4px; }

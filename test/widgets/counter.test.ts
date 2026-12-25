@@ -72,7 +72,7 @@ test("a counter that starts empty can be set to a real zero", async () => {
 test("one more never makes a count smaller, also when an old report holds more than the highest value", async () => {
   const page = await openForm("every", { q_counter_big_count: 70, q_counter_small_count: 70 });
   await tap(button("Big count, add one"));
-  assert.equal(await page.locator(".tile-hint").first().innerText(), "Must be 50 or less");
+  assert.equal(await page.locator(".big-key-hint").first().innerText(), "Must be 50 or less");
   await turnPage(page, "Next: Small");
   await tap(button("One more, Small count"));
   const seen = await stored();

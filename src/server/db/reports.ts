@@ -1,10 +1,9 @@
 // Reports exactly as the scouts sent them, and beside them the values that results use, with every fix applied.
-import { isEmpty } from "../../shared/answers.ts";
-import type { Receipt } from "../../shared/api.ts";
+import type { Receipt, ReportFile, ReportLine } from "../../shared/api.ts";
+import { withFixes } from "../../shared/fixes.ts";
 import { checkAnswers } from "../../shared/form.ts";
 import { SEATS } from "../../shared/schedule.ts";
-import { canonical } from "../../shared/text.ts";
-import type { Answer, Fix, FormDoc, Report, Seat } from "../../shared/types.ts";
+import type { Fix, FormDoc, Report, Seat, Version } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import { sensibleTime } from "../read.ts";
 import type { SentReport } from "../upload.ts";
@@ -79,34 +78,6 @@ export async function workOutReports(tx: Sql, version: string): Promise<void> {
 
 /* ---------- corrections ---------- */
 
-interface Counted {
-  report: Report; // with every correction applied
-  counted: boolean; // false when the scout took it back or an admin left it out
-  asks: Fix[]; // the scout changed the same answer after it was corrected, so a person has to choose
-}
-
-const valueOf = (r: Report, field: Fix["field"]): Answer =>
-  field === "counted" ? true : field === "team" || field === "match" || field === "seat" ? r[field] : r.answers[field.slice(8)] ?? null;
-
-/** Fixes must be given in the order they arrived on the server. The scout's own report is never changed. */
-function withFixes(report: Report, fixes: Fix[]): Counted {
-  const latest = new Map(fixes.filter(f => f.report === report.id && !f.undone).map(f => [f.field, f]));
-  const out: Counted = { report: { ...report, answers: { ...report.answers } }, counted: !report.takenBack, asks: [] };
-  for (const [field, fix] of latest) {
-    const now = canonical(valueOf(report, field));
-    if (field !== "counted" && now !== canonical(fix.was) && now !== canonical(fix.value)) out.asks.push(fix);
-    if (field === "counted") out.counted = fix.value !== false;
-    else if (field === "team" || field === "match") out.report[field] = fix.value as string | null;
-    else if (field === "seat") out.report.seat = fix.value as Report["seat"];
-    else {
-      const id = field.slice(8);
-      out.report.answers[id] = isEmpty(fix.value) ? null : fix.value;
-      out.report.untapped = out.report.untapped.filter(x => x !== id);
-    }
-  }
-  return out;
-}
-
 /** In the order they arrived, because the latest counts. */
 async function fixesOf(db: Sql, report: string): Promise<Fix[]> {
   return db.query<Fix>(`
@@ -136,6 +107,38 @@ export async function keepFix(db: Db, fix: Omit<Fix, "at">): Promise<Fix | null>
 
 /* ---------- what others read ---------- */
 
+/** For admins: every report of an event, also those that do not count, the newest first. */
+export async function reportList(db: Sql, event: string): Promise<ReportLine[]> {
+  return db.query<ReportLine>(`
+    select id, form, match, team, seat, scout, outcome, counted, sent->'takenBack' is not null as "takenBack", ${TIME} as "savedAt",
+      (select count(*) from jsonb_object_keys(problems)) as unfit, jsonb_array_length(asks) as asks,
+      (select count(distinct field) from app.fixes f where f.report = r.id and not f.undone) as fixes
+    from app.reports r where event = $1 order by "savedAt" desc, id`, [event]);
+}
+/** By the clock of the server, because phones can be hours off. */
+export const TIME = "coalesce(saved_at - make_interval(secs => coalesce(clock_off, 0)), received_at)";
+
+/** How many reports of an event a person should look at: answers that do not fit, and corrections the scout has contradicted. */
+export async function countOdd(db: Sql, event: string): Promise<number> {
+  const [row] = await db.query("select count(*) as n from app.reports where event = $1 and counted and (asks <> '[]' or problems <> '{}')", [event]);
+  return row!.n;
+}
+
+/** Everything that is known about one report. null when it is not here. */
+export async function reportFile(db: Sql, id: string): Promise<ReportFile | null> {
+  const [row] = await db.query<{ sent: Report; form: string; counted: boolean; problems: Record<string, string>; asks: string[]; earlier: ReportFile["earlier"] }>(`
+    select sent, form, counted, problems, asks, received_at,
+      (select coalesce(jsonb_agg(e->'report' order by (e->'report'->>'revision')::int), '[]') from jsonb_array_elements(earlier) e) as earlier
+    from app.reports where id = $1`, [id]);
+  if (!row) return null;
+  const { sent, form, counted, problems, asks, earlier } = row, fixes = await fixesOf(db, id);
+  // Its own version can have been lost with a restored backup. Until a phone brings it back, the live one is the best there is.
+  const [version = null] = await db.query<Version<FormDoc>>(`
+    select v.id, v.design, v.number, v.doc, v.hash, v.needs, v.note, v.by, v.at from app.design_versions v
+    where v.id = $1 or v.id = (select live from app.designs where id = $2) order by v.id = $1 desc limit 1`, [sent.version, form]);
+  return { sent, now: withFixes(sent, fixes).report, version, counted, problems, asks, fixes, earlier };
+}
+
 /** How many there are, and when the last one came. */
 export async function countReports(db: Sql): Promise<{ count: number; last: string | null }> {
   const [row] = await db.query("select count(*) as count, max(received_at) as last from app.reports");
@@ -151,19 +154,17 @@ export async function placesReported(db: Sql, event: string): Promise<Record<str
 }
 
 export interface ResultRow {
-  number: number;
-  counted: boolean; // false when it does not count any more; it still comes, so that who had it before knows
   form_version: number;
   problems: Record<string, string>; // answers that do not fit, by question id
   report: Report; // with the corrections applied
 }
 
-/** The reports of an event with the fixes applied. after is the last number the asker has seen: whatever changed since has a higher one. */
-export async function resultsOf(db: Sql, event: string, form: string, after = 0): Promise<ResultRow[]> {
+/** The reports of an event that count, with the fixes applied, for a table. Result screens on phones have their own way, see results.ts. */
+export async function resultsOf(db: Sql, event: string, form: string): Promise<ResultRow[]> {
   const rows = await db.query(`
-    select r.number, r.counted, r.sent, r.match, r.team, r.seat, r.answers, r.untapped, r.problems, coalesce(v.number, 0) as form_version
+    select r.sent, r.match, r.team, r.seat, r.answers, r.untapped, r.problems, coalesce(v.number, 0) as form_version
     from app.reports r left join app.design_versions v on v.id = r.version
-    where r.event = $1 and r.form = $2 and r.number > $3 order by r.number`, [event, form, after]);
-  return rows.map(({ number, counted, sent, match, team, seat, answers, untapped, problems, form_version }) =>
-    ({ number, counted, form_version, problems, report: { ...sent, match, team, seat, answers, untapped } }));
+    where r.event = $1 and r.form = $2 and r.counted order by r.number`, [event, form]);
+  return rows.map(({ sent, match, team, seat, answers, untapped, problems, form_version }) =>
+    ({ form_version, problems, report: { ...sent, match, team, seat, answers, untapped } }));
 }

@@ -63,7 +63,7 @@ test("an unfinished report about the next match is continued, and one about anot
   await page.getByRole("button", { name: "Auto cycles, add one" }).click();
   await press(page, "Back");
   await press(page, "Continue Q10");
-  await shows(page, ".tile", /Auto cycles .* 1$/);
+  await shows(page, ".big-key", /Auto cycles .* 1$/);
   await press(page, "Back");
   await press(page, "Skip Q10");
   await shows(page, "[aria-label='Not finished']", /Not finished Q10 Red 2 9979 Lake Effect Not finished/);

@@ -9,7 +9,7 @@ import { faultsOnPaper, pagesIn, printed } from "../help/print/paper.ts";
 import { choose, press, settled } from "../help/print/press.ts";
 import { forms, looks } from "../help/samples.ts";
 
-const { open, problems } = press(5362);
+const { open, problems } = press();
 
 const { match, pit, ranking, pages: long } = forms;
 const FILLED = /From the schedule|One for each/;

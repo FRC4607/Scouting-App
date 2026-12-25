@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { changesOf, reworded } from "../../src/shared/changes.ts";
+import { checkDoc } from "../../src/shared/check.ts";
 import {
-  askedIn, checkAnswer, checkAnswers, checkDoc, itemsOf, missing, nameColumns, questionsOf, startAnswers,
+  askedIn, checkAnswer, checkAnswers, itemsOf, missing, nameColumns, questionsOf, startAnswers,
 } from "../../src/shared/form.ts";
 import { hashOf } from "../../src/shared/text.ts";
 import type { FormDoc, Item, Version } from "../../src/shared/types.ts";
@@ -13,6 +14,8 @@ import { widgets } from "../../src/widgets/index.ts";
 const start = (name: string) => JSON.parse(readFileSync("src/server/start/" + name + ".json", "utf8")) as FormDoc;
 const version = (doc: FormDoc, number: number): Version<FormDoc> => ({ id: "v_" + number, design: "d", number, doc, hash: "", needs: [], note: "", by: "Sam", at: "" });
 const find = (doc: FormDoc, column: string): Item => itemsOf(doc).find(i => i.column === column)!;
+
+const says = (stops: ReturnType<typeof checkDoc>) => stops.map(stop => stop.says).join();
 
 test("the three starting forms can be published and keep their old column names", () => {
   for (const [name, columns] of [["match", 6], ["pit", 34], ["ranking", 2]] as const) {
@@ -40,21 +43,30 @@ test("a rename keeps the column, asks a person, and says so", () => {
   const v1 = start("match"), asked = askedIn([version(v1, 1)]), v2 = structuredClone(v1);
   find(v2, "driver_rank").label = "Driver skill";
   assert.deepEqual(reworded(v2, asked).map(r => [r.was, r.now]), [["Driver rank", "Driver skill"]]);
-  assert.deepEqual(changesOf(v1, v2, asked, () => 74), [{ what: "Renamed", about: "Driver rank is now Driver skill", data: "Same column, with its 74 saved answers." }]);
+  assert.deepEqual(changesOf(v1, v2, asked, { [find(v1, "driver_rank").id]: 74 }), [{ what: "Renamed", about: "Driver rank is now Driver skill", data: "Same column, with its 74 saved answers." }]);
   assert.equal(find(nameColumns(v2, asked), "driver_rank").label, "Driver skill");
 });
 
 test("what is locked stays locked: type, one or many, side of the alliance, and what a report is about", () => {
   const v1 = start("ranking"), asked = askedIn([version(v1, 1)]), v2 = structuredClone(v1);
   find(v2, "red").set.side = "blue";
-  assert.match(checkDoc(v2, asked).join(), /cannot change any more/);
+  assert.match(says(checkDoc(v2, asked)), /cannot change any more/);
   const p1 = start("pit"), p2 = structuredClone(p1);
   find(p2, "prog_lang").set.many = true;
-  assert.match(checkDoc(p2, askedIn([version(p1, 1)])).join(), /cannot change any more/);
+  assert.match(says(checkDoc(p2, askedIn([version(p1, 1)]))), /cannot change any more/);
   const m1 = start("match"), m2 = structuredClone(m1);
   find(m2, "driver_rank").type = "counter"; find(m2, "driver_rank").set = {};
-  assert.match(checkDoc(m2, askedIn([version(m1, 1)])).join(), /cannot turn from rating into counter/);
-  assert.match(checkDoc({ ...m1, about: "team" }, [], "robot").join(), /cannot change after the first publish/);
+  assert.match(says(checkDoc(m2, askedIn([version(m1, 1)]))), /cannot turn from rating into counter/);
+  assert.match(says(checkDoc({ ...m1, about: "team" }, [], m1)), /cannot change after the first publish/);
+});
+
+test("a setting that counts something takes only whole numbers, and one that measures takes 2.5 as well", () => {
+  const withSet = (type: string, set: Item["set"]): FormDoc => ({
+    kind: "form", title: "T", about: "robot", pages: [{ id: "p_1", title: "P", items: [{ id: "q_1", type, label: "It", width: "full", set }] }],
+  });
+  assert.equal(says(checkDoc(withSet("photo", { most: 2.5 }), [])), "It: Most photos must be a whole number");
+  assert.equal(says(checkDoc(withSet("photo", { most: 11 }), [])), "It: Most photos must be 1 to 10");
+  assert.equal(says(checkDoc(withSet("number", { min: 2.5 }), [])), "");
 });
 
 test("reserved, equal, very long and strange labels all get their own column", () => {
@@ -70,14 +82,14 @@ test("reserved, equal, very long and strange labels all get their own column", (
 test("a question that was copied in the file is told what it needs, and gets a column named after its own words", () => {
   const doc = start("match"), copy = { ...structuredClone(find(doc, "breakdown")), label: "Climbed?" };
   doc.pages[0]!.items.push(copy);
-  assert.deepEqual(checkDoc(doc, []), [
-    "Climbed? uses the same id as something else on this form. What is copied needs an id of its own, for example q_climbed",
-  ]);
+  assert.deepEqual(checkDoc(doc, []), [{
+    part: copy.id, says: "Climbed? uses the same id as something else on this form. What is copied needs an id of its own, for example q_climbed",
+  }]);
   copy.id = "q_climbed";
   assert.deepEqual(checkDoc(doc, []), []);
   const asked = askedIn([version(start("match"), 1)]);
   for (const known of [[], asked]) assert.equal(find(nameColumns(doc, known), "climbed").id, "q_climbed", "and not breakdown_2 for good");
-  assert.deepEqual(changesOf(start("match"), nameColumns(doc, asked), asked, () => 0).map(change => [change.about, change.data]), [
+  assert.deepEqual(changesOf(start("match"), nameColumns(doc, asked), asked, {}).map(change => [change.about, change.data]), [
     ["Climbed?", "A new column, climbed. Reports saved before this show it as not asked."],
   ]);
 });

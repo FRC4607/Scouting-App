@@ -8,8 +8,8 @@ import { entries, newMark, photosHere, rewrite, shownHere, type Photo } from "./
 import { isLost } from "./states.ts";
 import { hasRoomForPhotos, read } from "./store.ts";
 
-const LONG_SIDE = 1600; // px
-const QUALITY = 0.8;
+const LONG_SIDE = 1600; // px, of a photo
+const QUALITY = 0.8; // of a JPEG
 
 /** How many photos are being made smaller right now. */
 export const making = ref(0);
@@ -61,20 +61,23 @@ async function make(file: Blob, place: Place): Promise<string> {
   return id;
 }
 
-/** Upright and at most 1600 px long. An <img> does it, because every browser turns it upright and copes with very big pictures. */
-async function shrink(file: Blob): Promise<ArrayBuffer> {
+/**
+ * Upright and no longer than this on its longer side. An <img> does it, because every browser turns it upright and copes with very big
+ * pictures. A logo has to be a PNG: in a JPEG everything one can see through turns black.
+ */
+export async function shrink(file: Blob, longest = LONG_SIDE, type: "image/jpeg" | "image/png" = "image/jpeg"): Promise<ArrayBuffer> {
   const image = new Image(), address = URL.createObjectURL(file);
   try {
     await new Promise((ok, no) => { image.onload = ok; image.onerror = no; image.src = address; });
-    const scale = Math.min(1, LONG_SIDE / Math.max(image.naturalWidth, image.naturalHeight)), canvas = document.createElement("canvas");
+    const scale = Math.min(1, longest / Math.max(image.naturalWidth, image.naturalHeight)), canvas = document.createElement("canvas");
     canvas.width = Math.round(image.naturalWidth * scale);
     canvas.height = Math.round(image.naturalHeight * scale);
     const pen = canvas.getContext("2d")!;
     pen.imageSmoothingQuality = "high";
     pen.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const jpeg = await new Promise<Blob>((ok, no) => canvas.toBlob(b => (b ? ok(b) : no(new Error("empty"))), "image/jpeg", QUALITY));
+    const small = await new Promise<Blob>((ok, no) => canvas.toBlob(b => (b ? ok(b) : no(new Error("empty"))), type, QUALITY));
     canvas.width = 0; // Safari gives the memory back only this way
-    return await jpeg.arrayBuffer(); // Safari loses Blobs that are stored
+    return await small.arrayBuffer(); // Safari loses Blobs that are stored
   } catch {
     throw new Error("This phone cannot open that file as a picture. Take the photo again or pick another one.");
   } finally {

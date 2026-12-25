@@ -97,8 +97,8 @@ export class World {
   }
 
   bundle(who: { installation: string; name: string }): Bundle {
-    const me: Me = { device: "device", admin: false, ...who };
-    const { store, designs, event, backedUpAt } = this, inside = { store, designs, event, seats: {}, reported: {}, me, backedUpAt };
+    const me: Me = { device: "device", admin: false, adminUntil: null, ...who };
+    const { store, designs, event, backedUpAt } = this, inside = { store, designs, away: [], event, seats: {}, reported: {}, me, backedUpAt };
     return { ...inside, tag: createHash("sha256").update(JSON.stringify(inside)).digest("hex").slice(0, 20) };
   }
 
@@ -134,7 +134,7 @@ export class World {
       if (!isRight) return say(403, "That is not the team code. Check it with an admin.");
       const cookie = randomUUID();
       this.devices.set(cookie, { installation, name });
-      return { status: 200, reply: { device: "device", name, admin: false, installation } satisfies Me, cookie };
+      return { status: 200, reply: { device: "device", name, admin: false, adminUntil: null, installation } satisfies Me, cookie };
     }
     const who = this.devices.get(/device=([\w-]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "");
     if (!who) return say(401, "Join with the team code first.");

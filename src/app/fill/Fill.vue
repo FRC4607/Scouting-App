@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // One report: to fill in, to correct, or only to read once it is saved. It always shows the form it was started with.
 import { computed, onBeforeUnmount, provide, ref } from "vue";
-import { checkAnswers } from "../../shared/form.ts";
+import { checkAnswers, pagesToFill } from "../../shared/form.ts";
 import { teamIn } from "../../shared/schedule.ts";
 import { count } from "../../shared/text.ts";
-import type { FormPage, Report } from "../../shared/types.ts";
+import type { Report } from "../../shared/types.ts";
 import { matchOf, nameWindow, teamName } from "../common/lookup.ts";
 import { hasLost, rememberOpen, takeAgain } from "../common/reports.ts";
 import { rest } from "../common/rest.ts";
@@ -72,13 +72,7 @@ onBeforeUnmount(() => {
 
 /* ---------- pages ---------- */
 
-const CHECK: FormPage = { id: "check", title: "Check", items: [] };
-
-/** Big buttons are always followed by a look at the counts, also when the form ends with them. */
-const pages = computed(() => {
-  const all = doc.value!.pages;
-  return isDraft.value && all.at(-1)!.big ? [...all, CHECK] : all;
-});
+const pages = computed(() => (isDraft.value ? pagesToFill(doc.value!) : doc.value!.pages));
 const shown = computed(() => pages.value[page.value] ?? pages.value[0]!);
 const next = computed(() => pages.value[page.value + 1]);
 

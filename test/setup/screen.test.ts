@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
-import type { FormDoc } from "../../src/shared/types.ts";
-import { liveDesigns } from "../../src/server/db/designs.ts";
+import { newForm } from "../../src/app/editor/parts.ts";
+import { addEdits, makeDesign } from "../../src/server/db/drafts.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
+import { newId } from "../../src/shared/text.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
-import { publishNow } from "../help/screens/event.ts";
+import { publishNow, putAway } from "../help/screens/event.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 import { spokenOn } from "../help/speech.ts";
 
@@ -20,17 +21,13 @@ async function begin(): Promise<void> {
   await here.scout("Maximiliana-Alexandra of Bolt Brigade", 1);
   await mia("PUT", "/api/reports/" + crypto.randomUUID(), { report: null, hash: "", clock: "" });
   await publishNow(here, "ranking", doc => ({ ...doc, title: "Ranking of both alliances" }));
+  await makeDesign(here.db, { doc: newForm("Climbs that nobody has published yet", "robot") }, "Sam");
+  await addEdits(here.db, "match", [{ id: newId("e"), do: "set", part: "", key: "title", to: "Matches" }], "Priya");
+  await putAway(here, "pit");
   const problem = "The second machine cannot be reached. Phones keep their copies until it has everything.";
   await saveSetting(here.db, "backup", { at, copiedAt: null, triedAt: at, place: null, problem });
 }
 after(() => assert.deepEqual(here.problems, []));
-
-async function pickForm(page: Page, title: string, slug: string, change: (doc: FormDoc) => void): Promise<void> {
-  const doc = structuredClone((await liveDesigns(here.db)).find(design => design.slug === slug)!.live.doc) as FormDoc;
-  change(doc);
-  const file = { name: slug + ".json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(doc)) };
-  await page.getByLabel("Publish from a file, " + title, { exact: true }).setInputFiles(file);
-}
 
 /** Opens every question, every form and every list. Nothing is changed on the server but one more link. */
 async function openEverything(page: Page): Promise<void> {
@@ -45,22 +42,15 @@ async function openEverything(page: Page): Promise<void> {
   await button(page, "Remove Mia").click();
   await page.getByRole("textbox", { name: "First name of the new admin", exact: true }).fill("Priya");
   await button(page, "Make a link").click();
-  await pickForm(page, "Match", "match", doc => {
-    doc.pages[1]!.items[0]!.label = "How well did the driver keep out of the way of all the other robots?";
-    doc.pages[1]!.items[1]!.label = "Defense";
-  });
-  await page.getByRole("button", { name: "Different question, Defense." }).click();
-  await pickForm(page, "Pit", "pit", doc => { doc.title = ""; });
-  await page.getByText("This file cannot go live:").waitFor();
+  await button(page, "Throw away Climbs that nobody has published yet").click();
+  await button(page, "Take off the phones Ranking of both alliances").click();
+  await button(page, "Add it").click();
+  await page.getByText("Say first what one report is about.").waitFor();
   await button(page, "Make new links").click();
   await sayYes(page, "Make new links");
   await page.locator("#tables .copy").first().waitFor();
   await button(page, "Switch all links off").click();
-  await button(page, "Take off the phones Ranking of both alliances").click();
-  await button(page, "Other versions, Ranking of both alliances").click();
-  await button(page, "Go to version 1, Ranking of both alliances").waitFor();
   await page.getByText("How to connect").click();
-  await page.getByText("Looking at what this file changes").waitFor({ state: "detached" });
 }
 
 /** Addresses are there to be copied and not to be read, so they may be broken anywhere. */
@@ -159,12 +149,13 @@ test("after everything somebody presses, the keyboard has a place to stand", asy
   await standsAt(/^admin-name$/);
   await press("I have looked at them");
   await standsAt(/^Uploads set aside/);
-  await press("Other versions, Ranking of both alliances");
-  await standsAt(/^Other versions/);
-  await press("Go to version 1, Ranking of both alliances");
-  await standsAt(/^(Publish|Version 3 of) Ranking of both alliances/);
-  await press("Cancel");
-  await standsAt(/^Publish from a file, Ranking of both alliances/);
+  await press("Put on the phones, Pit");
+  await standsAt(/^Pit$/);
+  await press("Throw away Climbs that nobody has published yet");
+  await standsAt(/^Throw Climbs that nobody has published yet away\?/);
+  await page.waitForTimeout(550);
+  await press("Throw it away");
+  await standsAt(/^Forms$/);
   await page.route("**/api/admin/status", route => route.abort());
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await button(page, "Try again").waitFor();
@@ -191,7 +182,7 @@ test("a screen reader finds the parts by their titles, and hears questions, outc
   const page = await here.admin();
   const spoken = async () => (await spokenOn(page)).map(({ role, name, description }) => [role, name, description].filter(Boolean).join(" "));
   const start = await spoken();
-  for (const title of ["Event", "Scouts", "Phones and admins", "Forms", "Tables", "Safety"])
+  for (const title of ["Event", "Scouts", "Phones and admins", "Forms and screens", "Tables", "Safety"])
     assert.ok(start.includes("region " + title) && start.includes("heading " + title), title);
   assert.ok(start.includes("navigation Parts of this page"));
 
@@ -214,7 +205,7 @@ test("the links to the parts and the lines on top lead to the right title withou
   await begin(); // with an upload nobody has looked at
   const page = await here.admin(), address = page.url();
   for (const [link, title] of [
-    [/^Forms$/, "Forms"], [/^Safety$/, "Safety"], [/upload was set aside/, "Safety"], [/phones still hold/, "Phones and admins"],
+    [/^Forms and screens$/, "Forms and screens"], [/^Safety$/, "Safety"], [/upload was set aside/, "Safety"], [/phones still hold/, "Phones and admins"],
   ] as const) {
     await page.getByRole("link", { name: link }).click();
     const { words, top } = await page.evaluate(() => {

@@ -124,8 +124,8 @@ test("the name of the scout stands below the last page and can be put right, als
   await press(page, "Change name");
   await shows(page, ".who", "Scout: Eli Change the scout");
   await press(page, "Save change");
-  assert.equal((await reportsBy(here, name)).length, 0);
   await sent();
+  assert.equal((await reportsBy(here, name)).length, 0);
   assert.deepEqual((await reportsBy(here, "Eli")).map(r => [r.revision, r.match]), [[2, "qm9"]]);
   await press(page, "Scout");
   await title(page, "Hi, " + name); // only this report has another scout
@@ -279,10 +279,10 @@ test("a form that is published while a report is open changes nothing in it, and
   });
   await lookAtServer(page);
   await untilStored(page, ({ forms }) => forms.match === 2);
-  assert.equal(await page.locator(".tile").count(), 3);
+  assert.equal(await page.locator(".big-key").count(), 3);
   await page.reload();
   await undo(page, "Teleop cycles 2");
-  assert.equal(await page.locator(".tile").count(), 3, "also after a refresh");
+  assert.equal(await page.locator(".big-key").count(), 3, "also after a refresh");
   await press(page, "Next: Finish");
   await press(page, "Save report");
   await press(page, "Start scouting");

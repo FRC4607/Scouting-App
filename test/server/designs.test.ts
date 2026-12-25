@@ -10,13 +10,14 @@ import { onBoth, onServer } from "../help/db.ts";
 
 const versions = async ({ db }: TestApp, slug: string) => versionsOf(db, (await designBy(db, "slug", slug))!);
 
-onBoth("the first start publishes the forms and the look, and a second start changes nothing", async db => {
+onBoth("the first start publishes the forms, the look and the result screens, and a second start changes nothing", async db => {
   const { phone } = await makeApp(db), bundle = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
   assert.deepEqual(bundle.designs.map(d => [d.slug, d.kind, d.position, d.live.number]), [
     ["match", "form", 1, 1], ["pit", "form", 2, 1], ["ranking", "form", 3, 1], ["look", "look", 4, 1],
+    ["teams", "page", 5, 1], ["board", "page", 6, 1], ["team", "page", 7, 1],
   ]);
   for (const { live } of bundle.designs) assert.equal(live.hash, await hashOf(live.doc));
-  assert.deepEqual(bundle.designs.map(d => d.asked.length), [6, 34, 2, 0]);
+  assert.deepEqual(bundle.designs.map(d => d.asked.length), [6, 34, 2, 0, 0, 0, 0]);
   assert.deepEqual(bundle.designs[0]!.live.needs, ["counter", "rating", "text", "yesno"]);
   assert.deepEqual([
     bundle.event!.key, bundle.event!.teams.length, bundle.event!.matches.length, bundle.event!.practice,
@@ -24,7 +25,7 @@ onBoth("the first start publishes the forms and the look, and a second start cha
   assert.ok(bundle.event!.matches.every(m => m.time === null && new Set([...m.red, ...m.blue]).size === 6));
   const again = await makeApp(db);
   assert.equal((await (await again.phone()).call<Bundle>("GET", "/api/bundle")).body.store, bundle.store);
-  assert.equal((await db.query("select count(*) as n from app.design_versions"))[0]!.n, 4);
+  assert.equal((await db.query("select count(*) as n from app.design_versions"))[0]!.n, 7);
 });
 
 onBoth("the bundle has a tag that changes with its content and spares a phone the download", async db => {
@@ -50,7 +51,7 @@ onBoth("trying changes nothing and says what a publish would do", async db => {
     itemByColumn(doc, "driver_rank").label = "Driver skill";
     doc.pages[0].items.push(counter("q_fouls1", "Fouls"));
   });
-  const { body } = await attempt(boss, "match", next);
+  const body = await attempt(boss, "match", next);
   assert.deepEqual(body.stops, []);
   assert.deepEqual(body.asks, [{
     key: itemByColumn(before.live.doc as FormDoc, "driver_rank").id, was: "Driver rank", now: "Driver skill", option: false, answers: 1,
@@ -84,7 +85,7 @@ onBoth("an option counts its own answers when it gets a new name", async db => {
   ));
   const next = await wish(boss, "pit", doc => { itemByColumn(doc, "prog_lang").options![0]!.label = "Java or Kotlin"; });
   assert.deepEqual(
-    (await attempt(boss, "pit", next)).body.asks.map(a => [a.was, a.now, a.option, a.answers]), [["Java", "Java or Kotlin", true, 2]],
+    (await attempt(boss, "pit", next)).asks.map(a => [a.was, a.now, a.option, a.answers]), [["Java", "Java or Kotlin", true, 2]],
   );
 });
 
@@ -96,7 +97,7 @@ onBoth("a publish from an old state is refused, and pressing twice publishes onc
   assert.deepEqual([again.status, again.body.id], [200, first.body.id]);
   const late = await publish(sam, "match", his);
   assert.equal(late.status, 409);
-  assert.match(late.body.error!, /Version 2 was published in between, by Priya\. Load it and make your changes again\./);
+  assert.match(late.body.error!, /Version 2 was published in between, by Priya\. Look at it first\./);
   assert.equal((await versions(app, "match")).length, 2);
 });
 
@@ -107,7 +108,7 @@ onBoth("every version can be had again, and an earlier one that is published tak
   const again = (await file("?version=" + first.base)).body, live = (await app.design("match")).live;
   assert.deepEqual([again.doc, again.base, again.versions.length], [first.doc, live.id, 2]);
   const back = { doc: again.doc, base: again.base, same: [], note: "" };
-  assert.deepEqual((await attempt(boss, "match", back)).body.changes.map(c => c.about), ["Matches is now Match"]);
+  assert.deepEqual((await attempt(boss, "match", back)).changes.map(c => c.about), ["Matches is now Match"]);
   const { body } = await publish(boss, "match", back);
   assert.deepEqual([body.number, body.hash], [3, (await versions(app, "match"))[0]!.hash]);
   const other = (await app.design("pit")).live.id;
@@ -116,11 +117,11 @@ onBoth("every version can be had again, and an earlier one that is published tak
 
 onBoth("a form can be taken off the phones and put back, and its reports are taken all the time", async db => {
   const { admin, phone, report } = await makeApp(db), boss = await admin(), scout = await phone(), sent = await report({}, {}, "pit");
-  const slugs = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs.map(d => d.slug);
+  const slugs = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs.filter(d => d.kind !== "page").map(d => d.slug);
   const take = async (slug: string, isAway: unknown) => boss.call<Status>("PUT", "/api/admin/designs/" + slug, { isAway });
-  const listed = (status: Status) => status.designs.map(d => [d.slug, d.title, d.isAway]);
+  const listed = (status: Status) => status.designs.slice(0, 4).map(d => [d.slug, d.title, d.isAway]);
   const { body } = await take("pit", true);
-  assert.deepEqual(listed(body), [["match", "Match", false], ["pit", "Pit", true], ["ranking", "Ranking", false], ["look", "CIS Scouting", false]]);
+  assert.deepEqual(listed(body), [["match", "Match", false], ["pit", "Pit", true], ["ranking", "Ranking", false], ["look", "Look", false]]);
   assert.deepEqual(await slugs(), ["match", "ranking", "look"]);
   assert.deepEqual((await scout.send(sent)).body.id, sent.id);
   assert.match(await (await boss.raw("GET", "/export/pit.csv")).text(), /practice/, "and they can be had as a file");
@@ -181,14 +182,14 @@ onBoth("everything that is wrong with a form is said in sentences, whatever the 
   ];
   for (const [what, change, sentence] of cases) {
     const next = await wish(boss, "match", change);
-    const preview = (await attempt(boss, "match", next)).body;
+    const preview = await attempt(boss, "match", next);
     const refused = await publish(boss, "match", next);
     assert.ok(preview.stops.length, what);
     assert.equal(refused.status, 409, what);
     assert.match(refused.body.error!, sentence, what);
   }
   for (const doc of [null, 5, "form", [], {}, { kind: "poster" }]) assert.match(
-    (await publish(boss, "match", { doc, base: before.live.id })).body.error!, /not a form, a page or a look/,
+    (await publish(boss, "match", { doc, base: before.live.id })).body.error!, /not a form, a result screen or a look/,
   );
   assert.match(
     (await publish(boss, "My form", await wish(boss, "match", () => {}, { base: null }))).body.error!,
@@ -197,30 +198,50 @@ onBoth("everything that is wrong with a form is said in sentences, whatever the 
   assert.deepEqual(await design("match"), before);
 });
 
-onBoth("result pages and looks pass through the same publish, storage and bundle as forms", async db => {
-  const { admin, phone, design } = await makeApp(db), boss = await admin();
-  const page: PageDoc = {
-    kind: "page", title: "Team", about: "team",
-    items: [{ id: "t_cycles", type: "average", label: "Cycles", width: "half", set: { question: "q_1" } }],
-  };
-  const made = await publish(boss, "team", { doc: page, base: null, same: [], note: "" });
-  assert.deepEqual([made.status, made.body.number, made.body.needs], [200, 1, ["average"]]);
-  assert.equal((await attempt(boss, "team", {
-    doc: { ...page, items: [page.items[0], page.items[0]] }, base: made.body.id,
-  })).body.stops[0], "Two parts of the page have the same id");
+onBoth("result screens and looks pass through the same publish, storage and bundle as forms", async db => {
+  const { admin, phone, design } = await makeApp(db), boss = await admin(), form = (await design("match")).live.doc as FormDoc;
+  const cycles = itemByColumn(form, "teleop_cycles"), words = itemByColumn(form, "comments");
+  const tile = (more: Partial<Item>): Item => ({ id: "t_cycles", type: "stat", label: "", width: "half", set: { question: cycles.id }, ...more });
+  const page: PageDoc = { kind: "page", title: "Drivers", about: "team", items: [tile({})] };
+  const made = await publish(boss, "drivers", { doc: page, base: null, same: [], note: "" });
+  assert.deepEqual([made.status, made.body.number, made.body.needs], [200, 1, ["stat"]]);
+  const stops = async (doc: PageDoc) => (await attempt(boss, "drivers", { doc, base: made.body.id })).stops;
+  assert.deepEqual(await stops({ ...page, items: [tile({}), tile({})] }), [
+    "Teleop cycles uses the same id as something else on this screen. What is copied needs an id of its own, for example t_teleop_cycles",
+  ]);
+  assert.deepEqual(await stops({ ...page, title: " ", about: "event", items: [
+    tile({ id: "t_one" }), tile({ id: "t_two", type: "counter", label: "Tap" }), tile({ id: "t_three", type: "trend", label: "By match", set: {} }),
+  ] }), [
+    "The screen has no title", "What a screen is about cannot change after the first publish. Make a new one instead.",
+    "Teleop cycles cannot stand on this screen", "Tap cannot stand on this screen", "Tap has a setting nobody knows: question",
+    "By match cannot stand on this screen", "By match: Question is not picked yet",
+  ]);
+  assert.deepEqual(await stops({ ...page, items: [
+    tile({ id: "t_one", set: { question: words.id } }), tile({ id: "t_two", set: { question: "q_nowhere" } }), tile({ id: "t_three", set: { question: cycles.id, how: "Best" } }),
+  ] }), [
+    "Comments: Question cannot show Comments", "Big number: Question names a question that no form has",
+    "Teleop cycles: Show must be Average or Median or Last 3 or Highest or Lowest",
+  ]);
+  const { changes } = await attempt(boss, "drivers", { base: made.body.id, doc: { ...page, title: "Driving", items: [
+    tile({ id: "t_new", type: "rest", label: "Everything else", set: {} }), tile({ width: "full", set: { question: cycles.id, how: "Highest" } }),
+  ] } });
+  assert.deepEqual(changes.map(({ what, about, data }) => [what, about, data].join(" | ")), [
+    "Renamed the screen | Drivers is now Driving | Screens only.", "Added | Everything else | Screens only.",
+    "Resized | Teleop cycles | Screens only.", "Changed settings | Teleop cycles | Screens only.",
+  ]);
   const look = (await design("look")).live.doc as LookDoc;
   const next = { doc: { ...look, accent: "#336699" }, base: (await design("look")).live.id, same: [], note: "" };
-  assert.deepEqual((await attempt(boss, "look", next)).body.changes, [{ what: "Changed", about: "CIS Scouting", data: "Screens only." }]);
+  assert.deepEqual((await attempt(boss, "look", next)).changes, [{ what: "Changed", about: "Button color", data: "Screens only." }]);
   assert.equal((await publish(boss, "look", next)).body.number, 2);
   assert.match(
     (await publish(boss, "look", { ...next, doc: { ...look, accent: "red", logo: "https://example.org/x.png" } })).body.error!,
     /published in between.*accent must look like #f2b45f\. The logo must be/,
   );
   assert.match(
-    (await publish(boss, "look", { doc: page, base: (await design("look")).live.id })).body.error!, /A look cannot turn into a page/,
+    (await publish(boss, "look", { doc: page, base: (await design("look")).live.id })).body.error!, /A look cannot turn into a result screen/,
   );
   const bundle = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
-  assert.deepEqual(bundle.designs.map(d => d.slug), ["match", "pit", "ranking", "look", "team"]);
+  assert.deepEqual(bundle.designs.map(d => d.slug), ["match", "pit", "ranking", "look", "teams", "board", "team", "drivers"]);
   assert.deepEqual(bundle.designs.at(-1)!.live.doc, page);
   assert.deepEqual(bundle.designs.at(-1)!.asked, []);
 });

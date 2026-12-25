@@ -5,11 +5,11 @@ import { resolve } from "node:path";
 import { after, test } from "node:test";
 import type { Browser } from "playwright-core";
 import { startChrome, watch } from "../help/browser.ts";
-import { STOPPER } from "../help/ports.ts";
+import { freePort, STOPPER } from "../help/ports.ts";
 import { chipSays, countAndSave, join, press, shows, title } from "../help/screens/scout.ts";
 import { shortenRests, tempFolder } from "../help/screens/stage.ts";
 
-const PORT = 5349, { folder, remove } = tempFolder(), problems: string[] = [];
+const PORT = await freePort(), { folder, remove } = tempFolder(), problems: string[] = [];
 // Started in a folder of its own, so its database has nothing to do with the one of the person at this computer.
 const server = spawn(process.execPath, ["--import", STOPPER, resolve("src/server/main.ts"), "--dev"], {
   cwd: folder, env: { ...process.env, PORT: String(PORT), DEV_DATABASE_URL: "" },

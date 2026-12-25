@@ -1,0 +1,44 @@
+{
+  "kind": "page",
+  "title": "Event board",
+  "about": "event",
+  "items": [
+    {
+      "id": "t_923a21b9fcd5",
+      "type": "coverage",
+      "label": "Reports by match",
+      "width": "full",
+      "set": {}
+    },
+    {
+      "id": "t_c0c6982b7b46",
+      "type": "missing",
+      "label": "Not in yet",
+      "width": "half",
+      "set": {}
+    },
+    {
+      "id": "t_4f62402b0279",
+      "type": "phones",
+      "label": "Take these to a signal",
+      "width": "half",
+      "set": {}
+    },
+    {
+      "id": "t_a7881a18e155",
+      "type": "bars",
+      "label": "",
+      "width": "half",
+      "set": {
+        "question": "q_c7dba2f1fc3d"
+      }
+    },
+    {
+      "id": "t_77e920d2e93e",
+      "type": "comments",
+      "label": "Latest comments",
+      "width": "half",
+      "set": {}
+    }
+  ]
+}

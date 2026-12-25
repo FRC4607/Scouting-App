@@ -53,7 +53,10 @@ async function remove(id: string) {
 <template>
   <div ref="root" class="photos">
     <div v-if="kept.length || coming.length" class="shots">
-      <Shot v-for="(id, n) in kept" :id="id" :key="id" :name="'photo ' + (n + 1) + ', ' + item.label" @remove="remove(id)" />
+      <Shot
+        v-for="(id, n) in kept" :id="id" :key="id" :name="'photo ' + (n + 1) + ', ' + item.label" :picture="around.picture" can-change
+        @remove="remove(id)"
+      />
       <figure v-for="one in coming" :key="one.preview" class="coming">
         <img :src="one.preview" alt="">
         <figcaption>Making it smaller</figcaption>

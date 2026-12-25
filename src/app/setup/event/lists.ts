@@ -4,8 +4,8 @@
 import { matchName } from "../../../shared/schedule.ts";
 import { count } from "../../../shared/text.ts";
 import type { EventInfo, Match, Team } from "../../../shared/types.ts";
+import { clockOf, dateOf, dayOf } from "../../common/times.ts";
 import { keyOf } from "../../common/typed.ts";
-import { clockOf, dateOf, dayOf } from "../words.ts";
 
 /* ---------- line by line ---------- */
 

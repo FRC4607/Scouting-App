@@ -6,7 +6,7 @@ import { matchForm } from "../help/phone/forms.ts";
 import { allSent, change, joined, look, open, RED1, save, scout, sentence, smallPhone, start, tap, until } from "../help/phone/scout.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin, fresh } = stage(5321);
+const { begin, fresh } = stage();
 
 /* ---------- every tap, and a refresh ---------- */
 

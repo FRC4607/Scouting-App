@@ -6,16 +6,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after } from "node:test";
 import type { Hono } from "hono";
-import type { Design, DesignFile, Held, Publish, PublishPreview, Receipt, SendFix } from "../../src/shared/api.ts";
+import type { Design, DesignFile, Held, Publish, Receipt, SendFix } from "../../src/shared/api.ts";
 import { itemsOf, startAnswers } from "../../src/shared/form.ts";
 import { hashOf, uuid } from "../../src/shared/text.ts";
 import type { Answer, FixField, FormDoc, Item, Report, Version } from "../../src/shared/types.ts";
 import { liveDesigns } from "../../src/server/db/designs.ts";
 import type { Db } from "../../src/server/db/open.ts";
 import { makeInvite } from "../../src/server/db/people.ts";
+import { tryPublish } from "../../src/server/db/publish.ts";
 import { setting } from "../../src/server/db/settings.ts";
 import { prepareTools, updateViews } from "../../src/server/db/views.ts";
 import { makePhotoFolder } from "../../src/server/files.ts";
+import { readPublish } from "../../src/server/read.ts";
 import { routes } from "../../src/server/routes.ts";
 import { sealOf } from "../../src/server/signin.ts";
 import { firstStart } from "../../src/server/start.ts";
@@ -39,8 +41,10 @@ export class Phone {
   cookie = "";
   installation = uuid();
   app: Hono;
-  constructor(app: Hono) {
+  db?: Db; // for attempt() below
+  constructor(app: Hono, db?: Db) {
     this.app = app;
+    this.db = db;
   }
   async raw(method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}): Promise<Response> {
     return this.app.request(path, { method, body, headers: { ...(this.cookie && { cookie: this.cookie }), ...headers } });
@@ -81,7 +85,7 @@ export async function makeApp(db: Db, tba = { base: "http://127.0.0.1:1", key: n
   return {
     db, app, data, design,
     async phone(name = "Avery") {
-      const phone = new Phone(app);
+      const phone = new Phone(app, db);
       const { status } = await phone.call("POST", "/api/join", {
         code: await setting(db, "teamCode"), name, installation: phone.installation, sameName: true,
       });
@@ -89,7 +93,7 @@ export async function makeApp(db: Db, tba = { base: "http://127.0.0.1:1", key: n
       return phone;
     },
     async admin(name = "Sam") {
-      const phone = new Phone(app);
+      const phone = new Phone(app, db);
       const { status } = await phone.call("POST", "/api/admin/open", {
         invite: await makeInvite(db, name), name, installation: phone.installation,
       });
@@ -149,14 +153,14 @@ export async function wish(boss: Phone, slug: string, work: (doc: any) => void, 
   work(doc);
   return { doc, base, same: [], note: "", ...more };
 }
-export const attempt = (boss: Phone, slug: string, what: unknown) =>
-  boss.call<PublishPreview>("POST", "/api/admin/designs/" + slug + "/try", what);
+/** What a publish would do. */
+export const attempt = ({ db }: Phone, slug: string, what: unknown) => tryPublish(db!, slug, readPublish(what as Record<string, unknown>));
 export const publish = (boss: Phone, slug: string, what: unknown) =>
   boss.call<Version & { error?: string }>("POST", "/api/admin/designs/" + slug + "/publish", what);
 
 /** All of it at once. New words still mean the same. */
 export async function change(boss: Phone, slug: string, work: (doc: any) => void): Promise<Version> {
-  const next = await wish(boss, slug, work), { asks } = (await attempt(boss, slug, next)).body;
+  const next = await wish(boss, slug, work), { asks } = await attempt(boss, slug, next);
   const { status, body } = await publish(boss, slug, { ...next, same: asks });
   assert.equal(status, 200, JSON.stringify(body));
   return body;

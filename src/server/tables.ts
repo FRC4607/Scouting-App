@@ -23,7 +23,7 @@ export function tableRoutes(app: Hono, { db }: Deps, { admin }: Ask): void {
     const slug = /^(\w+)\.csv$/.exec(c.req.param("file"))?.[1] ?? "", design = await designBy(db, "slug", slug);
     if (design?.kind !== "form") return refuse(404, "There is no form with this name.");
     const event = c.req.query("event") ?? (await activeEvent(db))?.key ?? "";
-    const rows = (await resultsOf(db, event, design.id)).filter(row => row.counted).sort(byMatchAndSeat);
+    const rows = (await resultsOf(db, event, design.id)).sort(byMatchAndSeat);
     return c.body(csvOf(design.asked, rows, withNames), 200, {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": 'attachment; filename="' + slug + "_" + event.replace(/\W/g, "") + '.csv"',
@@ -31,10 +31,8 @@ export function tableRoutes(app: Hono, { db }: Deps, { admin }: Ask): void {
   });
 }
 
-function byMatchAndSeat({ report: a }: ResultRow, { report: b }: ResultRow): number {
-  const match = (key: string | null) => ({ key: key ?? "", time: null, red: [], blue: [] });
-  return byPlay(match(a.match), match(b.match)) || (a.seat ?? "").localeCompare(b.seat ?? "");
-}
+const byMatchAndSeat = ({ report: a }: ResultRow, { report: b }: ResultRow): number =>
+  byPlay(a.match, b.match) || (a.seat ?? "").localeCompare(b.seat ?? "");
 
 /* ---------- the file ---------- */
 

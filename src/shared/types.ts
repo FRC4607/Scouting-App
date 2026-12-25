@@ -71,11 +71,11 @@ export interface FormDoc {
   pages: FormPage[];
 }
 
-/** A result screen made of tiles. */
+/** A result screen made of tiles. It shows one team, or all teams of the event. */
 export interface PageDoc {
   kind: "page";
   title: string;
-  about: "team" | "teams" | "match" | "event";
+  about: "team" | "event";
   items: Item[];
 }
 
@@ -166,7 +166,10 @@ export interface Fix {
   undone?: boolean;
 }
 /** "counted" is false when a report is left out of the results. */
-export type FixField = "team" | "match" | "seat" | "counted" | `answers.${string}`;
+export type FixField = FixedPlace | "counted" | `answers.${string}`;
+/** What a report says besides its answers, and what can be wrong about it. */
+export const PLACES = ["event", "match", "team", "seat", "outcome"] as const;
+export type FixedPlace = (typeof PLACES)[number];
 
 /* ---------- events ---------- */
 

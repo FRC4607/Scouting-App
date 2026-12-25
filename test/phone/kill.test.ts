@@ -12,7 +12,7 @@ import { buildSite } from "../help/site.ts";
 let server: StandIn, world: World, chrome: KillableChrome, page: Page;
 before(async () => {
   const site = await buildSite("phone/page");
-  server = await withPort(port => standIn(port, site), [5326]);
+  server = await withPort(port => standIn(port, site));
   world = await server.world();
   chrome = new KillableChrome({ ...SCREEN, serviceWorkers: "block" });
   await restart();

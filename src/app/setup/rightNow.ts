@@ -1,17 +1,8 @@
-// What is going on right now: the match on the field, and what is wrong with the setup.
+// What is wrong with the setup right now, in sentences.
 import type { Status } from "../../shared/api.ts";
-import { isOn, isOver } from "../../shared/schedule.ts";
+import { isOn, isOver, LASTS } from "../../shared/schedule.ts";
 import { count, list } from "../../shared/text.ts";
-import type { Match } from "../../shared/types.ts";
-import { dayInWords, moment } from "./words.ts";
-
-const BEFORE = 2 * 60, LASTS = 8 * 60; // seconds
-
-/** The match on the field, probably, because the times are planned ones. A match with a score is over. */
-export const playedNow = (matches: Match[], now: number): Match | undefined =>
-  matches.findLast(({ time, score }) => time !== null && !score && now / 1000 > time - BEFORE && now / 1000 < time + LASTS);
-
-/* ---------- what is wrong ---------- */
+import { dayInWords, moment } from "../common/times.ts";
 
 /** The parts of the Setup screen, as they are called in the address of a link. */
 export type PartId = "event" | "scouts" | "phones" | "forms" | "tables" | "safety";
@@ -20,19 +11,21 @@ export type PartId = "event" | "scouts" | "phones" | "forms" | "tables" | "safet
 interface Problem {
   part: PartId;
   says: string;
+  address?: string; // of another screen, when it is put right there
 }
 
 /** now is the time of the server. */
 export function problemsOf(status: Status, now: number): Problem[] {
-  const parts: [PartId, string | null][] = [
+  const parts: [PartId, string | null, address?: string][] = [
     ["event", eventProblem(status, now)],
     ["phones", phoneProblem(status)],
     ["phones", silenceProblem(status, now)],
+    ["tables", oddProblem(status), "/reports#look"],
     ["safety", asideProblem(status)],
     ["safety", backupProblem(status, now)],
     ["tables", status.tables.problem],
   ];
-  return parts.flatMap(([part, says]) => (says ? { part, says } : []));
+  return parts.flatMap(([part, says, address]) => (says ? { part, says, address } : []));
 }
 
 function eventProblem({ event, tba, loaded }: Status, now: number): string | null {
@@ -66,6 +59,9 @@ function silenceProblem({ event, devices }: Status, now: number): string | null 
   return list(shown) + (isOne ? " was" : " were") + " last heard of before a match that is over by now. There may be reports on "
     + (isOne ? "that phone" : "those phones") + " that nobody here knows of.";
 }
+
+/** An answer in them does not fit, or their scout has contradicted a correction. */
+const oddProblem = ({ odd }: Status): string | null => (odd ? count(odd, "report needs", "reports need") + " a look." : null);
 
 function asideProblem({ aside }: Status): string | null {
   if (!aside.length) return null;

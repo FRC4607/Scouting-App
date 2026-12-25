@@ -8,7 +8,7 @@ import {
 } from "../help/phone/scout.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin, fresh } = stage(5323);
+const { begin, fresh } = stage();
 const bytesHere = (page: Page) => page.evaluate(() => window.phone.store.read(d => d.keys("photos")));
 
 /** What a stored picture looks like: its size, its bytes, and where the white corner is. */
@@ -66,6 +66,20 @@ test("a picture the camera marked as turned is stored upright", async () => {
     assert.deepEqual([picture.width, picture.height], turned > 4 ? [300, 400] : [400, 300]);
   }
   assert.deepEqual(white, { 1: ["upper left"], 3: ["lower right"], 6: ["upper right"], 8: ["lower left"] });
+});
+
+test("a logo is made smaller in the same way, and one can still see through it", async () => {
+  const { page } = await begin();
+  const logo = await page.evaluate(async () => {
+    const canvas = new OffscreenCanvas(1000, 500);
+    canvas.getContext("2d")!.fillRect(500, 0, 500, 500); // nothing is drawn in the left half
+    const bytes = await window.phone.shrink(await canvas.convertToBlob(), 256, "image/png"), bitmap = await createImageBitmap(new Blob([bytes]));
+    const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    pen.drawImage(bitmap, 0, 0);
+    const filled = [20, 230].map(x => pen.getImageData(x, 60, 1, 1).data[3]);
+    return { size: [bitmap.width, bitmap.height], filled, type: new TextDecoder().decode(bytes.slice(1, 4)) };
+  });
+  assert.deepEqual(logo, { size: [256, 128], filled: [0, 255], type: "PNG" });
 });
 
 test("a file that is not a picture gives a sentence and leaves nothing behind", async () => {

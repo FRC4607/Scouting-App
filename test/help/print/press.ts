@@ -14,9 +14,9 @@ interface Wanted {
   scale?: number; // dots of the screen for one px, as when Windows shows everything larger
 }
 
-/** Call it once at the top of a test file, with a port nobody else uses. */
-export function press(port: number) {
-  const here = stage(port), problems: string[] = [];
+/** Call it once at the top of a test file. */
+export function press() {
+  const here = stage(), problems: string[] = [];
   return {
     /** What went wrong on any page so far. */
     problems,

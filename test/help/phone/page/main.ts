@@ -168,7 +168,7 @@ window.phone = phone;
 if (location.pathname.startsWith("/print/")) {
   // Made up, as if somebody had just added a widget and not thought of paper.
   const stopwatch = defineWidget({
-    type: "stopwatch", name: "Stopwatch", hint: "Seconds", icon: "clock", kind: "number", minWidth: 156, settings: [], sample: () => 12,
+    type: "stopwatch", name: "Stopwatch", hint: "Seconds", icon: "clock", kind: "number", on: ["form"], minWidth: 156, settings: [], sample: () => 12,
   });
   (widgets as Map<string, Widget>).set(stopwatch.type, stopwatch as unknown as Widget);
   await import("../../../../src/app/main.ts");

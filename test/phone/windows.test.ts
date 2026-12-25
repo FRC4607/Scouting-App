@@ -7,7 +7,7 @@ import {
 } from "../help/phone/scout.ts";
 import { stage } from "../help/phone/stage.ts";
 
-const { begin } = stage(5329);
+const { begin } = stage();
 const pause = (ms: number) => new Promise(ok => setTimeout(ok, ms));
 
 /* ---------- one report in several windows ---------- */

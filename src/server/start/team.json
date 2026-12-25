@@ -1,0 +1,73 @@
+{
+  "kind": "page",
+  "title": "Team page",
+  "about": "team",
+  "items": [
+    {
+      "id": "t_2c829a4ad581",
+      "type": "stat",
+      "label": "",
+      "width": "half",
+      "set": {
+        "question": "q_c7dba2f1fc3d"
+      }
+    },
+    {
+      "id": "t_38c241b09a8a",
+      "type": "stat",
+      "label": "",
+      "width": "half",
+      "set": {
+        "question": "q_7b5aaf2d2d76"
+      }
+    },
+    {
+      "id": "t_6d11dfd33204",
+      "type": "trend",
+      "label": "",
+      "width": "full",
+      "set": {
+        "question": "q_c7dba2f1fc3d"
+      }
+    },
+    {
+      "id": "t_9eaa09285459",
+      "type": "stat",
+      "label": "",
+      "width": "half",
+      "set": {
+        "question": "q_02ba894c41f4"
+      }
+    },
+    {
+      "id": "t_3047b3ecd657",
+      "type": "stat",
+      "label": "",
+      "width": "half",
+      "set": {
+        "question": "q_26460decf7eb"
+      }
+    },
+    {
+      "id": "t_e72e962e805a",
+      "type": "comments",
+      "label": "What scouts wrote",
+      "width": "full",
+      "set": {}
+    },
+    {
+      "id": "t_1de1814efaaa",
+      "type": "rest",
+      "label": "Everything else",
+      "width": "full",
+      "set": {}
+    },
+    {
+      "id": "t_24d55fe06b3e",
+      "type": "gallery",
+      "label": "Photos",
+      "width": "full",
+      "set": {}
+    }
+  ]
+}

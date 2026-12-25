@@ -5,7 +5,7 @@ import type { Page } from "playwright-core";
 import { doubleTap } from "../help/hands.ts";
 import { button, sayYes, setup, statusOf } from "../help/screens/setup.ts";
 
-const here = setup({ withAlliance: true });
+const here = setup();
 beforeEach(() => here.fresh());
 after(() => assert.deepEqual(here.problems, []));
 

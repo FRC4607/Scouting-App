@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLUMNS, GAP, spansOf, tileSpansOf } from "../../src/app/form/grid.ts";
+import { bigSpansOf, COLUMNS, GAP, spansOf } from "../../src/app/form/grid.ts";
 import type { Item, Width } from "../../src/shared/types.ts";
 import { widgets } from "../../src/widgets/index.ts";
 import { question } from "../help/samples.ts";
@@ -39,7 +39,7 @@ test("up to eight big buttons fit without scrolling, big enough to hit, on every
   for (const [width, height] of places as [number, number][])
     for (let count = 1; count <= 8; count++)
       for (const wish of WIDTHS) {
-        const spans = tileSpansOf(counters(count, wish), width - EDGES, height - EDGES);
+        const spans = bigSpansOf(counters(count, wish), width - EDGES, height - EDGES);
         const rows = spans.reduce((sum, span) => sum + span) / COLUMNS, high = (height - EDGES + GAP) / rows - GAP;
         const name = count + " " + wish + " in " + width + " by " + height;
         assert.ok(high >= 44, name + " are " + high + " px high");
@@ -48,8 +48,8 @@ test("up to eight big buttons fit without scrolling, big enough to hit, on every
 });
 
 test("big buttons stay as the form says while they are high enough, and leave no holes", () => {
-  assert.deepEqual(tileSpansOf(counters(3), 340, 450), [12, 12, 12]);
-  assert.deepEqual(tileSpansOf(counters(8), 300, 352), [6, 6, 6, 6, 6, 6, 6, 6]);
-  assert.deepEqual(tileSpansOf(counters(7), 300, 352), [6, 6, 6, 6, 6, 6, 12]);
-  assert.deepEqual(tileSpansOf([...counters(1), ...counters(3, "half")], 700, 600), [12, 6, 6, 12]);
+  assert.deepEqual(bigSpansOf(counters(3), 340, 450), [12, 12, 12]);
+  assert.deepEqual(bigSpansOf(counters(8), 300, 352), [6, 6, 6, 6, 6, 6, 6, 6]);
+  assert.deepEqual(bigSpansOf(counters(7), 300, 352), [6, 6, 6, 6, 6, 6, 12]);
+  assert.deepEqual(bigSpansOf([...counters(1), ...counters(3, "half")], 700, 600), [12, 6, 6, 12]);
 });

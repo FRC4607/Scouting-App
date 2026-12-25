@@ -29,7 +29,7 @@ const id = useId();
 <style scoped>
 .card { display: grid; gap: 6px; }
 h2 { font: 650 1em/1.35 var(--words); }
-.keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.keys { align-items: stretch; gap: 6px; }
 .key { flex: 1 1 auto; }
 .many { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .many .key:first-child { grid-column: 1 / -1; }

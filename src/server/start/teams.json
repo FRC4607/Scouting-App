@@ -1,0 +1,14 @@
+{
+  "kind": "page",
+  "title": "Teams",
+  "about": "event",
+  "items": [
+    {
+      "id": "t_b001b63d37d6",
+      "type": "table",
+      "label": "All teams",
+      "width": "full",
+      "set": {}
+    }
+  ]
+}

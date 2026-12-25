@@ -68,7 +68,7 @@ onBoth("a version of a form nobody knows any more brings its form back, without 
   const lost = await lostFrom(db, live, doc => { doc.title = "Match"; }, { design: "d_lost00000001", number: 1 });
   assert.deepEqual(await giveBack(scout, lost), receiptOf(lost));
   assert.deepEqual((await db.query("select slug, live from app.designs where id = 'd_lost00000001'"))[0], { slug: "match_2", live: null });
-  assert.equal((await scout.call<Bundle>("GET", "/api/bundle")).body.designs.length, 4);
+  assert.equal((await scout.call<Bundle>("GET", "/api/bundle")).body.designs.length, 7);
 });
 
 onBoth("a version that is not what it says is set aside with a receipt, so the phone stops sending it", async db => {
@@ -107,7 +107,7 @@ onBoth("a version this server would never have published is set aside, and forms
     assert.match(aside ?? "", /^This server would not publish it\. .+\. An admin has to look at it\.$/, what);
   }
   assert.deepEqual([await app.design("match"), await app.design("pit")], before);
-  assert.deepEqual((await attempt(boss, "pit", await wish(boss, "pit", () => {}))).body.stops, [], "the live form can still be published");
+  assert.deepEqual((await attempt(boss, "pit", await wish(boss, "pit", () => {}))).stops, [], "the live form can still be published");
   await updateViews(db);
   assert.equal(await viewProblem(db), null);
   assert.deepEqual(await lacking(scout, ...cases.map(([, version]) => version)), []);
@@ -193,7 +193,7 @@ onBoth("a new server takes the reports of the one that is gone when both began w
   await scout.send(late);
   await updateViews(db);
   assert.deepEqual(await db.query("select auto_cycles as n, form_version as v from match_reports order by 1"), [{ n: 4, v: 1 }, { n: 6, v: 1 }]);
-  assert.equal((await db.query("select id from app.designs")).length, 4, "no second form is there now");
+  assert.equal((await db.query("select id from app.designs")).length, 7, "no second form is there now");
   const { versions } = (await boss.call<DesignFile>("GET", "/api/admin/designs/match")).body;
   assert.equal(versions.length, 1, "for a person it is the same version");
 });

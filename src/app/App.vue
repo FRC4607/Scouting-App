@@ -1,17 +1,24 @@
 <script setup lang="ts">
 // The frame of the app: the screen that belongs to the address, in the look of the team, and the bar with all screens below it.
 import { computed, ref, watch, type Component } from "vue";
+import type { Me } from "../shared/api.ts";
 import { look } from "./common/lookup.ts";
 import { openAgain } from "./common/reports.ts";
 import { rest, resting } from "./common/rest.ts";
-import { hushOthers, said } from "./common/said.ts";
+import { attempt, hushOthers, said } from "./common/said.ts";
+import { clockOf } from "./common/times.ts";
+import Editor from "./editor/Editor.vue";
 import Fill from "./fill/Fill.vue";
 import Join from "./join/Join.vue";
 import Mine from "./mine/Mine.vue";
-import { bundle, session } from "./phone/bundle.ts";
+import { call } from "./phone/api.ts";
+import { bundle, refresh, session } from "./phone/bundle.ts";
 import { waiting } from "./phone/queue.ts";
 import Pits from "./pits/Pits.vue";
 import Print from "./print/Print.vue";
+import Report from "./reports/Report.vue";
+import Reports from "./reports/Reports.vue";
+import Results from "./results/Results.vue";
 import { go, path } from "./route.ts";
 import Scout from "./scout/Scout.vue";
 import Setup from "./setup/Setup.vue";
@@ -21,6 +28,14 @@ import Mark from "./style/Mark.vue";
 
 watch(look, now => { if (now) wear(now); }, { immediate: true });
 const isAdmin = computed(() => bundle.value?.me.admin ?? false);
+
+/** A shared tablet that is an admin for a while says so on every screen, because the next one who takes it is most likely none. */
+const lentUntil = computed(() => bundle.value?.me.adminUntil ?? null);
+const giveBack = () => attempt(async () => {
+  await call<Me>("POST", "/api/leave", {});
+  await refresh();
+  go("/");
+});
 
 /* ---------- start ---------- */
 
@@ -53,11 +68,14 @@ interface Found {
 }
 /** Any other address leads to the Scout screen. */
 const found = computed((): Found => {
-  const [name, which = ""] = path.value.split("/").filter(Boolean);
+  const [name, which = "", about = ""] = path.value.split("/").filter(Boolean);
   if (name === "fill" && which) return { screen: Fill, props: { id: which }, place: "whole" };
   if (name === "pits") return { screen: Pits, props: { slug: which }, place: "bar" };
+  if (name === "results") return { screen: Results, props: { slug: which, team: about }, place: "bar" };
   if (name === "mine") return { screen: Mine, place: "bar" };
   if (name === "setup" && isAdmin.value) return { screen: Setup, place: "bar" };
+  if (name === "reports" && isAdmin.value) return which ? { screen: Report, props: { id: which }, place: "bar" } : { screen: Reports, place: "bar" };
+  if (name === "edit" && which && isAdmin.value) return { screen: Editor, props: { slug: which }, place: "whole" };
   if (name === "print" && which) return { screen: Print, props: { slug: which }, place: "paper" };
   return { screen: Scout, place: "bar" };
 });
@@ -75,7 +93,7 @@ watch(shown, (_, before) => {
 
 const items = computed(() => {
   const all: [address: string, words: string, icon: IconName][] = [
-    ["/", "Scout", "pencil"], ["/pits", "Pits", "camera"], ["/mine", "My reports", "list"],
+    ["/", "Scout", "pencil"], ["/pits", "Pits", "camera"], ["/results", "Results", "bars"], ["/mine", "My reports", "list"],
   ];
   if (isAdmin.value) all.push(["/setup", "Setup", "toggle"]);
   return all;
@@ -103,6 +121,9 @@ const isHere = (address: string) => (address === "/" ? path.value === "/" : path
       <p role="status">{{ said?.isProblem ? "" : said?.text }}</p>
       <p role="alert">{{ said?.isProblem ? said.text : "" }}</p>
     </div>
+    <p v-if="lentUntil && !isJoining" class="lent" :inert="resting">
+      Admin until {{ clockOf(new Date(lentUntil)) }} <button type="button" class="link" @click="giveBack">End it now</button>
+    </p>
     <nav v-if="!isJoining && found.place === 'bar'" class="bar" aria-label="Screens" :inert="resting">
       <div class="items">
         <a v-for="[address, words, icon] in items" :key="address" :href="address" :aria-current="isHere(address) ? 'page' : undefined">
@@ -132,11 +153,17 @@ h1:focus, dialog h2:focus { outline: 0; }
 .quiet { position: absolute; padding: 0; }
 .problem { background: var(--red); color: #fff; }
 
+.lent {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 12px; padding: 0 12px;
+  border-top: var(--edge) solid var(--line); background: var(--accent); color: var(--on-accent); font-weight: 600;
+}
+
 .bar { flex: none; background: var(--panel); border-top: var(--edge) solid var(--line); }
 .items { display: flex; max-width: 640px; margin-inline: auto; }
+/* On a narrow phone very large letters stop growing here, or five names have no room. */
 .bar a {
   position: relative; flex: 1 1 0; display: grid; align-content: center; justify-items: center; gap: 1px; min-width: 0; min-height: 56px;
-  color: var(--soft); font-size: max(13px, .8em); font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none;
+  color: var(--soft); font-size: clamp(13px, 4vw, .8em); font-weight: 600; line-height: 1.15; text-align: center; text-decoration: none;
 }
 .bar [aria-current] { color: var(--ink); box-shadow: inset 0 4px 0 var(--accent), inset 0 6px 0 var(--ink); }
 .bar a:focus-visible { outline-offset: -4px; }

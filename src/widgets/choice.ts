@@ -6,6 +6,7 @@ export default defineWidget({
   hint: "Pick from a list you write",
   icon: "list",
   kind: "choice",
+  on: ["form"],
   minWidth: 260,
   options: true,
   settings: [

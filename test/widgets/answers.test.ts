@@ -166,8 +166,8 @@ test("every widget survives any answer, and the next press makes it right again"
 test("an answer of the wrong kind never looks like a real one, and the big button says what is wrong", async () => {
   for (const wrong of ["na", "false", ["x"]]) {
     const page = await openForm("every", { q_counter_big_count: wrong, q_yesno_big_yes_or_no: wrong });
-    assert.deepEqual(await page.locator(".tile-value").allInnerTexts(), ["–", "–"], JSON.stringify(wrong));
-    assert.deepEqual(await page.locator(".tile-hint").allInnerTexts(), ["Must be a number", "Must be yes or no"]);
+    assert.deepEqual(await page.locator(".big-key-value").allInnerTexts(), ["–", "–"], JSON.stringify(wrong));
+    assert.deepEqual(await page.locator(".big-key-hint").allInnerTexts(), ["Must be a number", "Must be yes or no"]);
     await turnPage(page, "Next: Small");
     assert.equal(await page.getByRole("textbox", { name: "Big count" }).inputValue(), "", "in the check before saving");
     await button("One more, Big count").tap();

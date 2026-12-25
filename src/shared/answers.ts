@@ -20,7 +20,7 @@ export const kinds: Record<Kind, KindRules> = {
   number: {
     ok: v => (typeof v === "number" && Number.isFinite(v) ? null : "Must be a number"),
     show: v => String(v),
-    join: all => (all as number[]).reduce((a, b) => a + b, 0) / all.length,
+    join: all => mean(all as number[]),
     type: "numeric",
   },
   yesno: {
@@ -36,7 +36,10 @@ export const kinds: Record<Kind, KindRules> = {
       return typeof v === "string" && has(v) ? null : "Pick one from the list";
     },
     show: (v, q) => (Array.isArray(v) ? v : [v as string]).map(id => q.options.find(o => o.id === id)?.label ?? "Unknown option").join("; "),
-    join: all => (all.some(Array.isArray) ? [...new Set((all as (string | string[])[]).flat())] : all[0]!),
+    join(all) { // when two scouts disagree, both words stand there
+      const picked = [...new Set((all as (string | string[])[]).flat())];
+      return picked.length > 1 || all.some(Array.isArray) ? picked : picked[0]!;
+    },
     type: "text",
   },
   text: {
@@ -65,6 +68,24 @@ export const kinds: Record<Kind, KindRules> = {
     type: "text",
   },
 };
+
+/* ---------- several numbers ---------- */
+
+const mean = (all: number[]) => all.reduce((a, b) => a + b, 0) / all.length;
+function median(all: number[]): number {
+  const inOrder = all.toSorted((a, b) => a - b), half = inOrder.length / 2;
+  return mean(inOrder.slice(Math.ceil(half) - 1, Math.floor(half) + 1));
+}
+/** What a result tile can make of the numbers of all matches, which come in the order of the matches. The words are stored in the tile. */
+export const WAYS: Record<string, (all: number[]) => number> = {
+  "Average": mean,
+  "Median": median,
+  "Last 3": all => mean(all.slice(-3)),
+  "Highest": all => Math.max(...all),
+  "Lowest": all => Math.min(...all),
+};
+
+/* ---------- one answer ---------- */
 
 /** NA only means something where a widget can have the extra button. A scout may well type "na" into a text box. */
 export const isNA = (v: Answer | undefined, kind: Kind) => v === NA && (kind === "number" || kind === "choice");
