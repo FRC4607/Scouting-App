@@ -1,24 +1,12 @@
-.DS_Store
-node_modules
-/dist
-/build
+node_modules/
+dist/
+data/
 
-# local env files
-.env.local
-.env.*.local
+# Passwords belong only into .env, and never into git.
+.env*
+!.env.example
 
-# Log files
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-# Editor directories and files
-.idea
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
+# What the app before this one left behind in this folder. Two of these files hold passwords too.
 imageServerConfig.ts
+backend/
+build/

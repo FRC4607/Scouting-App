@@ -1,6 +1,10 @@
-node_modules
-dist
-backend/node_modules
-backend/build
-build
-npm-debug.log
+# Only what the image needs gets in. So no password and no photo from this folder can, also when somebody runs docker build by hand.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!index.html
+!LICENSE.txt
+!public
+!src

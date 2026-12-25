@@ -1,0 +1,79 @@
+{
+  "kind": "form",
+  "title": "Match",
+  "about": "robot",
+  "pages": [
+    {
+      "id": "p_965c2df93dd6",
+      "title": "Match",
+      "big": true,
+      "items": [
+        {
+          "id": "q_7b5aaf2d2d76",
+          "type": "counter",
+          "label": "Auto cycles",
+          "width": "full",
+          "column": "auto_cycles",
+          "set": {}
+        },
+        {
+          "id": "q_c7dba2f1fc3d",
+          "type": "counter",
+          "label": "Teleop cycles",
+          "width": "full",
+          "column": "teleop_cycles",
+          "set": {}
+        },
+        {
+          "id": "q_26460decf7eb",
+          "type": "yesno",
+          "label": "Broke down?",
+          "width": "full",
+          "help": "Disabled, stuck, lost power or broken",
+          "column": "breakdown",
+          "set": {}
+        }
+      ]
+    },
+    {
+      "id": "p_1132357aff3e",
+      "title": "Finish",
+      "items": [
+        {
+          "id": "q_02ba894c41f4",
+          "type": "rating",
+          "label": "Driver rank",
+          "width": "full",
+          "column": "driver_rank",
+          "set": {
+            "low": "Worst",
+            "high": "Best",
+            "extra": "Can’t tell"
+          }
+        },
+        {
+          "id": "q_4f7c788a5062",
+          "type": "rating",
+          "label": "Defense rank",
+          "width": "full",
+          "column": "defense_rank",
+          "set": {
+            "low": "Worst",
+            "high": "Best",
+            "extra": "No defense"
+          }
+        },
+        {
+          "id": "q_070edfe5ee0f",
+          "type": "text",
+          "label": "Comments",
+          "width": "full",
+          "column": "comments",
+          "set": {
+            "lines": true
+          }
+        }
+      ]
+    }
+  ]
+}

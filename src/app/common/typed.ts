@@ -1,0 +1,29 @@
+// Reads what people type or paste for a team and for a match.
+
+/** Off-season robots are called 9980B, and nobody types the space or the small letter on purpose. */
+export const teamFrom = (typed: string): string => typed.replace(/\s+/g, "").toUpperCase();
+
+/* ---------- matches, the way back from matchName() in src/shared/schedule.ts ---------- */
+
+/** The words people use for a level. Without one they mean a qualification match. */
+const LEVELS = new Map([
+  ["", "qm"], ["q", "qm"], ["qm", "qm"], ["qual", "qm"], ["qualification", "qm"], ["match", "qm"], ["p", "p"], ["practice", "p"],
+  ["e", "ef"], ["ef", "ef"], ["eighthfinal", "ef"], ["qf", "qf"], ["quarterfinal", "qf"],
+  ["sf", "sf"], ["semifinal", "sf"], ["playoff", "sf"], ["f", "f"], ["final", "f"],
+]);
+
+/** "SF", 3 and 2 are "sf3m2". Null when no match is called that. */
+export function keyOf(word: string, number: number, game: number | null): string | null {
+  const level = LEVELS.get(word.toLowerCase());
+  if (!level || !number) return null;
+  if (level === "p" || level === "qm") return game ? null : level + number;
+  if (level === "f" && !game) return "f1m" + number; // "Final 2" is the second game of the only final
+  return level + number + "m" + (game ?? 1);
+}
+
+/** "14" and "Q14" are "qm14", "SF3" is "sf3m1", "SF3-2" is "sf3m2" and "F2" is "f1m2". Null when it is not a match. */
+export function matchKey(typed: string): string | null {
+  const plain = typed.toLowerCase().replace(/\s+/g, "");
+  const [all, word = "", number, game] = /^([a-z]*)([1-9]\d{0,2})(?:(?:-|m|,game)([1-9]\d?))?$/.exec(plain) ?? [];
+  return all ? keyOf(word, Number(number), game ? Number(game) : null) : null;
+}

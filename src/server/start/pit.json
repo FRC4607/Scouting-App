@@ -1,0 +1,447 @@
+{
+  "kind": "form",
+  "title": "Pit",
+  "about": "team",
+  "pages": [
+    {
+      "id": "p_eee0c584be17",
+      "title": "Robot",
+      "items": [
+        {
+          "id": "q_bcb5663a9212",
+          "type": "choice",
+          "label": "Programming language",
+          "width": "full",
+          "column": "prog_lang",
+          "options": [
+            {
+              "id": "o_dc9e9c5b65d6",
+              "label": "Java"
+            },
+            {
+              "id": "o_bd77216cfc4b",
+              "label": "C++"
+            },
+            {
+              "id": "o_1ead60d7ae23",
+              "label": "Python"
+            },
+            {
+              "id": "o_0e4f464044f5",
+              "label": "LabVIEW"
+            }
+          ],
+          "set": {}
+        },
+        {
+          "id": "q_a0e9322cdc4f",
+          "type": "number",
+          "label": "Robot height",
+          "width": "half",
+          "column": "height",
+          "set": {
+            "unit": "in"
+          }
+        },
+        {
+          "id": "q_482854448f4a",
+          "type": "number",
+          "label": "Batteries",
+          "width": "half",
+          "column": "num_bat",
+          "set": {
+            "whole": true,
+            "min": 0
+          }
+        },
+        {
+          "id": "q_8707f10ca50f",
+          "type": "choice",
+          "label": "Battery brand",
+          "width": "full",
+          "column": "bat_brand",
+          "options": [
+            {
+              "id": "o_7a2c49f804ad",
+              "label": "MK"
+            },
+            {
+              "id": "o_07d8361b20e4",
+              "label": "Duracell"
+            },
+            {
+              "id": "o_eb50970135b2",
+              "label": "Interstate"
+            },
+            {
+              "id": "o_26c295f2d237",
+              "label": "Mighty Max"
+            },
+            {
+              "id": "o_fa8ca9689cba",
+              "label": "Power Sonic"
+            },
+            {
+              "id": "o_7806149ea27b",
+              "label": "Other"
+            }
+          ],
+          "set": {}
+        },
+        {
+          "id": "q_ff9f829681ac",
+          "type": "text",
+          "label": "Other brand",
+          "width": "full",
+          "column": "other_brand",
+          "set": {
+            "lines": false,
+            "example": "Only if the brand is Other"
+          }
+        },
+        {
+          "id": "q_e9a6a61ee4be",
+          "type": "text",
+          "label": "Battery condition",
+          "width": "full",
+          "column": "bat_condition",
+          "set": {
+            "lines": true,
+            "example": "Age, wear, replacement status"
+          }
+        },
+        {
+          "id": "q_0e759ad99cf7",
+          "type": "yesno",
+          "label": "Spare parts",
+          "width": "full",
+          "column": "spare_parts",
+          "set": {}
+        },
+        {
+          "id": "q_ab422d994390",
+          "type": "yesno",
+          "label": "Can go over the bump?",
+          "width": "full",
+          "column": "bump",
+          "set": {}
+        },
+        {
+          "id": "q_53e714686381",
+          "type": "yesno",
+          "label": "Can go under the trench?",
+          "width": "full",
+          "column": "trench",
+          "set": {}
+        }
+      ]
+    },
+    {
+      "id": "p_0abd4718c15a",
+      "title": "Scoring",
+      "items": [
+        {
+          "id": "q_fe2cdcf1629d",
+          "type": "choice",
+          "label": "Shooter type",
+          "width": "full",
+          "column": "shoot_type",
+          "options": [
+            {
+              "id": "o_ec12a29ee0e6",
+              "label": "Fixed flywheel"
+            },
+            {
+              "id": "o_5efa115371eb",
+              "label": "Turret flywheel"
+            },
+            {
+              "id": "o_ba3ca0434846",
+              "label": "Double fixed flywheel"
+            },
+            {
+              "id": "o_948a569a7fab",
+              "label": "Double turret flywheel"
+            }
+          ],
+          "set": {
+            "extra": "Not sure"
+          }
+        },
+        {
+          "id": "q_2bdc62eb3ef3",
+          "type": "text",
+          "label": "Shooter notes",
+          "width": "full",
+          "column": "shoot_notes",
+          "set": {
+            "lines": true,
+            "example": "Range, accuracy"
+          }
+        },
+        {
+          "id": "q_dcecd0ce8f33",
+          "type": "number",
+          "label": "Feed rate",
+          "width": "half",
+          "column": "feed_rate",
+          "set": {
+            "unit": "fuel/s"
+          }
+        },
+        {
+          "id": "q_222694709e1f",
+          "type": "yesno",
+          "label": "Hopper storage",
+          "width": "full",
+          "column": "hopper",
+          "set": {}
+        },
+        {
+          "id": "q_4a3e42975e3a",
+          "type": "number",
+          "label": "Hopper size",
+          "width": "half",
+          "column": "hopper_size",
+          "set": {
+            "unit": "fuel"
+          }
+        },
+        {
+          "id": "q_6762be6dc491",
+          "type": "choice",
+          "label": "Intake",
+          "width": "full",
+          "column": "intake",
+          "options": [
+            {
+              "id": "o_9ee1c2e84137",
+              "label": "None"
+            },
+            {
+              "id": "o_d59f1864b557",
+              "label": "Ground"
+            }
+          ],
+          "set": {
+            "extra": "Not sure"
+          }
+        },
+        {
+          "id": "q_82738d43005e",
+          "type": "number",
+          "label": "Intake speed",
+          "width": "half",
+          "column": "intake_speed",
+          "set": {
+            "unit": "fuel/s"
+          }
+        },
+        {
+          "id": "q_463b008fae1d",
+          "type": "choice",
+          "label": "Indexer",
+          "width": "full",
+          "column": "index_type",
+          "options": [
+            {
+              "id": "o_f7bfe9bfd4f8",
+              "label": "Indexer"
+            },
+            {
+              "id": "o_d8f6956a7e9a",
+              "label": "No indexer"
+            }
+          ],
+          "set": {}
+        },
+        {
+          "id": "q_b0a1c5493e2d",
+          "type": "text",
+          "label": "Indexer notes",
+          "width": "full",
+          "column": "index_notes",
+          "set": {
+            "lines": true,
+            "example": "Capacity, speed, jams"
+          }
+        },
+        {
+          "id": "q_869d7ef3e18c",
+          "type": "choice",
+          "label": "Climber",
+          "width": "full",
+          "column": "climb_type",
+          "options": [
+            {
+              "id": "o_439d0d8fddde",
+              "label": "Climber"
+            },
+            {
+              "id": "o_7d19a5e33746",
+              "label": "None"
+            }
+          ],
+          "set": {}
+        },
+        {
+          "id": "q_50c482b022e1",
+          "type": "text",
+          "label": "Climber notes",
+          "width": "full",
+          "column": "climb_notes",
+          "set": {
+            "lines": true,
+            "example": "Level reached, reliability"
+          }
+        }
+      ]
+    },
+    {
+      "id": "p_e88a905afc6c",
+      "title": "Reliability",
+      "items": [
+        {
+          "id": "q_98815c82c5ed",
+          "type": "yesno",
+          "label": "Pre-match checklist",
+          "width": "full",
+          "column": "pre_checklist",
+          "set": {}
+        },
+        {
+          "id": "q_a4590f3b9acf",
+          "type": "text",
+          "label": "How do they keep from breaking down?",
+          "width": "full",
+          "column": "not_breakdown",
+          "set": {
+            "lines": true,
+            "example": "Strategies, practices"
+          }
+        },
+        {
+          "id": "q_a6ce65cdcbeb",
+          "type": "yesno",
+          "label": "Sensitive components protected",
+          "width": "full",
+          "column": "components_protected",
+          "set": {}
+        },
+        {
+          "id": "q_d8322388d2a2",
+          "type": "yesno",
+          "label": "Breaker cover",
+          "width": "full",
+          "column": "breaker_cover",
+          "set": {}
+        },
+        {
+          "id": "q_f522138da68b",
+          "type": "yesno",
+          "label": "Business binder or plan",
+          "width": "full",
+          "column": "business_binder",
+          "set": {}
+        }
+      ]
+    },
+    {
+      "id": "p_b003cabf1040",
+      "title": "Photos",
+      "items": [
+        {
+          "id": "q_2bf247312325",
+          "type": "photo",
+          "label": "Whole robot",
+          "width": "half",
+          "required": true,
+          "column": "pic_robot_full",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_4542eb5c837f",
+          "type": "photo",
+          "label": "Drivetrain",
+          "width": "half",
+          "column": "pic_drivetrain",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_9b01a4ea55d3",
+          "type": "photo",
+          "label": "Intake",
+          "width": "half",
+          "column": "pic_intake",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_44e58e945bb3",
+          "type": "photo",
+          "label": "Shooter",
+          "width": "half",
+          "column": "pic_shooter",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_c93ae7e59618",
+          "type": "photo",
+          "label": "Climber",
+          "width": "half",
+          "column": "pic_climber",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_954881dad3fb",
+          "type": "photo",
+          "label": "Electronics and wiring",
+          "width": "half",
+          "column": "pic_electronics",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_0cbaa604642b",
+          "type": "photo",
+          "label": "Battery storage",
+          "width": "half",
+          "column": "pic_battery",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_9e7a4f8f2204",
+          "type": "photo",
+          "label": "Battery charging",
+          "width": "half",
+          "column": "pic_battery_charging",
+          "set": {
+            "most": 3
+          }
+        },
+        {
+          "id": "q_86f8c09bb8fe",
+          "type": "photo",
+          "label": "Anything else",
+          "width": "half",
+          "column": "pic_misc",
+          "set": {
+            "most": 3
+          }
+        }
+      ]
+    }
+  ]
+}

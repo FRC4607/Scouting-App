@@ -1,0 +1,40 @@
+{
+  "kind": "form",
+  "title": "Ranking",
+  "about": "match",
+  "pages": [
+    {
+      "id": "p_2ec85eb28ee2",
+      "title": "Ranking",
+      "items": [
+        {
+          "id": "t_4b176cba7f77",
+          "type": "note",
+          "label": "It is OK to give robots the same place.",
+          "width": "full",
+          "set": {}
+        },
+        {
+          "id": "q_614459ed9693",
+          "type": "ranking",
+          "label": "Red alliance",
+          "width": "full",
+          "column": "red",
+          "set": {
+            "side": "red"
+          }
+        },
+        {
+          "id": "q_bf36d7fd9acc",
+          "type": "ranking",
+          "label": "Blue alliance",
+          "width": "full",
+          "column": "blue",
+          "set": {
+            "side": "blue"
+          }
+        }
+      ]
+    }
+  ]
+}

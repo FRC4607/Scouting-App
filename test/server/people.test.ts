@@ -1,0 +1,263 @@
+// Joining, the team code, the cookie, personal links, and who may do and see what.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Status } from "../../src/shared/api.ts";
+import { uuid } from "../../src/shared/text.ts";
+import { makeInvite } from "../../src/server/db/people.ts";
+import { saveSetting, setting } from "../../src/server/db/settings.ts";
+import { makeTeamCode, plainCode, showCode, slowDown } from "../../src/server/signin.ts";
+import { held, makeApp, Phone } from "../help/app.ts";
+import { onBoth } from "../help/db.ts";
+
+test("a team code has no letters that look alike and can be typed any way", () => {
+  const codes = Array.from({ length: 200 }, makeTeamCode);
+  assert.ok(codes.every(code => /^[CDFGHJKMNPQRTVWXY34679]{8}$/.test(code)));
+  assert.equal(new Set(codes).size, codes.length);
+  assert.equal(showCode("DEMODEMO"), "DEMO-DEMO");
+  for (const typed of ["DEMO-DEMO", "demodemo", " demo demo ", "Demo–Demo"]) assert.equal(plainCode(typed), "DEMODEMO");
+});
+
+onBoth("a phone joins with the team code in any spelling and stays signed in for 400 days", async db => {
+  const { app } = await makeApp(db);
+  await saveSetting(db, "teamCode", "CDFG3467");
+  for (const code of ["CDFG-3467", "cdfg3467", " cdfg 3467 "]) {
+    const phone = new Phone(app), body = { code, name: "  Avery ", installation: uuid(), sameName: true };
+    const joined = await phone.call("POST", "/api/join", body);
+    assert.equal(joined.status, 200, code);
+    const { device, installation, ...me } = joined.body;
+    assert.deepEqual([me, typeof device, typeof installation], [{ name: "Avery", admin: false }, "string", "string"]);
+    assert.match(joined.headers.get("set-cookie")!, /^device=[^;]+; Max-Age=34560000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    assert.equal((await phone.call("GET", "/api/bundle")).status, 200);
+  }
+});
+
+onBoth("the server keeps only fingerprints of cookies and links, never the secrets themselves", async db => {
+  const { phone, admin } = await makeApp(db), scout = await phone(), boss = await admin(), invite = await makeInvite(db, "Priya");
+  const link = (await boss.call("PUT", "/api/admin/settings", { exportKey: "new" })).body.exportKey as string;
+  const everything = JSON.stringify([
+    await db.query("select * from app.devices"), await db.query("select * from app.settings"), await db.query("select * from app.log"),
+  ]);
+  for (const secret of [scout.cookie, boss.cookie, invite].map(s => s.split(".")[1]!).concat(link)) {
+    assert.ok(secret.length >= 43);
+    assert.ok(!everything.includes(secret));
+  }
+});
+
+onBoth("no answer ever holds the fingerprint of a secret or the installation of another phone", async db => {
+  const { admin, phone } = await makeApp(db), boss = await admin(), scout = await phone();
+  await boss.call("PUT", "/api/admin/settings", { exportKey: "new" });
+  await boss.call("POST", "/api/admin/invites", { name: "Priya" });
+  const hidden = await db.query("select token, invite, installation from app.devices");
+  const keys = (await db.query("select value from app.settings where key in ('exportKey', 'sealKey')")).map(row => row.value);
+  assert.equal(keys.length, 2);
+  for (const who of [boss, scout]) {
+    const { body: bundle } = await who.call("GET", "/api/bundle"), { body: reply } = await who.call("POST", "/api/hello", {});
+    const answers = JSON.stringify([bundle, reply, who === boss && (await who.call("GET", "/api/admin/status")).body]);
+    assert.equal(bundle.me.installation, who.installation, "a phone whose storage was cleared needs its own");
+    const secrets = [...hidden.flatMap(d => [d.token, d.invite, d.installation]), ...keys].filter(secret => secret && secret !== who.installation);
+    for (const secret of secrets) assert.ok(!answers.includes(secret));
+  }
+});
+
+onBoth("a first name that another phone has already is asked about once", async db => {
+  const { app } = await makeApp(db), code = await setting(db, "teamCode"), first = new Phone(app), second = new Phone(app);
+  const join = (phone: Phone, name: string, more = {}) =>
+    phone.call("POST", "/api/join", { code, name, installation: phone.installation, ...more });
+  assert.equal((await join(first, "Avery")).status, 200);
+  assert.equal((await join(first, "Avery")).status, 200, "the same phone joins again");
+  const { status, body } = await join(second, " avery ");
+  assert.deepEqual([status, body.error], [409, "Another phone has the name avery already. If that is you as well, tap the button once more. "
+    + "If not, add a letter to your name, such as avery M, or both of you are sent to the same robot."]);
+  assert.equal((await join(second, "Avery M")).status, 200);
+  assert.equal((await join(second, "avery", { sameName: true })).status, 200, "it is the second phone of the same scout");
+});
+
+onBoth("Setup hears how many reports are not finished on each phone, and is spared the list of all it holds", async db => {
+  const { phone, admin, report } = await makeApp(db), scout = await phone("Mia"), boss = await admin(), sent = await held(await report());
+  await scout.call("POST", "/api/hello", { reports: [sent], unfinished: 2 });
+  const mia = async () => (await boss.call<Status>("GET", "/api/admin/status")).body.devices.find(d => d.name === "Mia")!;
+  assert.deepEqual([(await mia()).waiting, (await mia()).unfinished, "holds" in (await mia())], [1, 2, false]);
+  assert.deepEqual((await db.query("select holds from app.devices where name = 'Mia'"))[0]!.holds, [sent], "the server knows it all the same");
+  for (const odd of [undefined, "many", -1, 1.5]) await scout.call("POST", "/api/hello", { unfinished: odd });
+  assert.equal((await mia()).unfinished, 0);
+});
+
+onBoth("a scout never gets the team code or the list of phones", async db => {
+  const { phone, admin } = await makeApp(db);
+  const code = (await (await admin()).call("GET", "/api/admin/status")).body.teamCode;
+  const scout = await phone();
+  assert.match(code, /^\w{4}-\w{4}$/);
+  const seen = JSON.stringify([(await scout.call("GET", "/api/bundle")).body, (await scout.call("POST", "/api/hello", {})).body]);
+  assert.ok(!seen.includes(code) && !seen.includes(code.replace("-", "")));
+});
+
+onBoth("a wrong code is refused with a sentence, and nothing wrong is stored", async db => {
+  const { app } = await makeApp(db), phone = new Phone(app);
+  for (const body of [{ code: "WRONG" }, { code: null }, {}]) {
+    const answer = await phone.call("POST", "/api/join", { name: "Avery", installation: uuid(), ...body });
+    assert.deepEqual([answer.status, answer.body.error], [403, "That is not the team code. Check it with an admin."]);
+  }
+  const code = await setting(db, "teamCode");
+  assert.equal((await phone.call("POST", "/api/join", { code, name: " ", installation: uuid() })).body.error, "Type your first name.");
+  assert.equal((await phone.call("POST", "/api/join", { code, name: "Avery" })).status, 400);
+  for (const odd of ["code=1", "", "[]", "null", '{"a":'.repeat(3000) + "1" + "}".repeat(3000)])
+    assert.equal((await phone.raw("POST", "/api/join", odd)).status, 400, odd.slice(0, 20));
+  assert.deepEqual(await db.query("select id from app.devices"), []);
+});
+
+onBoth("wrong codes and links slow down everybody's next try and lock nobody out, whatever address they claim to come from", async db => {
+  const { app, phone, admin } = await makeApp(db), person = { name: "x", installation: uuid() }, address = { "x-forwarded-for": "203.0.113.9" };
+  const guess = (path: string, body: object) => new Phone(app).call("POST", path, { ...person, ...body }, address);
+  const guesses = Array.from({ length: 6 }, (_, n) => [
+    guess("/api/join", { code: "OOPS" + n }), guess("/api/admin/open", { invite: "d_1.x" + n }),
+  ]);
+  for (const answer of await Promise.all(guesses.flat())) assert.equal(answer.status, 403, answer.body.error);
+  for (const enter of [() => phone("Mia"), () => admin("Sam")]) { // both throw when they do not get in
+    const start = performance.now();
+    await enter();
+    assert.ok(performance.now() - start > 550, "twelve times 50 ms");
+  }
+  assert.equal((await db.query("select count(*) as n from app.devices"))[0]!.n, 2);
+});
+
+test("wrong codes make every try a little slower, but never more than the limit", async () => {
+  const tries = slowDown(20, 100);
+  const time = async () => { const start = performance.now(); await tries.wait(); return performance.now() - start; };
+  assert.ok(await time() < 20);
+  tries.missed(); tries.missed(); tries.missed();
+  assert.ok(await time() >= 55);
+  for (let n = 0; n < 1000; n++) tries.missed();
+  const slowest = await time();
+  assert.ok(slowest >= 95 && slowest < 400, String(slowest));
+});
+
+onBoth("without a cookie, or with a made-up one, every address but health and joining says 401", async db => {
+  const { app, phone } = await makeApp(db), stranger = new Phone(app), known = await phone();
+  const addresses = [
+    ["GET", "/api/bundle"], ["POST", "/api/hello"], ["PUT", "/api/reports/" + uuid()], ["PUT", "/api/versions/v_1"],
+    ["PUT", "/api/photos/" + uuid()], ["GET", "/api/photos/" + uuid()], ["GET", "/api/admin/status"], ["GET", "/export/match.csv"],
+  ] as const;
+  for (const cookie of ["", "device=nobody.secret", known.cookie.slice(0, -2) + "xx", known.cookie.split(".")[0]!]) {
+    stranger.cookie = cookie;
+    for (const [method, path] of addresses) {
+      const answer = await stranger.call(method, path, method === "GET" ? undefined : {});
+      assert.deepEqual([answer.status, answer.body], [401, { error: "Join with the team code first." }], method + " " + path);
+    }
+  }
+  assert.equal((await stranger.call("GET", "/health")).status, 200);
+});
+
+onBoth("a scout cannot use any address for admins", async db => {
+  const { phone } = await makeApp(db), scout = await phone();
+  const addresses = [
+    ["GET", "/api/admin/status"], ["POST", "/api/admin/event"], ["PUT", "/api/admin/event"], ["PUT", "/api/admin/settings"],
+    ["POST", "/api/admin/invites"], ["DELETE", "/api/admin/devices/x"], ["GET", "/api/admin/designs/match"],
+    ["POST", "/api/admin/designs/match/try"], ["POST", "/api/admin/designs/match/publish"], ["PUT", "/api/admin/fixes/" + uuid()],
+    ["GET", "/export/match.csv"],
+  ] as const;
+  for (const [method, path] of addresses) {
+    const answer = await scout.call(method, path, method === "GET" ? undefined : {});
+    assert.deepEqual([answer.status, answer.body], [403, { error: "Only an admin can do this." }], method + " " + path);
+  }
+});
+
+onBoth("a personal link works once, and only the phone that opened it may repeat that", async db => {
+  const { app } = await makeApp(db), invite = await makeInvite(db, "Priya"), laptop = new Phone(app), other = new Phone(app);
+  const open = (phone: Phone, text = invite) => phone.call("POST", "/api/admin/open", {
+    invite: text, name: "Priya", installation: phone.installation,
+  });
+  const { name, admin } = (await open(laptop)).body;
+  assert.deepEqual([name, admin], ["Priya", true]);
+  assert.equal((await laptop.call("GET", "/api/admin/status")).status, 200);
+  assert.equal((await open(other)).status, 403);
+  assert.equal((await open(laptop)).status, 200, "the answer may have been lost");
+  assert.equal((await laptop.call("GET", "/api/admin/status")).status, 200);
+  for (const wrong of [
+    "", "nothing", invite.slice(0, -1), invite.split(".")[0] + ".", "." + invite.split(".")[1],
+  ]) assert.equal((await open(other, wrong)).status, 403, wrong);
+});
+
+onBoth("the phone that opened a personal link is an admin again when it opens the link once more", async db => {
+  const { app } = await makeApp(db), invite = await makeInvite(db, "Priya"), laptop = new Phone(app), { installation } = laptop;
+  const open = () => laptop.call("POST", "/api/admin/open", { invite, name: "Priya", installation });
+  await open();
+  laptop.cookie = ""; // the browser lost it, and the person joined with the team code
+  await laptop.call("POST", "/api/join", { code: await setting(db, "teamCode"), name: "Priya", installation });
+  assert.equal((await laptop.call("GET", "/api/admin/status")).status, 403);
+  assert.equal((await open()).body.admin, true);
+  assert.equal((await laptop.call("GET", "/api/admin/status")).status, 200);
+});
+
+onBoth("a personal link ends after three days", async db => {
+  const { app } = await makeApp(db), invite = await makeInvite(db, "Priya"), laptop = new Phone(app);
+  const [row] = await db.query("select invite_ends from app.devices");
+  const days = (Date.parse(row!.invite_ends) - Date.now()) / 86_400_000;
+  assert.ok(days > 2.9 && days < 3.1);
+  await db.query("update app.devices set invite_ends = now() - interval '1 second'");
+  assert.equal((await laptop.call("POST", "/api/admin/open", { invite, name: "Priya", installation: laptop.installation })).status, 403);
+});
+
+onBoth("a phone that joins again keeps its place, and its old cookie stops working", async db => {
+  const { app, phone } = await makeApp(db), scout = await phone("Avery"), old = scout.cookie;
+  await scout.call("POST", "/api/join", { code: await setting(db, "teamCode"), name: "Avery B", installation: scout.installation });
+  assert.equal((await db.query("select count(*) as n from app.devices"))[0]!.n, 1);
+  assert.equal((await scout.call("GET", "/api/bundle")).body.me.name, "Avery B");
+  const thief = new Phone(app);
+  thief.cookie = old;
+  assert.equal((await thief.call("GET", "/api/bundle")).status, 401);
+});
+
+onBoth("somebody else can take over a phone without the team code, and an odd name changes nothing", async db => {
+  const { phone, admin } = await makeApp(db), scout = await phone("Avery"), boss = await admin("Sam");
+  const hello = (who: typeof scout, name: unknown) => who.call("POST", "/api/hello", { name, reports: [], photos: [], versions: [] });
+  const { tag } = (await hello(scout, " Mia ")).body, bundle = (await scout.call("GET", "/api/bundle")).body;
+  assert.deepEqual([bundle.me.name, bundle.tag], ["Mia", tag], "the phone can see by the tag that it has the newest bundle");
+  for (const odd of [undefined, null, 7, "", "  ", "x".repeat(41)]) await hello(scout, odd);
+  await hello(boss, "Priya");
+  const { devices } = (await boss.call("GET", "/api/admin/status")).body as Status;
+  assert.deepEqual(devices.map(d => [d.name, d.admin]), [["Priya", true], ["Mia", false]]);
+});
+
+onBoth("the team code never makes anybody an admin, not even with the installation of one", async db => {
+  const { app, admin } = await makeApp(db), boss = await admin(), code = await setting(db, "teamCode"), thief = new Phone(app);
+  assert.equal(
+    (await boss.call("POST", "/api/join", { code, name: "Sam", installation: boss.installation })).body.admin, true,
+    "still signed in, so it stays an admin",
+  );
+  thief.installation = boss.installation;
+  assert.equal((await thief.call("POST", "/api/join", { code, name: "Sam", installation: boss.installation })).body.admin, false);
+  assert.equal((await thief.call("GET", "/api/admin/status")).status, 403);
+});
+
+onBoth("a removed phone is out at once, and nobody removes the device in their own hand", async db => {
+  const { phone, admin } = await makeApp(db), boss = await admin(), scout = await phone("Mia");
+  const devices = (await boss.call("GET", "/api/admin/status")).body.devices as { id: string; name: string }[];
+  const id = (name: string) => devices.find(d => d.name === name)!.id;
+  assert.equal((await boss.call("DELETE", "/api/admin/devices/" + id("Sam"))).status, 409);
+  assert.deepEqual(
+    (await boss.call("DELETE", "/api/admin/devices/" + id("Mia"))).body.devices.map((d: { name: string }) => d.name), ["Sam"],
+  );
+  assert.equal((await scout.call("GET", "/api/bundle")).status, 401);
+  assert.equal((await boss.call("DELETE", "/api/admin/devices/" + id("Mia"))).status, 404);
+});
+
+onBoth("another web page cannot change anything, our own pages and programs can", async db => {
+  const { phone } = await makeApp(db);
+  const scout = await phone();
+  const hello = (headers: Record<string, string>) => scout.call("POST", "/api/hello", {}, headers);
+  const outside: Record<string, string>[] = [
+    { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" },
+    { "sec-fetch-site": "cross-site", origin: "https://scouting.test" }, { origin: "https://evil.example" },
+    { origin: "null" }, { origin: "https://scouting.test.evil.example" },
+  ];
+  const ours: Record<string, string>[] = [
+    {}, { "sec-fetch-site": "same-origin" }, { origin: "https://scouting.test" },
+    { origin: "http://192.168.1.5:5173", host: "192.168.1.5:5173" },
+  ];
+  for (const headers of outside) assert.deepEqual([(await hello(headers)).status, headers], [403, headers]);
+  for (const headers of ours) assert.deepEqual([(await hello(headers)).status, headers], [200, headers]);
+  assert.equal(
+    (await scout.call("GET", "/api/bundle", undefined, { "sec-fetch-site": "cross-site" })).status, 200,
+    "reading changes nothing, and other pages cannot see the answer",
+  );
+});

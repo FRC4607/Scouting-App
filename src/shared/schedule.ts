@@ -1,0 +1,63 @@
+// Matches, seats, the days of an event, and what a scout should do next.
+import type { EventInfo, Match, Seat } from "./types.ts";
+
+export const SEATS: Seat[] = ["red1", "red2", "red3", "blue1", "blue2", "blue3"];
+/** "red2" is shown as "Red 2". The word is always there, because color alone does not work for everyone. */
+export const seatName = (s: Seat) => (s.startsWith("red") ? "Red " : "Blue ") + s.at(-1);
+export const sideOf = (s: Seat) => (s.startsWith("red") ? "red" : "blue") as "red" | "blue";
+export const teamIn = (m: Match, s: Seat): string | null => m[sideOf(s)][Number(s.at(-1)) - 1] ?? null;
+export const seatOf = (m: Match, team: string): Seat | null => SEATS.find(s => teamIn(m, s) === team) ?? null;
+
+const KEY = /^(p|qm|ef|qf|sf|f)(\d+)(?:m(\d+))?$/;
+const LEVEL = ["p", "qm", "ef", "qf", "sf", "f"];
+
+/** "qm14" is "Q14", "sf3m1" is "Semifinal 3", "f1m2" is "Final 2". */
+export function matchName(key: string, short = false): string {
+  const [, level, set, game] = KEY.exec(key) ?? [];
+  if (!level) return key;
+  if (level === "p") return (short ? "P" : "Practice ") + set;
+  if (level === "qm") return "Q" + set;
+  if (level === "f") return (short ? "F" : "Final ") + (game ?? set);
+  const name = { ef: ["E", "Eighthfinal "], qf: ["QF", "Quarterfinal "], sf: ["SF", "Semifinal "] }[level]!;
+  return name[short ? 0 : 1] + set! + (game && game !== "1" ? (short ? "-" : ", game ") + game : "");
+}
+
+/** In the order they are played. */
+export function byPlay(a: Match, b: Match): number {
+  const [, la, sa, ga] = KEY.exec(a.key) ?? [], [, lb, sb, gb] = KEY.exec(b.key) ?? [];
+  return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(sa) - Number(sb) || Number(ga ?? 0) - Number(gb ?? 0);
+}
+
+/* ---------- days ---------- */
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** The last day of an event ends everywhere on earth within two days after it began in Greenwich. now is in milliseconds. */
+export const isOver = ({ ends }: Pick<EventInfo, "ends">, now: number): boolean => now >= Date.parse(ends) + 2 * DAY;
+/** From the day before to the day after, because the dates are those of the place where the event is. */
+export const isOn = ({ starts, ends }: Pick<EventInfo, "starts" | "ends">, now: number): boolean =>
+  now > Date.parse(starts) - DAY && now < Date.parse(ends) + 2 * DAY;
+
+/* ---------- what comes next ---------- */
+
+interface Next {
+  match: Match | null; // the one big button
+  after: Match[]; // the two that follow
+  likely: Match[]; // offered instead of the big button when the phone cannot know where the event is
+}
+const LASTS = 8 * 60; // seconds from the planned time of a match until it is over
+const BREAK = 25 * 60; // seconds; whoever has begun no report for so long has missed something, or the field had a break
+
+/**
+ * The next match is the one after the last match this phone saved or skipped, not the first gap:
+ * a scout who missed one match must not be sent back to it all day. lastStart and now are in seconds.
+ */
+export function nextMatch(matches: Match[], last: string | null, lastStart: number, now: number): Next {
+  const at = matches.findIndex(m => m.key === last), next = matches[at + 1] ?? null, isOpen = (m: Match) => m.time! > now - LASTS;
+  const isInTheFlow = at >= 0 && now - lastStart < BREAK; // then the event is late, and not the scout
+  if (!next || next.time === null || isOpen(next) || isInTheFlow) return { match: next, after: matches.slice(at + 2, at + 4), likely: [] };
+  // This phone has joined while the event is running, or it comes back after a break. A guess would put reports under the wrong match.
+  const open = matches.findIndex(m => m.time !== null && isOpen(m)), from = open < 0 ? matches.length : open;
+  const around = matches.slice(Math.max(0, from - 1), from + 3);
+  return { match: null, after: [], likely: at < 0 ? around : [...new Set([next, ...around])] };
+}

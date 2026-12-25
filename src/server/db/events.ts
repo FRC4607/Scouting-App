@@ -1,0 +1,107 @@
+// Events. What The Blue Alliance says and what a person typed are kept apart, and what was typed wins.
+import type { Status, TypeEvent } from "../../shared/api.ts";
+import { byPlay } from "../../shared/schedule.ts";
+import { canonical } from "../../shared/text.ts";
+import type { EventInfo, Match, Team } from "../../shared/types.ts";
+import { refuse } from "../errors.ts";
+import type { Db, Sql } from "./open.ts";
+import { setting } from "./settings.ts";
+
+export interface Loaded {
+  name: string;
+  starts: string;
+  ends: string;
+  teams: Team[];
+  matches: Match[];
+}
+/** Only what a person wrote. Everything that is missing here follows The Blue Alliance. */
+interface Typed {
+  name?: string;
+  starts?: string;
+  ends?: string;
+  teams: Team[];
+  matches: (Pick<Match, "key" | "time"> & Partial<Match>)[];
+}
+interface EventRow {
+  key: string;
+  practice: boolean;
+  loaded: Loaded | null;
+  typed: Typed | null;
+  updated_at: string | null;
+}
+
+const byNumber = (a: Team, b: Team) => Number.parseInt(a.number) - Number.parseInt(b.number) || a.number.localeCompare(b.number);
+
+function infoOf({ key, practice, loaded, typed, updated_at }: EventRow): EventInfo {
+  const teams = new Map(loaded?.teams.map(t => [t.number, t])), matches = new Map(loaded?.matches.map(m => [m.key, m]));
+  for (const team of typed?.teams ?? []) teams.set(team.number, team);
+  for (const match of typed?.matches ?? []) {
+    const known = matches.get(match.key);
+    // Times are the exception: The Blue Alliance predicts them anew all day, so a typed one only fills a gap.
+    matches.set(match.key, { red: [], blue: [], ...known, ...match, time: known?.time ?? match.time });
+  }
+  const plan = { name: key, starts: "", ends: "", ...loaded, ...typed };
+  return {
+    key, name: plan.name, starts: plan.starts, ends: plan.ends, practice,
+    teams: [...teams.values()].sort(byNumber), matches: [...matches.values()].sort(byPlay), updatedAt: updated_at,
+  };
+}
+
+/** A report can name any event, and gets a row for its numbers. Only what somebody has loaded or typed is an event. */
+const EVENTS = "select key, practice, loaded, typed, updated_at from app.events where coalesce(loaded, typed) is not null";
+
+export async function eventInfo(db: Sql, key: string | null): Promise<EventInfo | null> {
+  const [row] = await db.query<EventRow>(EVENTS + " and key = $1", [key]);
+  return row ? infoOf(row) : null;
+}
+
+export const activeEvent = async (db: Sql): Promise<EventInfo | null> => eventInfo(db, await setting(db, "event"));
+
+export async function eventList(db: Sql): Promise<Status["events"]> {
+  const rows = await db.query<EventRow>(EVENTS + " order by key", []);
+  const events = rows.map(infoOf).map(({ key, name, starts, ends, practice }) => ({ key, name, starts, ends, practice }));
+  return events.sort((a, b) => b.starts.localeCompare(a.starts)); // the latest first
+}
+
+/** A form on a screen sends everything it shows. Only what differs from the loaded event was typed; the rest must follow the next load. */
+function onlyTyped(given: TypeEvent, loaded: Loaded | null): Typed {
+  const names = new Map(loaded?.teams.map(t => [t.number, t.name])), known = new Map(loaded?.matches.map(m => [m.key, m]));
+  const typed: Typed = { teams: given.teams.filter(t => names.get(t.number) !== t.name), matches: [] };
+  for (const part of ["name", "starts", "ends"] as const) if (given[part] !== loaded?.[part]) typed[part] = given[part];
+  for (const { key, time, red, blue } of given.matches) {
+    const old = known.get(key), match: Typed["matches"][number] = { key, time };
+    if (canonical(red) !== canonical(old?.red)) match.red = red;
+    if (canonical(blue) !== canonical(old?.blue)) match.blue = blue;
+    if (!old || match.red || match.blue || (old.time === null && time !== null)) typed.matches.push(match);
+  }
+  return typed;
+}
+
+export async function saveTyped(db: Db, given: TypeEvent): Promise<void> {
+  await db.tx(async tx => {
+    await tx.query("insert into app.events (key) values ($1) on conflict (key) do nothing", [given.key]);
+    const [row] = await tx.query(`
+      select loaded, practice and exists (select from app.reports where event = key) as was_tried
+      from app.events where key = $1 for update`, [given.key]);
+    if (row!.was_tried && given.practice === false)
+      refuse(409, "There are reports in this event that were only practice, and they would count. Save it as a new event instead.");
+    await tx.query("update app.events set typed = $2, practice = coalesce($3, practice), updated_at = now() where key = $1",
+      [given.key, JSON.stringify(onlyTyped(given, row!.loaded)), given.practice ?? null]);
+  });
+}
+
+export interface LoadedBefore {
+  loaded: Loaded | null;
+  etags: Record<string, string>; // The Blue Alliance only sends again what is new
+}
+
+export async function loadedBefore(db: Sql, key: string): Promise<LoadedBefore> {
+  const [row] = await db.query<LoadedBefore>("select loaded, etags from app.events where key = $1", [key]);
+  return row ?? { loaded: null, etags: {} };
+}
+
+export async function saveLoaded(db: Sql, key: string, { loaded, etags }: LoadedBefore): Promise<void> {
+  await db.query(`insert into app.events (key, loaded, etags, updated_at) values ($1, $2, $3, now())
+    on conflict (key) do update set loaded = excluded.loaded, etags = excluded.etags, updated_at = now()`,
+    [key, JSON.stringify(loaded), JSON.stringify(etags)]);
+}

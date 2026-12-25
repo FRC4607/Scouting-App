@@ -1,0 +1,80 @@
+# Everything that runs on the server: the app, its database, and a proxy for teams that have none.
+# Settings and passwords stand in .env. deploy.sh starts all of this and puts new releases in, see README.md.
+name: scouting
+
+x-logs: &logs
+  driver: local # throws old lines away by itself, so that they never fill the disk
+
+x-app: &app
+  pull_policy: never # deploy.sh builds the image on this server. One from the internet with the same name is not ours.
+  init: true # so that a stop also reaches a server that is still starting
+  stop_grace_period: 30s # uploads that are under way may finish
+  environment:
+    DATABASE_URL: postgres://scouting:${DB_PASSWORD:?Set DB_PASSWORD in .env}@db:5432/scouting
+    PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+    TZ: ${TZ:?Set TZ in .env}
+    TBA_KEY: ${TBA_KEY:-}
+    TOOLS_PASSWORD: ${TOOLS_PASSWORD:-}
+    BACKUP_URL: ${BACKUP_URL:-}
+    BACKUP_USER: ${BACKUP_USER:-}
+    BACKUP_PASSWORD: ${BACKUP_PASSWORD:-}
+  volumes:
+    - data:/data # photos and nightly dumps
+  depends_on:
+    db:
+      condition: service_healthy
+  logging: *logs
+
+services:
+  app:
+    <<: *app
+    image: ${COMPOSE_PROJECT_NAME}:current
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${APP_PORT:-8080}:8080 # only for the proxy on this server, which adds https
+
+  next: # a new release is tried here, beside the running one. Only deploy.sh starts it.
+    <<: *app
+    image: ${COMPOSE_PROJECT_NAME}:next
+    profiles: [next]
+
+  db:
+    # Keep "trixie". Another Debian can sort letters in another order, and that damages the indexes of a database that is there already.
+    image: postgres:17-trixie
+    restart: unless-stopped
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_USER: scouting
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - ${TOOLS_PORT:-127.0.0.1:5432}:5432 # only for programs on this server, unless .env says otherwise
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # Over the network, because during its very first start the database already answers inside the container and is not ready yet.
+      test: pg_isready --host=127.0.0.1 --username=scouting
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 2m
+    logging: *logs
+
+  proxy: # off, unless .env has COMPOSE_PROFILES=proxy. It gets the certificate for the address by itself.
+    image: caddy:2
+    profiles: [proxy]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${PUBLIC_URL} --to app:8080
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - certificates:/data
+    logging: *logs
+
+# External means that deploy.sh makes these two, and that no docker compose command can delete them, not even "down -v".
+volumes:
+  db:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_db
+  data:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME}_data
+  certificates:

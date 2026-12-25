@@ -1,0 +1,16 @@
+/* What all printed parts share. Everything is black on white and made of lines, because browsers leave out
+   colored areas and printers turn gray into dots. All sizes are in px, of which 96 are one inch on paper. */
+
+.sheet {
+  color: #000; font: 14px/18px var(--words);
+  text-rendering: geometricPrecision; /* the same widths on the screen, where it is measured, and on paper */
+}
+.sheet small { color: #000; font-size: 13px; line-height: 16px; }
+.sheet b { font-weight: 700; }
+
+/* A box to tick, with its words. Long words stay beside the box. */
+.sheet .tick { display: flex; gap: 5px; }
+.sheet .tick::before { content: ""; flex: none; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid; }
+
+/* A line to write on. */
+.sheet .line { display: block; min-width: 40px; height: 26px; border-bottom: 1px solid; }

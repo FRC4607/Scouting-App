@@ -1,0 +1,59 @@
+// The days of an event, the same for phones, for the Setup screen and for the server. And which match a phone offers next.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isOn, isOver, nextMatch } from "../../src/shared/schedule.ts";
+import type { Match } from "../../src/shared/types.ts";
+
+test("an event is over only when its last day has ended everywhere on earth", () => {
+  const over = (ends: string, now: string) => isOver({ ends }, Date.parse(now));
+  assert.ok(!over("2027-02-20", "2027-02-20T23:59:59Z"));
+  assert.ok(!over("2027-02-20", "2027-02-21T11:00:00Z"), "still Saturday evening in Hawaii");
+  assert.ok(over("2027-02-20", "2027-02-22T00:00:00Z"));
+  assert.ok(!over("", "2027-02-22T00:00:00Z"), "an event without an end is never over");
+});
+
+test("an event goes on from the day before to the day after", () => {
+  const days = { starts: "2027-03-12", ends: "2027-03-14" };
+  for (const [now, goesOn] of [
+    ["2027-03-10T23:00Z", false], ["2027-03-11T06:00Z", true], ["2027-03-15T04:00Z", true], ["2027-03-16T01:00Z", false],
+  ] as const) assert.equal(isOn(days, Date.parse(now)), goesOn, now);
+});
+
+/* ---------- the next match ---------- */
+
+/** "11:40" on the first day of the event, "Sat 9:00" on the second, in seconds. */
+function clock(text: string): number {
+  const [time, day] = text.split(" ").reverse() as [string, string?], [hour, minute] = time.split(":").map(Number) as [number, number];
+  return Date.UTC(2027, 2, day === "Sat" ? 13 : 12, hour, minute) / 1000;
+}
+const match = (key: string, time: string | null): Match => ({ key, time: time && clock(time), red: [], blue: [] } as Match);
+const plan = [
+  match("qm16", "11:30"), match("qm17", "11:40"), match("qm18", "11:50"), match("qm19", "13:00"), match("qm20", "13:10"), match("qm21", "13:20"),
+  match("qm22", "Sat 9:00"), match("qm23", "Sat 9:10"),
+];
+const offered = (last: string | null, lastAt: string, now: string, matches = plan) => {
+  const { match, likely } = nextMatch(matches, last, clock(lastAt), clock(now));
+  return match?.key ?? likely.map(m => m.key).join(" ");
+};
+
+test("from match to match the next one is offered, also when the event runs late", () => {
+  assert.equal(offered("qm17", "11:40", "11:45"), "qm18");
+  assert.equal(offered("qm17", "12:30", "12:40"), "qm18", "fifty minutes late, but this scout has just been at work");
+  assert.equal(offered("qm18", "11:50", "12:50"), "qm19", "after lunch, when nothing was missed");
+  assert.equal(offered("qm21", "13:20", "Sat 8:55"), "qm22", "on the second morning");
+  assert.equal(offered("qm23", "Sat 9:10", "Sat 9:12"), "", "that was the last one");
+});
+
+test("after a break the match that was missed is not offered alone, because the clock says that others are nearer", () => {
+  assert.equal(offered("qm17", "11:40", "12:58"), "qm18 qm19 qm20 qm21");
+  assert.equal(offered("qm19", "13:00", "Sat 8:55"), "qm20 qm21 qm22 qm23", "the afternoon was missed");
+  assert.equal(offered("qm16", "11:30", "Sat 8:55"), "qm17 qm21 qm22 qm23", "and the one after the last stays first in the list");
+  const untimed = plan.map(m => ({ ...m, time: null }));
+  assert.equal(offered("qm17", "11:40", "12:58", untimed), "qm18", "without times nobody knows better");
+});
+
+test("a phone that has saved nothing yet begins with the first match, or with a few when the event is going on", () => {
+  assert.equal(offered(null, "0:00", "11:20"), "qm16");
+  assert.equal(offered(null, "0:00", "13:05"), "qm18 qm19 qm20 qm21");
+  assert.equal(offered(null, "0:00", "13:05", []), "");
+});

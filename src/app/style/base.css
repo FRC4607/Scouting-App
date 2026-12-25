@@ -1,0 +1,204 @@
+/* What all screens share: fonts, buttons, fields, cards and the frame around a form. Colors and corners come from look.ts. */
+
+/* ---------- fonts ---------- */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("./fonts/atkinson.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("./fonts/atkinson-ext.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+  unicode-range: U+100-130, U+132-151, U+154-24F, U+2C7, U+2C9, U+2DD, U+300-308, U+1E80-1EF3, U+20B9, U+2113;
+}
+@font-face {
+  font-family: "Saira";
+  src: url("./fonts/saira.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: swap;
+}
+
+/* ---------- names that everything below uses ---------- */
+
+:root {
+  --words: "Atkinson Hyperlegible Next", Verdana, sans-serif;
+  --display: "Saira", "Arial Narrow", sans-serif; /* numbers and titles */
+
+  /* The alliances. They are not part of a look, because they mean something. */
+  --red: #c4161c;
+  --blue: #0b5cad;
+
+  /* The Dunes look, for a phone that has not joined yet. A test keeps it equal to start/look.json. */
+  color-scheme: light;
+  --ground: #efe2cd;
+  --panel: #ffffff;
+  --ink: #1b1814;
+  --soft: #665b4c;
+  --line: #d8c6a8;
+  --accent: #f2b45f;
+  --on-accent: #000000;
+  --wrong: #c4161c;
+  --radius: 12px;
+  --edge: 1px;
+  --text: 1;
+}
+
+/* ---------- elements ---------- */
+
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+html, body { overscroll-behavior: none; } /* pulling down must not reload the app in the middle of a match */
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: calc(1rem * var(--text)) / 1.35 var(--words);
+}
+
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font: 700 1.15em/1.2 var(--display); font-stretch: 112%; }
+a { color: inherit; }
+small { font-size: max(13px, .82em); color: var(--soft); }
+button, input, textarea, select { margin: 0; font: inherit; color: inherit; }
+button { user-select: none; -webkit-user-select: none; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* Words only a screen reader reads. */
+.hidden-text {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0;
+}
+
+/* ---------- buttons ---------- */
+
+.key {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 44px; min-height: 46px; padding: 6px 10px;
+  border: var(--edge) solid var(--line); border-radius: calc(var(--radius) * .75);
+  background: var(--ground); font-weight: 650; line-height: 1.2; text-decoration: none; overflow-wrap: anywhere;
+  cursor: pointer; touch-action: pan-y pinch-zoom; /* a finger that slides sideways does not want to scroll */
+}
+.key[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.key:disabled, .key[aria-disabled="true"] { opacity: .4; cursor: default; }
+
+/* The one thing to do next on a screen. */
+.main {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 54px; padding: 6px 14px;
+  border: var(--edge) solid color-mix(in srgb, var(--accent) 70%, var(--ink)); border-radius: var(--radius);
+  background: var(--accent); color: var(--on-accent); font-size: 1.1em; font-weight: 750; line-height: 1.2;
+  text-align: center; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation;
+}
+.main:disabled, .main[aria-disabled="true"] { opacity: .4; cursor: default; }
+
+/* A button that reads like a link, and a link that is as large as a button. */
+.link {
+  min-width: 44px; min-height: 44px; padding: 6px 0; border: 0; background: none;
+  font-weight: 600; text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+a.link { display: inline-flex; align-items: center; }
+
+/* Answers side by side in one frame, such as No and Yes. */
+.segments {
+  display: inline-flex; gap: 2px; padding: 2px;
+  border: var(--edge) solid var(--line); border-radius: calc(var(--radius) * .75); background: var(--ground);
+}
+.segments button {
+  min-width: 58px; min-height: 44px; padding: 0 11px; border: 0; border-radius: calc(var(--radius) * .6);
+  background: none; font-weight: 650; cursor: pointer; touch-action: manipulation;
+}
+.segments [aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+
+/* Contrast themes of Windows paint all buttons alike. What is picked must still stand out. */
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [aria-checked="true"], [aria-current="page"]) {
+    forced-color-adjust: none; background: Highlight !important; color: HighlightText !important;
+  }
+}
+
+/* A form that is only read keeps its colors, although nothing in it can be pressed. Nobody has to be told there what to do. */
+fieldset:disabled button, fieldset:disabled .key { opacity: 1; cursor: default; }
+fieldset:disabled .to-do { display: none; }
+fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box would look like an answer */
+
+/* ---------- fields, cards and labels ---------- */
+
+/* The frame around an input. iPhones zoom into the page when the text in an input is smaller than 16 px. */
+.field {
+  display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 10px;
+  border: var(--edge) solid var(--line); border-radius: calc(var(--radius) * .75); background: var(--ground);
+}
+/* The accent can be any color, also one that nobody sees here. The line in the color of the words is always seen. */
+.field:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); outline: 3px solid var(--accent); }
+.field :is(input, textarea, select) {
+  flex: 1; min-width: 0; min-height: 44px; padding: 10px 0; border: 0; outline: 0; background: none; font-size: max(16px, 1em);
+}
+.field :is(input, textarea):disabled { opacity: 1; -webkit-text-fill-color: currentColor; }
+.field ::placeholder { color: var(--soft); opacity: 1; }
+.field option { background: var(--panel); color: var(--ink); }
+
+/* A small label with its field below it. */
+.labeled { color: var(--soft); font-size: max(13px, .9em); }
+.labeled .field { margin-top: 3px; color: var(--ink); font-size: 1.1em; }
+
+/* What is wrong with something that was typed. While nothing is, it takes no room, but a screen reader only speaks from a place it knew before. */
+.wrong { color: var(--wrong); font-weight: 600; }
+.wrong:empty { position: absolute; }
+
+.card {
+  padding: 10px 12px; border: var(--edge) solid var(--line); border-radius: var(--radius); background: var(--panel);
+}
+
+/* How sending is going. The tones are those of queue.ts. */
+.chip {
+  display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 100%; min-height: 44px; padding: 4px 12px;
+  border: var(--edge) solid var(--line); border-radius: 22px; background: var(--panel); color: var(--ink);
+  font-size: max(13px, .86em); font-weight: 650; line-height: 1.2; text-decoration: none; cursor: pointer;
+}
+.chip.wait { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.chip.send { background: var(--accent); color: var(--on-accent); }
+.chip.stop { background: var(--red); color: #fff; border-color: var(--red); }
+
+/* A small word in the color of an alliance, such as Red 2. */
+.pill {
+  padding: 2px 7px; border-radius: 4px; background: var(--ink); color: var(--panel);
+  font-size: max(13px, .8em); font-weight: 700; white-space: nowrap;
+}
+.pill.red { background: var(--red); color: #fff; }
+.pill.blue { background: var(--blue); color: #fff; }
+
+/* ---------- the frame around a form ---------- */
+
+/* A screen is as high as the phone. Only its middle scrolls, so the header and the buttons at the bottom stay. */
+.screen {
+  display: flex; flex-direction: column; height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.screen-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+/* Above and below the page, very large letters stop growing. Otherwise they take away its room. */
+.tabs, .savebar { font-size: clamp(16px, 4vh, 1em); }
+
+/* The pages of a form. The open one has aria-current="page", and its mark has two colors for the same reason as a field. */
+.tabs { display: flex; flex-wrap: wrap; background: var(--panel); border-bottom: var(--edge) solid var(--line); }
+.tabs button {
+  flex: 1 1 auto; min-width: 44px; min-height: 44px; padding: 4px 6px; border: 0; background: none;
+  color: var(--soft); font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; cursor: pointer;
+}
+.tabs [aria-current] { color: var(--ink); box-shadow: inset 0 -4px 0 var(--accent), inset 0 -6px 0 var(--ink); }
+.tabs button:focus-visible { outline-offset: -4px; }
+
+.savebar { display: flex; gap: 8px; width: 100%; max-width: 880px; margin-inline: auto; padding: 8px 10px 10px; } /* as wide as the questions */
+.savebar > * { flex: 1 1 0; min-width: 0; }
+
+/* A phone that lies on its side has room for little more than the big buttons. */
+@media (max-height: 430px) {
+  .savebar { padding-block: 4px 6px; }
+  .main { min-height: 46px; }
+}

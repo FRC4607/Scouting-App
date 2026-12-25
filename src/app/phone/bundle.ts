@@ -1,0 +1,234 @@
+// Joining, and everything a phone needs to work without signal: forms, look, event and schedule in one download.
+import { computed, ref, shallowRef, watch } from "vue";
+import type { Bundle, Design, Join, Me, OpenInvite } from "../../shared/api.ts";
+import { isOver } from "../../shared/schedule.ts";
+import { uuid } from "../../shared/text.ts";
+import type { Version } from "../../shared/types.ts";
+import { widgets } from "../../widgets/index.ts";
+import { call, mustJoin, online } from "./api.ts";
+import { load, readSkipped } from "./entries.ts";
+import { askToStay, hasRoomForPhotos, read, write } from "./store.ts";
+import { appStored } from "./update.ts";
+import { waits } from "./waits.ts";
+import { onNews, tell } from "./windows.ts";
+export { online };
+
+export const bundle = shallowRef<Bundle | null>(null);
+/** "ready" also without signal, once this phone has joined. The reports on this phone are read by then. */
+export const session = ref<"loading" | "join" | "ready">("loading");
+/** The server does not know this phone any more. Saving goes on, sending waits until somebody joins again. */
+export const joinAgain = ref(false);
+/** Titles of forms that use something this app cannot draw yet. The phone goes on with the last version it can draw. */
+export const outdated = ref<string[]>([]);
+/** The first form about one robot in a match. The Scout screen offers it for the next match. */
+export const matchForm = computed(() => bundle.value?.designs.find(({ live: { doc } }) => doc.kind === "form" && doc.about === "robot"));
+
+/* ---------- the forms ---------- */
+
+/** What lies on disk: the download as it came, and the last version of every design that this app can draw. */
+interface Stored {
+  bundle: Bundle;
+  drawable: Record<string, Version>; // by design
+  name?: string; // of a scout who took over this phone, until the server has heard of it
+}
+let stored: Stored | null = null;
+let onDisk = false;
+
+export const canDraw = (v: Version): boolean => v.needs.every(type => widgets.has(type));
+const liveOf = (b: Bundle | null | undefined): Version[] => (b?.designs ?? []).map(d => d.live);
+/** The last version of every design that this app can draw. */
+const drawableOf = (...versions: Version[]) => Object.fromEntries(versions.filter(canDraw).map(v => [v.design, v]));
+/** Ids of the versions that are in use now, also of those this app cannot draw. */
+export const liveVersions = (): string[] => [...liveOf(stored?.bundle), ...liveOf(bundle.value)].map(v => v.id);
+const titleOf = ({ live }: Design) => (live.doc.kind === "look" ? live.doc.app : live.doc.title);
+
+function show(next: Stored): void {
+  stored = next;
+  const { designs, me } = next.bundle;
+  // A newer app that was taken back may have stored some that this one cannot draw, so all of them are looked at again.
+  const usable = drawableOf(...Object.values(next.drawable), ...liveOf(next.bundle));
+  outdated.value = designs.filter(d => !canDraw(d.live)).map(titleOf);
+  bundle.value = {
+    ...next.bundle,
+    designs: designs.filter(d => usable[d.id]).map(d => ({ ...d, live: usable[d.id]! })),
+    me: { ...me, name: next.name ?? me.name },
+  };
+  session.value = "ready";
+}
+
+let asked = 0; // downloads that were started
+let taken = 0; // number of the newest one that has arrived
+
+/** Gets the newest forms and schedule. Without signal the phone goes on with what it has. */
+export async function refresh(): Promise<void> {
+  const mine = ++asked;
+  try {
+    const { reply } = await call<Bundle>("GET", "/api/bundle", undefined, { patience: waits.bundle });
+    const isBundle = Array.isArray(reply.designs) && reply.tag && reply.me;
+    if (!isBundle || mine < taken) return; // a download that began later was faster, and it is newer
+    taken = mine;
+    await take(reply);
+  } catch (e) {
+    if (mustJoin(e)) joinAgain.value = session.value === "ready";
+  }
+}
+
+async function take(fresh: Bundle): Promise<void> {
+  const after = (now: Stored | null | undefined): Stored => ({
+    bundle: fresh,
+    drawable: drawableOf(...Object.values(now?.drawable ?? {}), ...liveOf(now?.bundle), ...liveOf(fresh)),
+    name: now?.name === fresh.me.name ? undefined : now?.name,
+  });
+  let next: Stored;
+  try {
+    // Read and written in one step, as in rename(): somebody may change the name at this very moment.
+    next = await write(async d => {
+      const next = after(await d.get<Stored>("kv", "bundle"));
+      d.put("kv", "bundle", next);
+      // Kept apart as well: a report needs its version for as long as it is here, and the server may ask for a lost one.
+      for (const design of fresh.designs) d.put("versions", design.live.id, design.live);
+      // A browser can clear the storage and keep the sign-in. The reports of this phone still belong to the installation the server knows.
+      if (!(await d.get("kv", "installation"))) d.put("kv", "installation", fresh.me.installation);
+      return next;
+    }, "strict");
+    onDisk = true;
+    tell({ bundle: true });
+  } catch {
+    onDisk = false; // A full phone. The new forms work until the app closes, and the Scout screen says that something is missing.
+    next = after(stored);
+  }
+  show(next);
+  joinAgain.value = false;
+}
+
+async function fromDisk(): Promise<void> {
+  const found = await read(d => d.get<Stored>("kv", "bundle"));
+  if (!found) return; // this phone has never joined
+  onDisk = true;
+  show(found);
+}
+onNews(news => {
+  if (!("bundle" in news)) return;
+  // The other window has most likely talked to the server, so this one is signed in as well. If not, the next contact says so.
+  fromDisk().then(() => { joinAgain.value = false; }, () => {});
+});
+
+/* ---------- joining ---------- */
+
+/** Throws an Error with a sentence. sameName says that this scout knows of the other phone with this name. */
+export async function join(code: string, name: string, sameName = false): Promise<void> {
+  const body: Join = { code: code.trim(), name: firstName(name), installation: await installation(), sameName };
+  await enter("/api/join", body);
+}
+/** A personal link for admins. Throws an Error with a sentence. */
+export async function openInvite(invite: string, name: string): Promise<void> {
+  const body: OpenInvite = { invite, name: firstName(name), installation: await installation() };
+  await enter("/api/admin/open", body);
+}
+
+export function firstName(name: string): string {
+  if (!name.trim()) throw new Error("Type your first name.");
+  return name.trim();
+}
+
+async function enter(path: string, body: Join | OpenInvite): Promise<void> {
+  const { name } = (await call<Me>("POST", path, body)).reply;
+  // It counts at once, also on a full phone. Otherwise the next hello would still carry the old name, and the server would take that one.
+  if (stored) await rename(name).catch(() => show({ ...stored!, name }));
+  joinAgain.value = false;
+  void askToStay();
+  await refresh();
+  if (!bundle.value) throw new Error("You are in, but the forms did not come through. Check the signal and try again.");
+}
+
+/** Another scout takes over this phone. That needs no signal: the server hears of it at the next contact. */
+export async function rename(typed: string): Promise<void> {
+  const name = firstName(typed);
+  const next = await write(async d => {
+    const now = onDisk ? await d.get<Stored>("kv", "bundle") : null, next: Stored = { ...(now ?? stored!), name };
+    d.put("kv", "bundle", next);
+    return next;
+  }, "strict");
+  show(next);
+  tell({ bundle: true });
+}
+
+/** Made once on this phone. Only the installation that made a report may replace it. */
+async function installation(): Promise<string> {
+  if (!isSecureContext) throw new Error("The app cannot work at this address. Open the one that starts with https.");
+  try {
+    return await write(async d => {
+      const id = (await d.get<string>("kv", "installation")) ?? uuid();
+      d.put("kv", "installation", id);
+      return id;
+    }, "strict");
+  } catch (e) {
+    const why = "This browser does not let the app store anything. Do not use a private window, and check that the phone is not full.";
+    throw new Error(why, { cause: e });
+  }
+}
+
+/* ---------- ready for no signal ---------- */
+
+export interface Ready {
+  app: boolean; // every file of the app is on this phone
+  forms: boolean; // the forms are too, and this app can draw the newest ones
+  schedule: boolean;
+  installed: boolean; // on the home screen
+  space: boolean; // room for photos
+}
+export const ready = ref<Ready>({ app: false, forms: false, schedule: false, installed: false, space: false });
+
+const standalone = matchMedia("(display-mode: standalone)");
+/** iPhones have a way of their own to say it. */
+const isInstalled = () => standalone.matches || (navigator as { standalone?: boolean }).standalone === true;
+
+async function checkReady(): Promise<void> {
+  const b = onDisk ? bundle.value : null;
+  ready.value = {
+    ...ready.value,
+    app: appStored.value,
+    forms: !!b?.designs.some(d => d.kind === "form") && !outdated.value.length,
+    schedule: !!b?.event?.matches.length && !isOver(b.event, Date.now()),
+    installed: isInstalled(),
+  };
+  const space = onDisk && (await hasRoomForPhotos().catch(() => false)); // this one takes longer, because it lays down the reserve
+  ready.value = { ...ready.value, space };
+}
+
+/* ---------- start ---------- */
+
+const pause = (ms: number) => new Promise(ok => setTimeout(ok, ms));
+
+async function start(): Promise<void> {
+  watch([bundle, appStored], checkReady, { immediate: true });
+  standalone.addEventListener("change", checkReady);
+  document.addEventListener("visibilitychange", checkReady);
+  if (isInstalled()) void askToStay(); // browsers say yes more often once the app is on the home screen
+  await Promise.race([readPhone(), pause(waits.opening)]);
+  if (session.value === "ready") return;
+  // Nothing here. Either this phone never joined, or its storage was cleared while the sign-in is still good.
+  await Promise.race([refresh(), pause(waits.retry)]);
+  if (session.value === "loading") session.value = "join";
+}
+void start();
+
+/**
+ * Reads what is on this phone, and tries again for as long as the storage does not open: after the browser was killed, it stays locked
+ * until the old process is really gone. Ten seconds have been seen. A phone that has joined must not be asked to join again in that time,
+ * as if all of its reports were lost. Should it take longer than somebody waits, the phone is ready as soon as the storage opens.
+ */
+async function readPhone(): Promise<void> {
+  for (;;) {
+    try {
+      await load();
+      await readSkipped();
+      return await fromDisk();
+    } catch (e) {
+      const { cause } = e as Error;
+      if (cause instanceof DOMException && cause.name === "SecurityError") return; // this browser never lets the app store anything
+      console.warn("The storage does not open yet.", cause ?? e);
+      await pause(waits.retry / 3);
+    }
+  }
+}

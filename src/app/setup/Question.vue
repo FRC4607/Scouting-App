@@ -1,0 +1,55 @@
+<script setup lang="ts">
+// Asks before something that cannot be taken back. It says what will happen, and both answers say what they do.
+import { onMounted, ref, useId } from "vue";
+import { waits } from "../phone/waits.ts";
+import Said from "./Said.vue";
+import { useWork } from "./work.ts";
+
+const { work } = defineProps<{
+  yes: string; // "Remove Mia"
+  no: string; // "Keep it"
+  work: () => Promise<string | void>;
+}>();
+const emit = defineEmits<{ close: [said?: string] }>();
+
+const { busy, outcome, run } = useWork();
+const id = useId();
+const box = ref<HTMLElement>();
+let since = 0;
+onMounted(() => {
+  since = performance.now();
+  box.value!.focus();
+});
+
+async function answerYes() {
+  if (performance.now() - since < waits.rest) return; // the second half of a double tap on the button before is no answer
+  if (await run(work)) emit("close", outcome.value?.text);
+}
+function answerNo() {
+  if (!busy.value) emit("close");
+}
+</script>
+
+<template>
+  <div ref="box" class="question" role="group" :aria-labelledby="id" tabindex="-1" @keydown.esc="answerNo">
+    <p :id="id"><slot /></p>
+    <div class="keys">
+      <button type="button" class="key" :aria-disabled="busy" @click="answerNo">{{ no }}</button>
+      <button type="button" class="key yes" :aria-disabled="busy" @click="answerYes">{{ busy ? "One moment" : yes }}</button>
+    </div>
+    <Said :outcome="outcome" />
+  </div>
+</template>
+
+<style scoped>
+.question {
+  display: grid; gap: 10px; padding: 10px 12px 12px; border-radius: calc(var(--radius) * .75);
+  background: var(--accent); color: var(--on-accent);
+}
+.question:focus { outline: 0; }
+.question .keys { align-items: stretch; }
+.key { flex: 1 1 130px; border: 2px solid var(--on-accent); background: none; }
+.yes { background: var(--on-accent); color: var(--accent); }
+.question :focus-visible { outline-color: var(--on-accent); }
+.question :deep(.bad) { color: inherit; }
+</style>
