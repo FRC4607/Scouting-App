@@ -56,6 +56,15 @@ onBothWithBackup("whatever goes wrong with the copy, it does not count, and the 
   assert.ok(await backedUpAt(scout));
 });
 
+onBothWithBackup("a server that ends in the middle of a backup leaves no alarm behind, and the next one begins again at once", async ({ db, boss, parts }) => {
+  await goodBackup(parts);
+  const before = (await setting(db, "backup"))!, tomorrow = new Date(Date.now() + 25 * 60 * 60_000), end = new AbortController();
+  await runBackup({ ...parts, run: async () => { end.abort(); throw end.signal.reason; } }, end.signal);
+  assert.deepEqual(await setting(db, "backup"), before);
+  assert.equal((await status(boss)).problem, null);
+  assert.ok(isDue(before, null, true, tomorrow));
+});
+
 onBothWithBackup("one photo that is refused does not hold up the others", async ({ scout, second, parts }) => {
   const [a, b, c] = [await sendPhoto(scout), await sendPhoto(scout), await sendPhoto(scout)];
   second.state.refuses = "photos/" + a.id + ".jpg";

@@ -8,6 +8,10 @@ interface Refusal extends Error {
 export function refuse(status: number, sentence: string): never {
   throw Object.assign(new Error(sentence), { status });
 }
+/** For what none of our own screens would send. */
+export function refuseUnreadable(): never {
+  refuse(400, "The server could not read this. Reload the page and try again.");
+}
 
 /** One of our own errors, whose message is a sentence for a person. All others belong in the log. */
 export const isSentence = (e: unknown): e is Error => e instanceof Error && e.constructor === Error && !("code" in e);

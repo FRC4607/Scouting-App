@@ -9,7 +9,7 @@ import { adminRoutes } from "./admin.ts";
 import { isReachable, type Db } from "./db/open.ts";
 import { signedIn } from "./db/people.ts";
 import { canStore } from "./db/settings.ts";
-import { isRefusal, logProblem, refuse } from "./errors.ts";
+import { isRefusal, logProblem, refuse, refuseUnreadable } from "./errors.ts";
 import { phoneRoutes } from "./phones.ts";
 import { tooDeep } from "./read.ts";
 import { comesFromOutside, readCookie, slowDown } from "./signin.ts";
@@ -90,7 +90,7 @@ function askWith(db: Db): Ask {
     async json(c) {
       const body: unknown = await c.req.json().catch(() => null);
       if (isObject(body) && !tooDeep(body)) return clean(body);
-      return refuse(400, "The server could not read this. Reload the page and try again.");
+      return refuseUnreadable();
     },
     tries: slowDown(),
   };

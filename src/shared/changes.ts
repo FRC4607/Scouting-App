@@ -1,7 +1,6 @@
 // What a publish would do, in sentences, and which new words need an answer from a person first.
-import { widgets } from "../widgets/index.ts";
 import type { Effect } from "../widgets/widget.ts";
-import { itemsOf, kindOf, nameOf, settingsOf } from "./form.ts";
+import { itemsOf, kindOf, nameOf, settingsList, settingsOf } from "./form.ts";
 import { canonical, count } from "./text.ts";
 import type { Asked, Doc, FormDoc, FormPage, Item, LookDoc, Option, PageDoc } from "./types.ts";
 
@@ -32,7 +31,7 @@ type WithId = Pick<Option, "id">;
 const inBoth = (a: WithId[], b: WithId[]) => a.filter(o => b.some(x => x.id === o.id)).map(o => o.id).join();
 
 /** All words of a question besides its label: "in", or "1 is Weak, 5 is Strong, No defense". */
-const ends = (type: string, set: Record<string, any>) => (widgets.get(type)?.settings ?? [])
+const ends = (type: string, set: Record<string, any>) => settingsList(type)
   .flatMap(({ id, effect, says }) => (effect === "words" && set[id] ? says?.(set[id], set) ?? set[id] : [])).join(", ") || "nothing added";
 
 export function reworded(next: FormDoc, asked: Asked[], saved: Saved = {}): Reworded[] {
@@ -75,18 +74,21 @@ function pageChanges(live: PageDoc | null, next: PageDoc, asked: Asked[]): Line[
   for (const item of next.items) {
     const was = live.items.find(({ id }) => id === item.id), name = nameOf(item, asked);
     if (!was) { out.push(["Added", name]); continue; }
-    if (nameOf(was, asked) !== name) out.push(["Renamed", nameOf(was, asked) + " is now " + name]);
+    // Without words of its own a tile is called as its question. When that is another one now, one line says all of it.
+    const before = nameOf(was, asked), asksOther = before !== name && was.label === item.label;
+    if (before !== name) out.push([asksOther ? "Another question" : "Renamed", before + " is now " + name]);
     if (was.width !== item.width) out.push(["Resized", name]);
-    if (!same(settingsOf(was), settingsOf(item)) || (was.help ?? "") !== (item.help ?? "")) out.push(["Changed settings", name]);
+    const set = (tile: Item) => settingsOf(asksOther ? { ...tile, set: { ...tile.set, question: null } } : tile);
+    if (!same(set(was), set(item)) || (was.help ?? "") !== (item.help ?? "")) out.push(["Changed settings", name]);
   }
   for (const item of live.items) if (!next.items.some(({ id }) => id === item.id)) out.push(["Removed", nameOf(item, asked)]);
-  if (inBoth(live.items, next.items) !== inBoth(next.items, live.items)) out.push(["Reordered", "Tiles"]);
+  if (inBoth(live.items, next.items) !== inBoth(next.items, live.items)) out.push(["Reordered", "the tiles"]);
   return out;
 }
 
 const PARTS: Partial<Record<keyof LookDoc, string>> = {
-  ground: "Background", panel: "Color of the cards", ink: "Color of the text", soft: "Color of small text", line: "Color of the lines",
-  accent: "Button color", radius: "Corners", size: "Text size", edge: "Lines",
+  ground: "the background", panel: "the color of the cards", ink: "the color of the text", soft: "the color of small text",
+  line: "the color of the lines", accent: "the button color", radius: "the corners", size: "the size of the text", edge: "the lines",
 };
 function lookChanges(live: LookDoc | null, next: LookDoc): Line[] {
   if (!live) return [["First version", next.app]];
@@ -101,11 +103,15 @@ function lookChanges(live: LookDoc | null, next: LookDoc): Line[] {
 
 function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved: Saved): Change[] {
   // A form that a phone has brought back after a restored backup has none that is live, and yet there can be reports.
-  if (!live) return [{ what: "First version", about: next.title, data: Object.keys(saved).length ? "Its saved answers line up again." : "It has no answers yet." }];
+  if (!live) {
+    const data = Object.keys(saved).length ? "Its saved answers line up again." : "It has no answers yet.";
+    return [{ what: "First version", about: next.title, data }];
+  }
   const out: Change[] = [], add = (what: string, about: string, data: string) => out.push({ what, about, data });
   /** "3 saved answers". When none are here, phones can still hold some, so no number is named. */
   const kept = (id: string) => (saved[id] ? count(saved[id], "saved answer") : "answers");
-  const its = (id: string, verb: string, more: string) => (saved[id] ? "Its " + kept(id) + " " + verb + (saved[id] === 1 ? "s " : " ") + more : "It has no answers yet.");
+  const its = (id: string, verb: string, more: string) =>
+    (saved[id] ? "Its " + kept(id) + " " + verb + (saved[id] === 1 ? "s " : " ") + more : "It has no answers yet.");
   const before = placed(live), after = placed(next);
   const untapped = (item: Item, was: FormPage, now: FormPage) =>
     kindOf(item) !== "yesno" || !was.big === !now.big ? "Layout only."
@@ -121,10 +127,12 @@ function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved:
       continue;
     }
     const was = old.item;
-    if (was.label !== item.label) add("Renamed", was.label + " is now " + item.label, question ? "Same column, with its " + kept(id) + "." : "Text only.");
+    if (was.label !== item.label)
+      add("Renamed", was.label + " is now " + item.label, question ? "Same column, with its " + kept(id) + "." : "Text only.");
     if (old.page.id !== page.id) add("Moved", item.label + " to " + page.title, untapped(item, old.page, page));
     if (was.width !== item.width) add("Resized", item.label, "Layout only.");
-    if (!!was.required !== !!item.required) add(item.required ? "Now required" : "No longer required", item.label, "New reports only. Waiting reports are still accepted.");
+    if (!!was.required !== !!item.required)
+      add(item.required ? "Now required" : "No longer required", item.label, "New reports only. Waiting reports are still accepted.");
     optionChanges(was, item, add, asked.find(a => a.id === id));
     settingChanges(was, item, add, kept(id));
   }
@@ -137,10 +145,13 @@ function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved:
     const old = live.pages.find(p => p.id === page.id);
     if (!old) { add("New page", page.title, "Layout only."); continue; }
     if (old.title !== page.title) add("Renamed page", old.title + " is now " + page.title, "Layout only.");
-    if (!old.big !== !page.big) add("Big buttons", (page.big ? "On for " : "Off for ") + page.title, page.items.map(i => untapped(i, old, page)).find(t => t !== "Layout only.") ?? "Layout only.");
+    if (!old.big !== !page.big) {
+      const data = page.items.map(item => untapped(item, old, page)).find(says => says !== "Layout only.") ?? "Layout only.";
+      add("Big buttons", (page.big ? "On for " : "Off for ") + page.title, data);
+    }
   }
   for (const page of live.pages) if (!next.pages.some(p => p.id === page.id)) add("Removed page", page.title, "Layout only.");
-  if (order(live, next) !== order(next, live)) add("Reordered", "Questions", "Layout only.");
+  if (order(live, next) !== order(next, live)) add("Reordered", "the questions", "Layout only.");
   return out;
 }
 
@@ -156,8 +167,8 @@ type Add = (what: string, about: string, data: string) => void;
 function optionChanges(was: Item, now: Item, add: Add, old: Asked | undefined) {
   const a = was.options ?? [], b = now.options ?? [];
   for (const o of b) {
-    const x = a.find(y => y.id === o.id);
-    if (!x) add("New option", o.label + " in " + now.label, old?.options.some(y => y.id === o.id) ? "Its old answers line up again." : "Old answers are not affected.");
+    const x = a.find(y => y.id === o.id), isBack = old?.options.some(y => y.id === o.id);
+    if (!x) add("New option", o.label + " in " + now.label, isBack ? "Its old answers line up again." : "Old answers are not affected.");
     else if (x.label !== o.label) add("Renamed option", x.label + " is now " + o.label + " in " + now.label, "Old answers follow the new name.");
   }
   for (const o of a) if (!b.some(x => x.id === o.id)) add("Retired option", o.label + " in " + now.label, "No longer offered. Old answers keep it.");

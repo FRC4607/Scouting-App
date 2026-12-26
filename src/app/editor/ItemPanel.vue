@@ -130,6 +130,7 @@ const unpublished = computed(() =>
         No longer offered: {{ option.label }}
         <button type="button" class="link" :aria-label="'Bring back ' + option.label" @click="addOption(option)">Bring back</button>
       </p>
+      <Note v-for="ask in asks.filter(one => one.option)" :key="ask.key" icon="alert" now>{{ saysOf(ask) }}</Note>
     </template>
     <Field :setting="HELP" :value="item.help" :longest="300" placeholder="Optional" @change="set('help', $event, true)" />
 
@@ -149,7 +150,7 @@ const unpublished = computed(() =>
       </p>
       <button type="button" class="key" @click="make(startAnew(doc!, id), item.label + ' starts again')">Start it again</button>
     </Note>
-    <Note v-for="ask in asks.filter(one => one !== renamed)" :key="ask.key" icon="alert" now>{{ saysOf(ask) }}</Note>
+    <Note v-for="ask in asks.filter(one => one !== renamed && !one.option)" :key="ask.key" icon="alert" now>{{ saysOf(ask) }}</Note>
     <Note v-for="{ says } in preview.stops.filter(({ part }) => part === id)" :key="says" icon="alert">{{ sentence(says) }}</Note>
 
     <div v-if="!widget.bare">
@@ -174,7 +175,7 @@ const unpublished = computed(() =>
     </Note>
     <div class="keys">
       <button type="button" class="key" @click="open({ shows: 'type' }, $event.detail === 0)">Change type</button>
-      <button type="button" class="key" :aria-label="'Remove ' + name" @click="takeOff(editing, id, name)">
+      <button type="button" class="key" :aria-label="'Remove ' + name" @click="takeOff(editing, id, name, $event)">
         <Icon name="archive" :size="18" />Remove
       </button>
     </div>

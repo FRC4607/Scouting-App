@@ -108,7 +108,18 @@ test("what is only sorted or only taken off is a change too, or nobody could pub
   assert.deepEqual(says(form(climb), form(sorted), [], {}), [["Reordered options", "Climb", "Old answers are not affected."]]);
   assert.deepEqual(says(form(climb, item("Finish", "heading")), form(climb), [], {}), [["Removed", "Finish", "Saved answers stay as they are."]]);
   assert.deepEqual(says(screen(tile, other), screen(other), [], {}), [["Removed", "Numbers", "Saved answers stay as they are."]]);
-  assert.deepEqual(says(screen(tile, other), screen(other, tile), [], {}), [["Reordered", "Tiles", "Saved answers stay as they are."]]);
+  assert.deepEqual(says(screen(tile, other), screen(other, tile), [], {}), [["Reordered", "the tiles", "Saved answers stay as they are."]]);
+});
+
+test("a tile that shows another question is one line, and its other settings are a second one", () => {
+  const asked = askedIn([version(start("match"), 1)]), [cycles, driver] = ["teleop_cycles", "driver_rank"].map(column => find(start("match"), column).id) as [string, string];
+  const tile = (question: string, more: Partial<Item> = {}, how = "Average"): PageDoc =>
+    ({ kind: "page", title: "T", about: "team", items: [{ id: "t_1", type: "stat", label: "", width: "half", set: { question, how }, ...more }] });
+  const says = (next: PageDoc) => changesOf(tile(cycles), next, asked, {}).map(({ what, about }) => what + " | " + about);
+  assert.deepEqual(says(tile(driver)), ["Another question | Teleop cycles is now Driver rank"]);
+  assert.deepEqual(says(tile(driver, {}, "Highest")), ["Another question | Teleop cycles is now Driver rank", "Changed settings | Driver rank"]);
+  assert.deepEqual(says(tile(cycles, { label: "Fuel" })), ["Renamed | Teleop cycles is now Fuel"]);
+  assert.deepEqual(says(tile(driver, { label: "Fuel" })), ["Renamed | Teleop cycles is now Fuel", "Changed settings | Fuel"], "its new name does not say it");
 });
 
 test("a name in another language keeps its letters in the short name", () => {

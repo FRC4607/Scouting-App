@@ -55,6 +55,6 @@ export async function phone(here: Here, name: string, { ago = 0, holds = [], pho
   };
   const reports = holds.map(place => ({ ...at(place), revision: 1, hash: "not here", version: live.id }));
   const pictures = Array.from({ length: photos }, () => ({ id: uuid(), report: uuid(), sha256: "not here" }));
-  await call("POST", "/api/hello", { app: "dev", store: null, draws: [], versions: [], reports, photos: pictures, begun: begun.map(at) });
+  await call("POST", "/api/hello", { app: "dev", versions: [], reports, photos: pictures, begun: begun.map(at) });
   await here.db.query("update app.devices set seen_at = $2 where name = $1", [name, before(ago)]);
 }

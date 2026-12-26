@@ -180,7 +180,7 @@ fieldset:disabled .big-key-hint { display: none; }
 </style>
 
 <style scoped>
-.page { width: 100%; min-width: 0; max-width: var(--wide, 880px); margin: 0 auto; padding: 10px; border: 0; } /* results are wider */
+.page { width: 100%; min-width: 0; max-width: var(--wide, var(--form)); margin: 0 auto; padding: 10px; border: 0; } /* results are wider */
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; } /* COLUMNS and GAP in grid.ts */
 .cell { position: relative; min-width: 0; }
 .below { display: contents; } /* it only holds what can be pressed, and takes no part in the layout */

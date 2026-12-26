@@ -14,7 +14,7 @@ const { slug, isChanged } = defineProps<{
 const ICONS: Record<Doc["kind"], IconName> = { form: "list", page: "bars", look: "look" };
 const tabs = computed(() => (status.value?.designs ?? []).map(({ slug: name, kind, title, changes }) => {
   const isOpen = name === slug, hasDot = isOpen && isChanged !== null ? isChanged : changes > 0;
-  return { name, title: title || "No title yet", icon: ICONS[kind], isOpen, hasDot };
+  return { name, title, icon: ICONS[kind], isOpen, hasDot };
 }));
 
 const row = ref<HTMLElement>();

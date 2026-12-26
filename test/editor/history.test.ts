@@ -62,7 +62,7 @@ test("every version says what was changed, by whom and when, and the live one is
   await openHistory(page);
   const lines = (await sheet(page).getByRole("listitem").allInnerTexts()).map(line => line.replace(/\s+/g, " ").trim());
   assert.match(lines[0]!, /^Version 2, live Fouls are back Sam, today at \d+:\d\d [AP]M$/);
-  assert.match(lines[1]!, /^Version 1 First version First start, today at \d+:\d\d [AP]M Go back to version 1$/);
+  assert.match(lines[1]!, /^Version 1 First version As it came with the app, today at \d+:\d\d [AP]M Go back to version 1$/);
   assert.equal(await button(page, "Throw away all changes").count(), 0, "there are none");
   await page.keyboard.press("Escape");
   await sheet(page).waitFor({ state: "detached" });
@@ -111,6 +111,7 @@ test("after going back the note for the scouts says so, and never what the versi
   await sayYes(page, "Go back to version 1");
   await said(page, "This is version 1 again." + DRAFT);
   await button(page, "Publish").click();
+  assert.equal(await sheet(page).getByText("They still read").count(), 0, "the box does not begin with what stands there now");
   await button(page, "Publish version 3").click();
   await said(page, "Version 3 is live.");
   assert.equal((await liveOf("match")).note, "Version 1 is back.");
@@ -299,7 +300,7 @@ test("a form that only phones still have is downloaded under Safety, opened here
   const live = await liveOf("match"), mia = await here.scout("Mia"), doc = structuredClone(live.doc) as FormDoc;
   doc.pages[0]!.items.push({ ...counter("q_climb00001", "Climbs"), column: "climbs" });
   const gone = { ...live, id: newId("v"), design: "d_gone00000001", number: 7, doc, hash: await hashOf(doc), by: "Priya", seal: "0".repeat(64) }; // of a server that is lost
-  assert.match((await mia("PUT", "/api/versions/" + gone.id, { version: gone })).aside, /This server has not published it/);
+  assert.match((await mia("PUT", "/api/versions/" + gone.id, { version: gone })).aside, /This server has not published version/);
 
   const page = await here.admin(LAPTOP), safety = page.locator("#safety");
   await safety.getByText("Open that form under Forms and screens, or add one that is still empty.").waitFor();

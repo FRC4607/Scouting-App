@@ -79,6 +79,14 @@ onBoth("whatever one phone says that it holds, the results stay small for all ot
   assert.equal((await results(mia)).held.length, 2000, "also from many phones that somebody has made up");
 });
 
+onBoth("a tablet with more reports than the others hear of still says which one somebody has begun on it", async db => {
+  const { phone, design } = await makeApp(db), tablet = await phone("Tablet"), form = (await design("match")).id, one = { form, event: "practice", team: "9971", seat: "red1" };
+  const reports = Array.from({ length: 600 }, (_, n) => ({ ...one, id: "r_" + n, match: "qm" + n, revision: 1, hash: "x", version: "v_1" }));
+  await tablet.call("POST", "/api/hello", { reports, begun: [{ ...one, id: "r_begun_1", match: "qm601" }] });
+  const { held: all } = await results(tablet);
+  assert.deepEqual([all.length, all.filter(({ begun }) => begun).map(({ match }) => match)], [500, ["qm601"]]);
+});
+
 onBoth("answers to questions that no form has ever had stay in the report and go to nobody", async db => {
   const { phone, report } = await makeApp(db), scout = await phone(), one = await report({ auto_cycles: 2.5, teleop_cycles: 4 });
   const sent = { ...one, answers: { ...one.answers, ...Object.fromEntries(Array.from({ length: 28_000 }, () => [randomBytes(45).toString("base64"), 1])) } };

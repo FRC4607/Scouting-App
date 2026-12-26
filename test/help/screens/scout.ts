@@ -45,7 +45,10 @@ export const title = (page: Page, what: string | RegExp): Promise<void> => shows
 /* ---------- the app ---------- */
 
 export async function open(page: Page, url: string): Promise<void> {
-  await page.goto(url);
+  await page.goto(url).catch(e => { // on a busy computer Chrome sometimes drops the very first page of a new window
+    if (/ERR_ABORTED/.test(e.message)) return page.goto(url);
+    throw e;
+  });
   await settled(page);
 }
 
@@ -82,6 +85,12 @@ export async function begin(here: Stage, { name = "Scout" + ++phones, seat = "Re
 
 /** The chip on every screen says how sending is going. */
 export const chipSays = (page: Page, what: string): Promise<void> => page.locator(".chip", { hasText: what }).waitFor();
+
+/** Opens My reports and waits there until the app itself is on the phone. From then on it opens without signal. */
+export async function storeApp(page: Page): Promise<void> {
+  await open(page, new URL("/mine", page.url()).href);
+  await page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
+}
 
 /** The phone asks the server now, and gets what is new. */
 export const lookAtServer = (page: Page): Promise<void> => page.evaluate(() => { dispatchEvent(new Event("online")); });

@@ -5,6 +5,7 @@ import { ON_PAGE } from "../../app/results/onPage.ts";
 import Where from "../../app/results/Where.vue";
 import { Icon } from "../../app/style/icons.ts";
 import type { Cell } from "../../shared/coverage.ts";
+import { groups } from "../../shared/results.ts";
 import { matchName } from "../../shared/schedule.ts";
 import { count } from "../../shared/text.ts";
 import type { Item } from "../../shared/types.ts";
@@ -15,13 +16,9 @@ const onPage = inject(ON_PAGE)!, coverage = computed(() => onPage.coverage);
 const isWriting = ({ state }: Cell) => state === "being written";
 const writing = computed(() => coverage.value!.notIn.filter(isWriting));
 /** They stand in the order of the last match of each. */
-const groups = computed(() => {
-  const all = new Map<string, Cell[]>();
-  for (const cell of coverage.value!.notIn.filter(cell => !isWriting(cell))) {
-    const place = [cell.state, cell.scout, cell.seat].join();
-    all.set(place, [...(all.get(place) ?? []), cell]);
-  }
-  return [...all.values()];
+const places = computed(() => {
+  const missing = coverage.value!.notIn.filter(cell => !isWriting(cell));
+  return [...groups(missing, ({ state, scout, seat }) => [state, scout, seat].join()).values()];
 });
 const last = computed(() => matchName(coverage.value!.matches[coverage.value!.played - 1]!.key, true));
 </script>
@@ -32,8 +29,8 @@ const last = computed(() => matchName(coverage.value!.matches[coverage.value!.pl
     <p v-else-if="!coverage.played">No match is over yet.</p>
     <template v-else>
       <p v-if="!coverage.notIn.length" class="line"><span class="mark solid" />Nothing is missing. Every report up to {{ last }} is in.</p>
-      <ul v-if="groups.length" class="rows">
-        <li v-for="cells in groups" :key="cells[0]!.match + cells[0]!.seat"><Where :cells="cells" /></li>
+      <ul v-if="places.length" class="rows">
+        <li v-for="cells in places" :key="cells[0]!.match + cells[0]!.seat"><Where :cells="cells" /></li>
       </ul>
       <p v-if="writing.length" class="line">
         <span class="mark"><Icon name="clock" :size="18" /></span>
@@ -45,7 +42,7 @@ const last = computed(() => matchName(coverage.value!.matches[coverage.value!.pl
           <li v-for="cell in coverage.strange" :key="cell.match + cell.seat"><Where :cells="[cell]" /></li>
         </ul>
       </template>
-      <small v-if="groups.length && !onPage.isAdmin">Is one of them yours? Look under My reports on your phone.</small>
+      <small v-if="places.length && !onPage.isAdmin">Is one of them yours? Look under My reports on your phone.</small>
     </template>
   </div>
 </template>

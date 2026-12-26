@@ -146,6 +146,11 @@ test("who should have it comes from the reports around it, because the plan is o
   assert.deepEqual(words(board(hidden, { seats: {} }).notIn), ["qm6 red1 9971 missing ", "qm3 red1 9971 missing "], "nobody but an admin sees names");
 });
 
+test("whoever has filled in a report hours later, from the video, is not asked for the others that are missing around it", () => {
+  const filledIn = report(4, "red1", { scout: "Priya", savedAt: new Date(at(6) + 180 * MINUTE).toISOString() });
+  assert.deepEqual(words(board([...reports(6, "4 red1", "5 red1"), filledIn]).notIn), ["qm5 red1 9971 missing Jonah"]);
+});
+
 test("when somebody else may have taken over since the last report, both are named, unless the phone of the one in the plan is silent", () => {
   const rows = reports(6, "6 red1").map(row => (row.seat === "red1" ? { ...row, scout: "Noor" } : row));
   const last = (...phones: ReturnType<typeof phone>[]) => words(board(rows, { phones }).notIn);
@@ -154,6 +159,11 @@ test("when somebody else may have taken over since the last report, both are nam
   assert.deepEqual(gone, ["qm6 red1 9971 missing Noor or Jonah"], "she may have gone home, and then her phone is only off");
   assert.deepEqual(last(phone("Noor", timeOf(7)), phone("Jonah", timeOf(5))), ["qm6 red1 9971 silent Jonah"]);
   assert.deepEqual(words(board(reports(1, "1 red1")).notIn), ["qm1 red1 9971 missing Jonah"], "without any report from there the plan has to do");
+});
+
+test("a tablet that has changed hands without a signal is looked for under the name that the server knows", () => {
+  const rows = reports(6, "5 red1", "6 red1").map(row => (row.seat === "red1" ? { ...row, scout: "Noor" } : row)), phones = [phone("Noor", timeOf(4))];
+  assert.deepEqual(words(board(rows, { phones }).notIn), ["qm6 red1 9971 silent Noor", "qm5 red1 9971 silent Noor"]);
 });
 
 test("over night the scouts change, so a phone that is off since yesterday is not to blame for a match of today", () => {
@@ -177,6 +187,21 @@ test("a wrong number and two reports about one robot are named, because they spo
   assert.deepEqual(words(now.strange), ["qm2 red1 9971 other robot Jonah", "qm2 red2 9972 twice Avery, Priya", "qm2 red3 9973 other robot Priya"]);
   assert.deepEqual(now.strange.map(cell => cell.reports.length), [1, 2, 1]);
   assert.deepEqual(now.notIn, []);
+});
+
+test("a number that does not play in the match is named also when the right robot has a report, or it counts for another team unseen", () => {
+  const now = board([...reports(2), report(2, "red1", { team: "9917", scout: "Avery" })]);
+  assert.deepEqual(words(now.strange), ["qm2 red1 9971 other robot Avery"]);
+  assert.deepEqual(now.strange[0]!.reports.map(({ team }) => team), ["9917", "9971"], "the wrong one first, because the words are about it");
+  assert.deepEqual(now.notIn, []);
+});
+
+test("a report that says the other alliance is named, although it counts for its robot, because its number was typed in another event", () => {
+  const moved = report(2, "red1", { team: "9976", scout: "Eli" }), now = board([...reports(2, "2 blue3"), moved]);
+  assert.deepEqual(words(now.strange), ["qm2 blue3 9976 other side Eli"]);
+  assert.deepEqual([now.notIn, now.strange[0]!.reports], [[], [moved]]);
+  // A schedule that comes anew can have the robots of an alliance in another order. That is no mistake of a scout.
+  assert.deepEqual(board([...reports(2, "2 red3"), report(2, "red1", { id: "x", team: "9973", scout: "Eli" })]).strange, []);
 });
 
 /* ---------- phones ---------- */

@@ -77,7 +77,8 @@ export function readBuilt(folder: string): Built {
 
 /** What is no file and has no file ending is a page of the app. The service worker in public/sw.js has the same rule. */
 export function servePages(app: Hono, { files }: Built, publicUrl = ""): void {
-  const always = publicUrl.startsWith("https:") && { "strict-transport-security": "max-age=31536000" }; // a browser that was here once never tries http again
+  // A browser that was here once never tries http again.
+  const always = publicUrl.startsWith("https:") && { "strict-transport-security": "max-age=31536000" };
   app.get("*", c => {
     const path = new URL(c.req.url).pathname; // as the browser wrote it, see addressOf
     const name = files.has(path) || /\.\w+$/.test(path) ? path : PAGE;

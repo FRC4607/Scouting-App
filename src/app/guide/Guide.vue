@@ -22,7 +22,7 @@ const print = () => window.print();
   <ScreenHead title="An event, day by day" no-chip />
   <main class="screen-body guide">
     <div class="setup whole">
-      <nav aria-label="This page">
+      <nav class="sideways" aria-label="This page">
         <!-- With a target the browser itself goes there, and the keyboard goes on from the title. -->
         <a v-for="title in [...Object.keys(DAYS), WRONG]" :key="title" :href="'#' + idOf(title)" target="_self">{{ title }}</a>
         <button type="button" class="link" @click="print">Print all of it</button>
@@ -47,8 +47,17 @@ const print = () => window.print();
 </template>
 
 <style scoped>
+/* On a phone the links stand in one line that scrolls, so that the text begins right below. The last one can be pulled out of the shade. */
+@media (max-width: 959.98px) {
+  .guide nav {
+    flex-wrap: nowrap; margin-inline: -10px; padding-inline: 12px 44px; scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
+  }
+  .guide nav > * { flex: none; outline-offset: -3px; }
+}
+@media (min-width: 960px) { .guide nav { overflow: visible; } }
 h2 { scroll-margin: 12px; }
-ul { display: grid; gap: 8px; margin: 0; padding-inline-start: 1.2em; }
+ul { display: grid; gap: 8px; padding-inline-start: 1.2em; list-style: disc; }
 /* Room for a finger that moves no line. There is more of it below, so that a link never lies over the one in the line above it. */
 :is(li, p) :deep(a) { margin-inline: -8px; padding: 8px 8px 16px; outline-offset: -8px; font-weight: 650; text-underline-offset: 3px; }
 details { border-top: 1px solid var(--line); }

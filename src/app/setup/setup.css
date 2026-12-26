@@ -1,6 +1,6 @@
 /* What only the parts of the Setup screen share. Buttons, fields, cards and how they stand together come from base.css. */
 
-.setup { width: 100%; max-width: 1060px; margin-inline: auto; padding: 4px 10px 30px; }
+.setup { width: 100%; max-width: var(--screen); margin-inline: auto; padding: 4px 10px 30px; }
 
 /* The list of parts: above them on a phone, beside them on a laptop. */
 .setup > nav { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 2px 4px; }
@@ -21,4 +21,3 @@
 .setup b { font-weight: 650; }
 .setup h3 { overflow-wrap: anywhere; }
 .setup .pill { font-family: var(--words); font-stretch: 100%; }
-.setup summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }

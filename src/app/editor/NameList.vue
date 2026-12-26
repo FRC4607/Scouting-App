@@ -49,9 +49,9 @@ function moveUp(n: number, event: MouseEvent) {
   void focusOn(() => button);
 }
 /** The next one moves up under the finger, and a double tap must not take off both. */
-function takeOut(n: number) {
+function takeOut(n: number, event: MouseEvent) {
   if (names.length <= least) return;
-  ignoreClicks();
+  ignoreClicks(event);
   emit("remove", names[n]!.id);
 }
 watch(() => names, async (now, before) => {
@@ -82,7 +82,7 @@ watch(() => names, async (now, before) => {
         </button>
         <button
           type="button" class="key" :aria-label="'Remove ' + nameOf(n)" :aria-disabled="names.length <= least"
-          @click="takeOut(n)"
+          @click="takeOut(n, $event)"
         >
           <Icon name="archive" :size="18" />
         </button>
@@ -100,7 +100,6 @@ watch(() => names, async (now, before) => {
 
 <style scoped>
 .names, ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
-ul { margin: 0; padding: 0; list-style: none; }
 ul:empty { display: none; }
 h3 { font: 650 1em/1.35 var(--words); }
 h3:focus { outline: 0; } /* it only holds the place for the keyboard */

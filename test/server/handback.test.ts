@@ -150,7 +150,7 @@ onBoth("a phone with a damaged copy of a lost version does not keep the others f
 
 /* ---------- versions this server has not published ---------- */
 
-const NOT_OURS = "This server has not published it. An admin has to look at it.";
+const NOT_OURS = /^This server has not published version (2|999999999) of Match\. An admin has to look at it\.$/;
 /** Everything that a made-up version could spoil for good. */
 const lasting = async (db: Db) => [
   await db.query("select design, name from app.columns order by design, place"),
@@ -172,7 +172,7 @@ onBoth("whoever has the team code cannot make up a version: no column, no form a
     ["the seal of another version", { ...(await madeUp(live, own)), seal: real.seal }],
     ["a real seal under another name", { ...(await lostFrom(db, live, own)), by: "Sam", note: "Tidied up" }],
   ];
-  for (const [what, version] of cases) assert.equal((await giveBack(scout, version)).aside, NOT_OURS, what);
+  for (const [what, version] of cases) assert.match((await giveBack(scout, version)).aside!, NOT_OURS, what);
   assert.deepEqual(await lasting(db), before);
   assert.equal((await boss.call<DesignFile>("GET", "/api/admin/designs/match")).body.versions.length, 1);
   assert.equal((await change(boss, "match", doc => doc.pages[0].items.push(counter("q_fouls1", "Fouls")))).number, 2);
@@ -216,7 +216,7 @@ onBoth("a form that only the phones still have goes live when an admin publishes
   const sent = await report({ auto_cycles: 4 }, place);
   sent.answers.q_climb01 = 2;
   await scout.send(sent);
-  assert.equal((await giveBack(scout, version)).aside, NOT_OURS);
+  assert.match((await giveBack(scout, version)).aside!, NOT_OURS);
 
   const { aside } = (await boss.call<Status>("GET", "/api/admin/status")).body;
   const upload = new Uint8Array(await (await boss.raw("GET", "/api/admin/aside/" + aside[0]!.id)).arrayBuffer());
@@ -229,4 +229,24 @@ onBoth("a form that only the phones still have goes live when an admin publishes
   assert.deepEqual(await db.query("select auto_cycles as n, climb from match_reports"), [{ n: 4, climb: 2 }]);
   assert.deepEqual((await boss.call<Status>("GET", "/api/admin/status")).body.aside, [], "nobody has to look at it any more");
   assert.deepEqual(await giveBack(scout, version), receiptOf(version));
+});
+
+onBoth("when only the phones have several versions of a form, each is published again, the lowest number first, and then all reports count", async db => {
+  const { phone, admin, design, report } = await makeApp(db), scout = await phone(), boss = await admin(), { live } = await design("match");
+  const second = await fromGoneServer(live, doc => doc.pages[0].items.push(counter("q_climb01", "Climb", { column: "climb" })));
+  const third = await fromGoneServer(second.version, doc => doc.pages[0].items.push(counter("q_fouls1", "Fouls", { column: "fouls" })));
+  third.version.number = 3;
+  for (const { version, place } of [second, third]) {
+    await scout.send(await report({ auto_cycles: version.number }, { ...place, match: "qm" + version.number }));
+    await giveBack(scout, version);
+  }
+  const waiting = async () => (await boss.call<Status>("GET", "/api/admin/status")).body.aside, [newest, oldest] = await waiting();
+  assert.deepEqual([oldest!.why, newest!.why], ["This server has not published version 2 of Match.", "This server has not published version 3 of Match."]);
+  for (const { id } of [oldest!, newest!]) {
+    const { doc } = readFormFile(new Uint8Array(await (await boss.raw("GET", "/api/admin/aside/" + id)).arrayBuffer()));
+    assert.equal((await publish(boss, "match", { doc, base: (await design("match")).live.id, same: [], note: "" })).status, 200);
+  }
+  await updateViews(db);
+  assert.deepEqual(await db.query("select auto_cycles as n, form_version as v from match_reports order by 1"), [{ n: 2, v: 2 }, { n: 3, v: 3 }]);
+  assert.deepEqual([await waiting(), (await design("match")).live.number], [[], 3]);
 });

@@ -7,7 +7,7 @@ import type { PageDoc } from "../../shared/types.ts";
 import { aboutOf } from "../common/lookup.ts";
 import { sentenceOf } from "../common/said.ts";
 import { call, online } from "../phone/api.ts";
-import { bundle, isAdmin, matchForm } from "../phone/bundle.ts";
+import { bundle, isAdmin, matchForm, phoneTime } from "../phone/bundle.ts";
 import { busy } from "../phone/sending.ts";
 import { keepCopy, read } from "../phone/store.ts";
 import { waits } from "../phone/waits.ts";
@@ -35,9 +35,7 @@ export const askedAt = computed(() => kept.value?.at ?? null);
 export const trouble = ref(""); // why there is nothing newer
 
 /** In ms. The clock of a phone can be hours off, and it would say that old numbers are new. */
-export const serverTime = ref(Date.now());
-const tick = () => { serverTime.value = Date.now() - (kept.value?.ahead ?? 0); };
-setInterval(tick, 20_000);
+export const serverTime = computed(() => phoneTime.value - (kept.value?.ahead ?? 0));
 /** When the server said what is shown here, in ms. */
 export const asOf = computed(() => (askedAt.value ? Date.parse(askedAt.value) : serverTime.value));
 
@@ -70,7 +68,6 @@ function fitting(all: Kept | null | undefined): Kept | null {
 function show(next: Kept | null): void {
   if (next?.rows !== kept.value?.rows) rows.value = next?.rows ?? [];
   kept.value = next;
-  tick();
 }
 
 let opened: Promise<void> | null = null;
@@ -135,8 +132,6 @@ watch(() => [bundle.value?.event?.key, bundle.value?.store, isAdmin.value].join(
 watch([busy, online], ([isBusy, isOnline]) => { if (!isBusy && isOnline) void refreshResults(); });
 addEventListener("online", () => void refreshResults());
 document.addEventListener("visibilitychange", () => { // the phone comes out of a pocket, and its numbers may be from this morning
-  if (document.hidden) return;
-  tick();
-  void refreshResults();
+  if (!document.hidden) void refreshResults();
 });
 setInterval(() => { if (!document.hidden) void refreshResults(); }, waits.quiet);

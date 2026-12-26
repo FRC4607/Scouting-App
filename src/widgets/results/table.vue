@@ -50,7 +50,8 @@ const order = computed(() => {
 
 const box = useTemplateRef("box"), hidden = ref(0); // so many titles are out of sight on the right, at least in part
 function look() {
-  const { left } = box.value!.getBoundingClientRect(), end = left + box.value!.clientWidth, words = document.createRange();
+  if (!box.value) return; // somebody has left the screen in the middle of a swipe, and the browser still tells about it
+  const { left } = box.value.getBoundingClientRect(), end = left + box.value!.clientWidth, words = document.createRange();
   hidden.value = [...box.value!.querySelectorAll("thead span")].filter(title => {
     words.selectNodeContents(title);
     return words.getBoundingClientRect().right > end;
@@ -120,7 +121,7 @@ onUpdated(() => { if (focused !== document.activeElement && box.value!.contains(
 table { border-spacing: 0; min-width: 100%; }
 th, td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: start; vertical-align: middle; }
 td, thead th { min-width: 5em; max-width: 9.5em; }
-td { font-variant-numeric: tabular-nums; line-height: 1.2; }
+td { font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: break-word; }
 thead th {
   position: sticky; top: 0; z-index: 1; padding-block: 0; border: 0; border-bottom: 1px solid var(--soft); background: var(--panel);
   vertical-align: bottom;
@@ -142,6 +143,7 @@ button, .team { margin-inline: -7px; padding-inline: 7px; } /* so the frame of t
 button span { text-decoration: underline 1px; text-underline-offset: 3px; }
 button small { font-weight: 400; }
 [aria-sort] small { color: inherit; }
+@media (forced-colors: active) { button small { forced-color-adjust: none; color: ButtonText; } } /* or its ground covers the line under the title */
 button .icon { margin-inline: -2px 3px; vertical-align: -.2em; }
 .label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: break-word; }
 </style>

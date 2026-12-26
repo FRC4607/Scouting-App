@@ -14,19 +14,20 @@ const QUALITY = 0.8; // of a JPEG
 /** How many photos are being made smaller right now. */
 export const making = ref(0);
 
-interface Place {
+/** What a photo is an answer to. */
+interface Target {
   report: string;
   question: string;
 }
-const inWork = new Map<Promise<string>, Place>();
+const inWork = new Map<Promise<string>, Target>();
 let turn: Promise<unknown> = Promise.resolve();
 
 /** Stores a picture for a question of an open form and gives its id. Rejects with a sentence. */
-export async function keepPhoto(file: Blob, place: Place): Promise<string> {
+export async function keepPhoto(file: Blob, target: Target): Promise<string> {
   // One after the other: a picture of 48 megapixels needs 200 MB while it is open.
-  const photo = turn.then(() => make(file, place));
+  const photo = turn.then(() => make(file, target));
   turn = photo.catch(() => {});
-  inWork.set(photo, place);
+  inWork.set(photo, target);
   making.value++;
   try {
     return await photo;
@@ -39,25 +40,25 @@ export async function keepPhoto(file: Blob, place: Place): Promise<string> {
 /** Resolves when no photo of this report is being made any more. Rejects with its sentence when one did not work. */
 export async function allMade(report: string): Promise<void> {
   for (;;) {
-    const next = [...inWork].find(([, place]) => place.report === report);
+    const next = [...inWork].find(([, target]) => target.report === report);
     if (!next) return;
     await next[0];
   }
 }
 
-async function make(file: Blob, place: Place): Promise<string> {
+async function make(file: Blob, target: Target): Promise<string> {
   if (!(await hasRoomForPhotos())) {
     throw new Error("This phone is almost full, so it takes no more photos. Reports still fit. Delete something else on it and try again.");
   }
   const bytes = await shrink(file), id = uuid(), hash = await sha256(bytes);
   // The picture and its place in the draft are stored in one step, so a killed browser cannot separate them.
-  await rewrite(place.report, async (old, d) => {
+  await rewrite(target.report, async (old, d) => {
     const entry = shownHere(old), form = await d.get<Version<FormDoc>>("versions", entry.draft.version);
-    const label = form && itemsOf(form.doc).find(i => i.id === place.question)?.label;
-    const photo: Photo = { id, question: place.question, label: label ?? "", sha256: hash, sent: null, refused: 0 };
+    const label = form && itemsOf(form.doc).find(i => i.id === target.question)?.label;
+    const photo: Photo = { id, question: target.question, label: label ?? "", sha256: hash, sent: null, refused: 0 };
     return { ...entry, draft: withPhoto(entry.draft, photo), photos: [...entry.photos, photo], edit: newMark() };
   }, { strict: true, picture: { id, bytes } });
-  unseen.set(id, place);
+  unseen.set(id, target);
   return id;
 }
 
@@ -97,7 +98,7 @@ export function photosOf(report: Report, doc: FormDoc, known: Photo[]): Photo[] 
 
 // The scout can go to the next page while a photo is still being made. Then nobody adds it to the draft the screen holds.
 // It is in the stored draft already, and it is put into every copy that comes from the screen until one brings it along.
-const unseen = new Map<string, Place>();
+const unseen = new Map<string, Target>();
 
 export function withUnseen(draft: Report): Report {
   for (const [id, { report, question }] of unseen) {
@@ -110,7 +111,7 @@ export function withUnseen(draft: Report): Report {
 }
 /** The screen opens the stored draft now, so it knows all of its photos. */
 export function allSeen(report: string): void {
-  for (const [id, place] of unseen) if (place.report === report) unseen.delete(id);
+  for (const [id, target] of unseen) if (target.report === report) unseen.delete(id);
 }
 
 function withPhoto(draft: Report, { id, question }: { id: string; question: string }): Report {

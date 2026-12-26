@@ -12,7 +12,7 @@ import { publish } from "./db/publish.ts";
 import { countOdd, countStrays, keepFix, reportFile, reportList } from "./db/reports.ts";
 import { canStore, noteChange, saveSetting, setting, writeLog } from "./db/settings.ts";
 import { viewProblem } from "./db/views.ts";
-import { refuse } from "./errors.ts";
+import { refuse, refuseUnreadable } from "./errors.ts";
 import { isText, readEdits, readEvent, readFix, readPerson, readPublish, readSeats, sparing, typed } from "./read.ts";
 import type { Ask, Deps } from "./routes.ts";
 import { fingerprint, giveCookie, makeSecret, makeTeamCode, showCode } from "./signin.ts";
@@ -103,10 +103,12 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: 
 
   app.put("/api/admin/devices/:id", async c => {
     const who = await admin(c), { lend } = (await json(c)) as Partial<Lend>;
-    if (typeof lend !== "boolean") refuse(400, "The server could not read this. Reload the page and try again.");
+    if (typeof lend !== "boolean") refuseUnreadable();
     forGood(who);
-    const name = (await lendRights(db, c.req.param("id"), lend ? LENT_HOURS : 0)) ?? refuse(404, "This device is not on the list any more, or it is an admin already.");
-    await writeLog(db, who.name, lend ? "Made the device of " + name + " an admin for " + LENT_HOURS + " hours" : "Took the rights of an admin from the device of " + name);
+    const name = (await lendRights(db, c.req.param("id"), lend ? LENT_HOURS : 0))
+      ?? refuse(404, "This device is not on the list any more, or it is an admin already.");
+    await writeLog(db, who.name, lend ? "Made the device of " + name + " an admin for " + LENT_HOURS + " hours"
+      : "Took the rights of an admin from the device of " + name);
     return c.json(await status());
   });
 
@@ -149,10 +151,11 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: 
 
   app.put("/api/admin/designs/:slug", async c => {
     const who = await admin(c), slug = c.req.param("slug"), { isAway, up } = (await json(c)) as ChangeDesign;
-    if (typeof isAway !== "boolean" && up !== true) return refuse(400, "The server could not read this. Reload the page and try again.");
+    if (typeof isAway !== "boolean" && up !== true) refuseUnreadable();
     const isThere = up ? await moveUp(db, slug) : await putAway(db, slug, isAway!);
     if (!isThere) refuse(404, "There is no form or result screen with this name.");
-    await writeLog(db, who.name, up ? "Moved " + slug + " up in its list" : isAway ? "Took " + slug + " off the phones" : "Put " + slug + " back on the phones");
+    await writeLog(db, who.name, up ? "Moved " + slug + " up in its list"
+      : isAway ? "Took " + slug + " off the phones" : "Put " + slug + " back on the phones");
     return c.json(await status());
   });
 
@@ -175,7 +178,7 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: 
 
   app.put("/api/admin/aside", async c => {
     const who = await admin(c), { upTo } = await json(c);
-    if (!Number.isSafeInteger(upTo)) refuse(400, "The server could not read this. Reload the page and try again.");
+    if (!Number.isSafeInteger(upTo)) refuseUnreadable();
     await lookedAside(db, upTo as number);
     await writeLog(db, who.name, "Has looked at the uploads set aside, up to number " + upTo);
     return c.json(await status());

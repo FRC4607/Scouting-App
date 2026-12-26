@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // My reports: everything this phone holds, with what still has to happen to it. Beside it stands who scouts with this phone and what it runs.
-import { computed, nextTick, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import JoinForm from "../common/JoinForm.vue";
 import { titleOf } from "../common/lookup.ts";
 import { points } from "../common/readiness.ts";
@@ -11,9 +11,11 @@ import { rest } from "../common/rest.ts";
 import { attempt, say } from "../common/said.ts";
 import ScreenHead from "../common/ScreenHead.vue";
 import Sheet from "../common/Sheet.vue";
+import { focusOn } from "../common/work.ts";
 import { bundle, rename } from "../phone/bundle.ts";
 import { allSent, drop, joinAgain, kept, send, type Kept } from "../phone/queue.ts";
 import { build } from "../phone/update.ts";
+import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 
 /** In the evening of an event there can be 150 reports, and a weak phone needs seconds to draw them all. */
@@ -33,14 +35,14 @@ const groups = computed(() => {
 const shown = (title: string, reports: Kept[]) => (isWhole.value[title] ? reports : reports.slice(0, MOST));
 
 /** The button goes away with the tap, so the keyboard goes on at the first report that was not there before. */
-async function showAll(title: string, { currentTarget }: MouseEvent) {
+function showAll(title: string, { currentTarget }: MouseEvent) {
   const group = (currentTarget as HTMLElement).closest("section")!;
   isWhole.value[title] = true;
-  await nextTick();
-  group.querySelectorAll<HTMLElement>(".card > a")[MOST]?.focus();
+  void focusOn(() => group.querySelectorAll<HTMLElement>(".card > a")[MOST]);
 }
 
 function joined() {
+  if (path.value !== "/mine") return; // with a weak signal somebody can be filling in a form by then
   say("This phone has joined again.");
   void rest();
 }
@@ -64,7 +66,12 @@ const name = computed(() => bundle.value!.me.name);
 /** Whoever helps with a phone asks for these. */
 const forms = computed(() => bundle.value!.designs.filter(d => d.kind === "form").map(d => titleOf(d) + " version " + d.live.number).join(", "));
 
-const isRenaming = ref(false);
+const isRenaming = ref(false), phone = useTemplateRef<HTMLElement>("phone");
+/** What was pressed is gone after it. The keyboard goes on in the box for the name, and from there back to the button. */
+function askName(isAsking: boolean) {
+  isRenaming.value = isAsking;
+  void focusOn(() => phone.value?.querySelector<HTMLElement>(isAsking ? "input" : "button"));
+}
 function renamed() {
   send(); // so that the server hears of it soon
   isRenaming.value = false;
@@ -119,16 +126,16 @@ function renamed() {
         </p>
       </div>
 
-      <section class="card phone" aria-label="This phone">
+      <section ref="phone" class="card phone" aria-label="This phone">
         <h2>This phone</h2>
         <p v-if="!isRenaming" class="who">
           <span>Scout: <b>{{ name }}</b></span>
-          <button type="button" class="link" @click="isRenaming = true">Change name</button>
+          <button type="button" class="link" @click="askName(true)">Change name</button>
         </p>
         <template v-else>
           <p>Reports that are saved keep the name they have.</p>
           <JoinForm :rename="rename" action="Change name" @joined="renamed" />
-          <button type="button" class="link" @click="isRenaming = false">Keep {{ name }}</button>
+          <button type="button" class="link" @click="askName(false)">Keep {{ name }}</button>
         </template>
         <h3>Ready for no signal</h3>
         <ReadyList :points="points" />
@@ -147,7 +154,8 @@ function renamed() {
 
 <style scoped>
 .page {
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: 1060px; margin-inline: auto; padding: 4px 10px 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: 100%; max-width: var(--screen); margin-inline: auto;
+  padding: 4px 10px 14px;
 }
 .list, .group, .join, .phone { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .group, .phone { gap: 6px; }

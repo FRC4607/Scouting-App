@@ -23,8 +23,9 @@ const fine: Status = {
   backup: { at: before(7), copiedAt: before(7), problem: null }, tables: { problem: null }, changedAt: before(6), strays: null, canStore: true, room: 1e11,
 };
 const said = (change: Partial<Status>) => problemsOf({ ...fine, ...change }, NOW).map(({ part, says }) => part + ": " + says);
-/** Where the lines lead to: to another screen, or to a part of this one. */
-const waysOf = (change: Partial<Status>) => [...problemsOf({ ...fine, ...change }, NOW), ...notesOf({ ...fine, ...change })].map(({ link, part }) => link?.[0] ?? part);
+/** Where the lines lead to: to another screen, or to a part of this one. The one about the event board is there on every day with matches. */
+const waysOf = (change: Partial<Status>) => [...problemsOf({ ...fine, ...change }, NOW), ...notesOf({ ...fine, ...change }, NOW)]
+  .map(({ link, part }) => link?.[0] ?? part).filter(way => way !== "/results/board");
 const design = (slug: string, more: Partial<Design> = {}): Design => ({
   slug, kind: "form", title: slug, live: { number: 2, by: "Priya", at: before(1) }, versions: 2, hasNewer: false, isAway: false, changes: 0, draft: null,
   about: "robot", gaps: 0, ...more,
@@ -49,7 +50,13 @@ test("times are told the way people tell them", () => {
 /* ---------- what is wrong ---------- */
 
 test("nothing is said when nothing is wrong", () => {
-  assert.deepEqual([said({}), notesOf(fine)], [[], []]);
+  assert.deepEqual([said({}), notesOf({ ...fine, event: { ...event, matches: [] } }, NOW)], [[], []]);
+});
+
+test("which reports are missing the event board says, so Setup leads there as soon as there are matches, also when all is in order", () => {
+  const notes = (more: Partial<EventInfo>) => notesOf({ ...fine, event: { ...event, ...more } }, NOW).map(({ says, link }) => [says, link?.[0]]);
+  assert.deepEqual(notes({}), [["The event board says which reports are missing.", "/results/board"]]);
+  assert.deepEqual([notes({ practice: true }), notes({ starts: "2027-04-14", ends: "2027-04-16" })], [[], []], "practice, and long before the event");
 });
 
 test("what is broken stands first and has the sign for it, then follows what to do, and nothing is said twice", () => {
@@ -83,6 +90,7 @@ test("on a day of the event it says how many devices still have old forms, once 
   const old = (more: Partial<Status>) => said({ devices, event: { ...event, matches: [{ ...event.matches[0]!, time: NOW / 1000 + 3600 }] }, changedAt: before(2), ...more }).filter(says => /still have|still has/.test(says));
   assert.deepEqual(old({}), ["phones: 2 devices still have the forms and the schedule from before 8:00 AM. Take them to a signal once."]);
   assert.deepEqual(old({ changedAt: before(10) }), ["phones: 1 device still has the forms and the schedule from before 12:00 AM. Take it to a signal once."]);
+  assert.deepEqual(old({ changedAt: before(13) }), ["phones: 1 device still has the forms and the schedule from before March 12 at 9:00 PM. Take it to a signal once."]);
   assert.deepEqual(old({ changedAt: before(0.2) }), [], "phones with signal get them within some minutes");
   for (const more of [{ practice: true }, { starts: "2027-04-01", ends: "2027-04-02" }]) assert.deepEqual(old({ event: { ...event, ...more } }), [], "then nobody needs them yet");
 });
@@ -94,7 +102,7 @@ test("tiles that nobody answers any more and changes that nobody has published l
   assert.deepEqual([waysOf({ designs: [team] }), waysOf({ designs: [board, team] })], [["/edit/team"], ["forms"]]);
 
   const pit = design("pit", { title: "Pit", changes: 1 }), climb = design("climb", { title: "Climb", changes: 3, live: null, versions: 0, isAway: true });
-  const notes = (...designs: Design[]) => notesOf({ ...fine, designs }).map(({ says }) => says);
+  const notes = (...designs: Design[]) => notesOf({ ...fine, designs }, NOW).slice(1).map(({ says }) => says); // below the one about the event board
   assert.deepEqual([said({ designs: [pit] }), notes(pit), waysOf({ designs: [pit] })], [[], ["Not published yet: 1 change in Pit."], ["/edit/pit"]], "it is no fault");
   assert.deepEqual(notes(pit, climb, design("look", { kind: "look", changes: 2 })), ["Not published yet: 1 change in Pit, Climb and 2 changes in the look."]);
   assert.deepEqual(notes({ ...pit, isAway: true }), [], "what is off the phones can wait");
@@ -140,7 +148,10 @@ test("a phone that nobody has heard of for an hour is named, because it may hold
   assert.deepEqual(silent([seen("Zoe", 5), seen("Mia", 0.5), seen("Theo", 1.5)]), [
     "phones: Zoe was last heard of more than an hour ago. There may be reports on that phone that nobody here knows of.",
   ]);
-  assert.match(silent([seen("Zoe", 5), seen("Mia", 18)])[0]!, /^phones: Zoe and Mia were last heard of more than .* on those phones that/);
+  assert.match(silent([seen("Zoe", 5), seen("Mia", 4)])[0]!, /^phones: Zoe and Mia were last heard of more than an hour ago\. .* on those phones that/);
+  assert.match(silent([seen("Zoe", 5), seen("Mia", 18), seen("Theo", 20)])[0]!,
+    /^phones: Zoe was last heard of more than an hour ago, and 2 other phones yesterday or before\. .* on those phones that/, "the one from today is not lost among them");
+  assert.match(silent([seen("Mia", 18)])[0]!, /^phones: Mia was last heard of yesterday or before\. .* on that phone that/);
   assert.match(silent(["a", "b", "c", "d", "e", "f"].map(name => seen(name, 5)))[0]!, /^phones: a, b, c, d and 2 more were last heard of/);
   assert.deepEqual(silent([seen("Zoe", 1.5)]), [], "in the evening every phone that has sent its last report is fine");
   assert.deepEqual(silent([seen("Zoe", 0.9)], [match("qm1", 0.5)]), [], "in the stands an hour without signal is nothing");

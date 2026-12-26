@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Pictures of one named part of the robot. around.keep() makes them smaller, stores them on the phone and puts them into the answer.
-import { computed, inject, nextTick, ref, shallowRef } from "vue";
+import { computed, inject, ref, shallowRef } from "vue";
+import { focusOn } from "../app/common/work.ts";
 import { AROUND } from "../app/form/around.ts";
 import { Icon } from "../app/style/icons.ts";
 import Shot from "../app/form/Shot.vue";
@@ -42,11 +43,10 @@ async function keep(one: Coming) {
   URL.revokeObjectURL(one.preview);
 }
 
-async function remove(id: string) {
+function remove(id: string) {
   const others = kept.value.filter(other => other !== id);
   answer.value = others.length ? others : null;
-  await nextTick();
-  root.value?.querySelector("input")?.focus(); // the button that was pressed is gone
+  void focusOn(() => root.value?.querySelector("input"));
 }
 </script>
 
@@ -98,7 +98,6 @@ figcaption {
 }
 .take.low { flex-flow: row wrap; min-height: 46px; }
 .choose { position: relative; display: grid; place-items: center; margin-block: -4px -6px; }
-.take:has(:focus-visible), .choose:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 .trouble { color: var(--wrong); font-size: .9em; font-weight: 600; }
 
 fieldset:disabled .take, fieldset:disabled .choose { display: none; }

@@ -15,7 +15,7 @@ import { counter } from "../help/app.ts";
 import { resize } from "../help/measure.ts";
 import { draftOn, faultsIn, lookNow, make, onServer, openEditor, saved, storedOn, until, type Draft } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
-import { AUTO_ID, BROKE_ID, DRIVER_ID, join, TELEOP_ID } from "../help/screens/scout.ts";
+import { AUTO_ID, BROKE_ID, DRIVER_ID, join, press, TELEOP_ID } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -102,6 +102,34 @@ test("when the app is opened again without the editor, every screen says what is
   await evening.context().close();
 });
 
+test("a window that stays open notices by itself that another one was closed, and says what it has left behind", async () => {
+  const page = await here.admin(), other = await page.context().newPage(), draft = await openEditor(page, here.url);
+  await saved(page, draft);
+  await other.goto(here.url);
+  await other.getByRole("heading", { name: "Hi, Sam" }).waitFor();
+  await loseSignal(page);
+  await make(draft, add("Fouls"));
+  await until(async () => (await storedOn(page)).length === 1, "the change in the storage");
+  await page.close();
+  await other.getByText("1 change to Match is only on this device.").waitFor();
+  await other.context().close();
+});
+
+test("below an open form nothing is said about them, because in a match the big buttons need the room, and the next screen says it again", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url), says = page.getByText("1 change to Match is only on this device.");
+  await saved(page, draft);
+  await loseSignal(page);
+  await make(draft, add("Fouls"));
+  await goTo(page, "/");
+  await says.waitFor();
+  await press(page, /^Q9 /);
+  await page.locator(".big-key").first().waitFor();
+  assert.equal(await says.count(), 0);
+  await press(page, "Back");
+  await says.waitFor();
+  await page.context().close();
+});
+
 test("a device that cannot store says that the window has to stay open, and stores as soon as it can", async () => {
   const page = await here.admin(), draft = await openEditor(page, here.url), state = page.locator(".state span");
   await saved(page, draft);
@@ -164,11 +192,23 @@ for (const isSent of [true, false])
     await saved(page, theirs);
     assert.deepEqual([(await onServer(here)).edits, (await shown(theirs))[0]], [[], "Auto cycles"], "nothing of it is sent without a word");
     assert.equal(await theirs.evaluate(({ canUndo }) => canUndo.value), false, "nobody takes back the steps of somebody else");
-    await button(page, isSent ? "Send it" : "Throw it away").click();
-    if (!isSent) await sayYes(page, "Throw it away");
+    if (isSent) { // that takes a while, and the admin goes on with something else
+      const slow = Promise.withResolvers<void>();
+      await page.route("**/edits", async route => { await slow.promise; await route.continue(); });
+      await button(page, "Send it").click();
+      await goTo(page, "/mine");
+      await button(page, "Change name").click();
+      slow.resolve();
+    } else {
+      await button(page, "Throw it away").click();
+      await sayYes(page, "Throw it away");
+    }
     await page.getByText("Mia has left").waitFor({ state: "detached" });
     assert.deepEqual([(await onTheServer())[0], await storedOn(page)], [isSent ? "Auto fuel" : "Auto cycles", []]);
-    await page.waitForFunction(() => document.activeElement!.tagName === "H1"); // the button is gone
+    if (isSent) {
+      await page.waitForTimeout(700); // it would rest and go to the title now
+      assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("name")), "name");
+    } else await page.waitForFunction(() => document.activeElement!.tagName === "H1"); // the button is gone
     await page.context().close();
   });
 
@@ -179,15 +219,24 @@ test("whoever is in the editor when borrowed rights end reads so, also when noth
     await here.db.query("update app.devices set admin_until = now() + $1 * interval '1 hour' where name = 'Mia'", [hours]);
     await lookNow(page);
   };
+  const words = page.getByText("This device is no admin any more.");
+  await goTo(page, "/edit/match");
+  await page.getByRole("heading", { name: "Hi, Mia" }).waitFor();
+  assert.equal(await words.count(), 0, "a scout who follows a link never was one");
+  await goTo(page, "/");
   await lend(2);
   await page.getByRole("link", { name: "Setup" }).waitFor();
   await saved(page, await openEditor(page, here.url));
-  const words = page.getByText("This device is no admin any more.");
   assert.equal(await words.count(), 0);
   await lend(0);
   await words.waitFor();
   await page.getByRole("link", { name: "Results" }).click();
   await words.waitFor({ state: "detached" });
+  await lend(2);
+  await saved(page, await openEditor(page, here.url));
+  await page.clock.setFixedTime(new Date(Date.now() + 3 * 60 * 60 * 1000)); // the phone was in a bag, and opens the same screen again
+  await page.reload();
+  await words.waitFor();
   await page.context().close();
 });
 
@@ -275,9 +324,10 @@ for (const status of [400, 413]) test("a change that the server refuses with " +
   await draft.evaluate((draft, changes) => { for (const edit of changes) draft.make([edit]); }, [add("One"), add("Strange"), add("Three")]);
   await saved(page, draft);
   assert.deepEqual([(await onTheServer()).slice(0, 3), (await shown(draft)).slice(0, 3)], [["Three", "One", "Auto cycles"], ["Three", "One", "Auto cycles"]]);
-  assert.equal(await draft.evaluate(({ refused }) => refused.value), true, "the frame says so");
+  assert.equal(await draft.evaluate(({ refused }) => refused.value), 1, "the frame says so");
+  await page.getByRole("alert").getByText("The server could not read this change.").waitFor(); // or nobody would know what to do about it
   await make(draft, add("Four"));
-  assert.equal(await draft.evaluate(({ refused }) => refused.value), false);
+  assert.equal(await draft.evaluate(({ refused }) => refused.value), 0);
   await page.context().close();
 });
 
@@ -285,7 +335,10 @@ test("a change that would leave something nobody can read is not even made here,
   const page = await here.admin(), draft = await openEditor(page, here.url);
   await loseSignal(page);
   await make(draft, { do: "set", part: AUTO_ID, key: "label", to: null });
-  assert.deepEqual(await draft.evaluate(({ refused, waiting, canUndo }) => [refused.value, waiting.value.length, canUndo.value]), [true, 0, false]);
+  assert.deepEqual(await draft.evaluate(({ refused, waiting, canUndo }) => [refused.value, waiting.value.length, canUndo.value]), [1, 0, false]);
+  const options = Array.from({ length: 600 }, (_, n) => ({ id: "o_" + n, label: "Option " + n }));
+  await make(draft, { do: "add", value: { ...counter("q_drive_00", "Drive"), options }, home: BIG, after: null });
+  await page.getByRole("alert").getByText("pages, questions and options, and more than 600 do not work.").waitFor();
   await make(draft, add("Fouls"));
   await page.getByText("Fouls").first().waitFor();
   await page.context().close();

@@ -38,7 +38,7 @@ export async function doubleTap(place: Locator, then = ""): Promise<void> {
       const buttons = [...document.querySelectorAll("button")];
       const hit = then ? buttons.find(button => button.textContent.trim() === then) : document.elementFromPoint(x, y);
       if (!hit) return no(new Error("There is nothing to tap a second time " + then));
-      const how = { bubbles: true, cancelable: true, isPrimary: true, pointerType: "touch" };
+      const how = { bubbles: true, cancelable: true, isPrimary: true, pointerType: "touch", clientX: x, clientY: y };
       for (const type of ["pointerdown", "pointerup", "click"]) hit.dispatchEvent(new PointerEvent(type, { ...how, detail: type === "click" ? 1 : 0 }));
       ok();
     }, 120), { once: true, capture: true })),

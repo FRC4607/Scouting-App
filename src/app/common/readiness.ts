@@ -47,7 +47,7 @@ export const points = computed<Point[]>(() => [
     isDone: ready.value.schedule,
     help: bundle.value?.event?.matches.length
       ? "They are those of an event that is over. The next ones come by themselves as soon as an admin has chosen the event."
-      : noSchedule.value + (online.value ? " It comes by itself as soon as an admin has loaded it." : ""),
+      : noSchedule.value + (online.value ? " It comes by itself, often only on the first morning." : ""),
     matters: false, // nor can a scout do anything about it
   },
   {

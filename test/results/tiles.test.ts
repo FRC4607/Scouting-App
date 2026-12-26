@@ -329,6 +329,38 @@ test("below a table that goes on to the right stands how many columns are out of
   });
 });
 
+test("a number or a word that is longer than its column goes on in the next line and not over the next column", async () => {
+  await onScreen("board", [tile("table", { questions: [TELEOP_ID, AUTO_ID] }, "All teams")], async () => {
+    await cycles("9971", 1e20, 1e20, 1e20); // typed by mistake
+    const page = await scout("/results/board");
+    await page.locator("td", { hasText: "100000000000000000000.0" }).waitFor();
+    for (const width of [390, 1280]) {
+      await resize(page, width, 844);
+      assert.deepEqual(await faultsOn(page), [], width + " px");
+    }
+    await page.context().close();
+  });
+});
+
+test("whoever leaves a screen while a table or the bars still scroll leaves no fault behind", async () => {
+  await onScreen("board", [tile("table", {}, "All teams")], async () => {
+    await cycles("9974", ...Array.from({ length: 18 }, (_, n) => n));
+    const page = await scout("/results/board");
+    const leave = (link: string) => page.evaluate(link => {
+      document.querySelector(".sideways")!.scrollBy(-30, 0);
+      document.querySelector(".sideways")!.scrollBy(60, 0);
+      document.querySelector<HTMLElement>(link)!.click();
+    }, link);
+    await leave("tbody a[href$='9974']");
+    await page.locator(".trend li").first().waitFor();
+    await leave("[aria-label=Back]");
+    await page.locator("tbody tr").first().waitFor();
+    await page.waitForTimeout(100);
+    assert.deepEqual(here.problems, []);
+    await page.context().close();
+  });
+});
+
 test("when new reports move the line of a team, the keyboard goes with it", async () => {
   await onScreen("board", [tile("table", {}, "All teams")], async () => {
     await cycles("9971", 5, 5, 5);

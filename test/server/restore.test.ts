@@ -159,12 +159,13 @@ onBothWithBackup("whoever puts a backup back hears what no phone can bring back"
   assert.equal((await design("match")).live.id, live.id);
 });
 
-onBothWithBackup("a backup from before this release brings no phone without result screens", async ({ db, scout, parts }) => {
+onBothWithBackup("a backup from before this release brings no phone without result screens", async ({ scout, parts }) => {
   const dump = await goodBackup(parts), rows = JSON.parse(readFileSync(dump, "utf8").slice(5)) as Record<string, string[]>;
   const screens = rows.designs!.filter(row => row.includes(",page,")).map(row => row.slice(1, 15)); // their ids
   for (const table of ["designs", "design_versions"]) rows[table] = rows[table]!.filter(row => !screens.some(id => row.includes(id)));
   writeFileSync(dump, "PGDMP" + JSON.stringify(rows));
-  const pages = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs.filter(({ kind }) => kind === "page").map(({ slug }) => slug), before = await pages();
+  const designs = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs;
+  const pages = async () => (await designs()).filter(({ kind }) => kind === "page").map(({ slug }) => slug), before = await pages();
   await restore(parts, dump);
   assert.deepEqual([screens.length, await pages()], [3, before]);
 });

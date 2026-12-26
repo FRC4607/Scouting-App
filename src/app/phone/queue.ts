@@ -28,7 +28,7 @@ import { countOf, freshlyUntapped, keptOf, savedPhotos, type Kept } from "./stat
 import { read, write, type Desk } from "./store.ts";
 import { tell } from "./windows.ts";
 export { ChangedElsewhere, joinAgain, send };
-export type { Kept, KeptPhoto } from "./states.ts";
+export type { Kept } from "./states.ts";
 
 export interface Place {
   match: string | null;

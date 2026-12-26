@@ -86,7 +86,7 @@ function joined() {
 <style scoped>
 .head { max-width: 480px; }
 section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; flex: none; width: min(460px, 100% - 20px); margin: 8px auto 14px; }
-ol { display: grid; gap: 8px; margin: 0; padding-inline-start: 1.4em; }
+ol { display: grid; gap: 8px; padding-inline-start: 1.4em; list-style: decimal; }
 ol .icon { vertical-align: -.2em; }
 button.link { justify-self: center; }
 </style>

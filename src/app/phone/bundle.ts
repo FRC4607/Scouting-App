@@ -1,6 +1,7 @@
 // Joining, and everything a phone needs to work without signal: forms, look, event and schedule in one download.
 import { computed, ref, shallowRef, watch } from "vue";
-import type { Bundle, Design, Join, Me, OpenInvite } from "../../shared/api.ts";
+import type { Bundle, Join, Me, OpenInvite } from "../../shared/api.ts";
+import { titleOf } from "../../shared/doc.ts";
 import { isOver } from "../../shared/schedule.ts";
 import { uuid } from "../../shared/text.ts";
 import type { Version } from "../../shared/types.ts";
@@ -20,15 +21,18 @@ export const session = ref<"loading" | "join" | "ready">("loading");
 export const joinAgain = ref(false);
 /** Titles of forms that use something this app cannot draw yet. The phone goes on with the last version it can draw. */
 export const outdated = ref<string[]>([]);
-const clock = ref(Date.now());
-setInterval(() => { clock.value = Date.now(); }, 15_000);
+/** The clock of this phone, in ms. It goes on for a screen that stays open all day, and for one that comes out of a pocket. */
+export const phoneTime = ref(Date.now());
+const tick = () => { phoneTime.value = Date.now(); };
+setInterval(tick, 15_000);
+document.addEventListener("visibilitychange", tick);
 /**
  * Whether this device may do what admins do. Rights that were lent end by themselves, also without signal, and a device that the server does
  * not know any more has none. The server decides for itself: this is only about what stands on the screen.
  */
 export const isAdmin = computed(() => {
   const { admin = false, adminUntil = null } = bundle.value?.me ?? {};
-  return admin && !joinAgain.value && (!adminUntil || Date.parse(adminUntil) > clock.value);
+  return admin && !joinAgain.value && (!adminUntil || Date.parse(adminUntil) > phoneTime.value);
 });
 /** The first form about one robot in a match. The Scout screen offers it for the next match. */
 export const matchForm = computed(() => bundle.value?.designs.find(({ live: { doc } }) => doc.kind === "form" && doc.about === "robot"));
@@ -52,7 +56,6 @@ const liveOf = (b: Bundle | null | undefined): Version[] => (b?.designs ?? []).m
 const drawableOf = (...versions: Version[]) => Object.fromEntries(versions.filter(canDraw).map(v => [v.design, v]));
 /** Ids of the versions that are in use now, also of those this app cannot draw. */
 export const liveVersions = (): string[] => [...liveOf(stored?.bundle), ...liveOf(bundle.value)].map(v => v.id);
-const titleOf = ({ live }: Design) => (live.doc.kind === "look" ? live.doc.app : live.doc.title);
 /** When this phone got a version, by its own clock. For what came with its first download that is when it was published. */
 export const gotAt = ({ id, at }: Version): number => stored?.since?.[id] ?? Date.parse(at);
 
@@ -61,7 +64,7 @@ function show(next: Stored): void {
   const { designs, me } = next.bundle;
   // A newer app that was taken back may have stored some that this one cannot draw, so all of them are looked at again.
   const usable = drawableOf(...Object.values(next.drawable), ...liveOf(next.bundle));
-  outdated.value = designs.filter(d => !canDraw(d.live)).map(titleOf);
+  outdated.value = designs.filter(d => !canDraw(d.live)).map(d => titleOf(d.live.doc));
   bundle.value = {
     ...next.bundle,
     designs: designs.filter(d => usable[d.id]).map(d => ({ ...d, live: usable[d.id]! })),
@@ -213,7 +216,7 @@ watch(joinAgain, now => { if (now && bundle.value?.me.admin) void endRights(); }
 
 /* ---------- ready for no signal ---------- */
 
-export interface Ready {
+interface Ready {
   app: boolean; // every file of the app is on this phone
   forms: boolean; // the forms are too, and this app can draw the newest ones
   schedule: boolean;

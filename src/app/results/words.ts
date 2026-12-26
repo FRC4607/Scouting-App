@@ -34,7 +34,8 @@ export function whyNothing(team: string, coverage: Coverage | null): string {
   if (event.teams.length && !teams.some(({ number }) => number === team))
     return "There is no team " + team + " at this event. Check the number.";
   if (rows.some(row => row.team === team) || questions.some(q => told(team, q).length)) return ""; // a ranking names it in its answers
-  const next = event.matches.slice(coverage?.played).find(match => seatOf(match, team)), seat = next && seatOf(next, team);
+  const over = coverage?.matches.slice(0, coverage.played).map(({ key }) => key) ?? []; // some of them may not be in the schedule
+  const next = event.matches.find(match => !over.includes(match.key) && seatOf(match, team)), seat = next && seatOf(next, team);
   const place = seat && matchName(next.key, true) + ", where it plays as " + seatName(seat);
   return "Nobody has reported " + team + " yet. " + (place ? "Watch it in " + place + "." : "Look at it in the pits.");
 }

@@ -134,6 +134,17 @@ test("the screen follows the schedule and the form while it is open, and the key
   await page.context().close();
 });
 
+test("the keyboard is still at the button after printing, for whoever wants the same pages once more", async () => {
+  const { page } = await open(match.doc), button = page.locator(".main");
+  await page.evaluate(() => { window.print = () => { document.title = "printed"; }; });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.title === "printed");
+  await button.getByText("Print 1 page").waitFor();
+  assert.ok(await button.evaluate(one => one === document.activeElement));
+  await page.context().close();
+});
+
 test("a form this phone does not have, or a look, gives a sentence and nothing to print", async () => {
   const { page } = await open(match.doc, { look: looks.dunes });
   for (const address of ["/print/other", "/print/look"]) {

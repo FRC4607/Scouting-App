@@ -19,7 +19,7 @@ import { spokenOn } from "../help/speech.ts";
 
 test("the state of saving is said in words, whatever has happened", () => {
   const said = (now: Partial<Parameters<typeof savingInWords>[0]>) =>
-    savingInWords({ changes: 0, isFirst: false, waiting: 0, isKept: true, isOnline: true, trouble: "", isRefused: false, others: [], ...now });
+    savingInWords({ changes: 0, isFirst: false, waiting: 0, isKept: true, isOnline: true, trouble: "", refused: 0, others: [], ...now });
   assert.equal(said({}), "Nothing to publish");
   assert.equal(said({ changes: 1 }), "1 change saved, not published");
   assert.equal(said({ changes: 3 }), "3 changes saved, not published");
@@ -33,7 +33,8 @@ test("the state of saving is said in words, whatever has happened", () => {
   assert.equal(said(gone), "No signal. 3 changes saved, not published.");
   const refusal = "Only an admin can do this.";
   assert.equal(said({ changes: 3, waiting: 2, trouble: refusal }), refusal + " 2 changes are only on this device.");
-  assert.equal(said({ changes: 2, isRefused: true }), "One change could not be saved and was taken back. 2 changes saved, not published.");
+  assert.equal(said({ changes: 2, refused: 1 }), "1 change could not be saved and was taken back. 2 changes saved, not published.");
+  assert.equal(said({ refused: 3 }), "3 changes could not be saved and were taken back. Nothing to publish.");
   assert.equal(said({ changes: 2, others: ["Priya"] }), "2 changes saved, not published. Priya is working on it too.");
   assert.equal(said({ changes: 2, others: ["Priya", "Theo"] }), "2 changes saved, not published. Priya and Theo are working on it too.");
 });
@@ -240,7 +241,7 @@ test("a change that the server refuses is taken back, and a form that is not the
   await page.route("**/edits", route => route.fulfill({ status: 400, json: { error: "The server could not read this change." } }));
   await pick(page, "Auto cycles");
   await button(page, "Move down").click();
-  await saved(page, /^One change could not be saved and was taken back. Nothing to publish.$/);
+  await saved(page, /^1 change could not be saved and was taken back. Nothing to publish.$/);
   assert.deepEqual(await itemsOn(page), ["Auto cycles", "Teleop cycles", "Broke down?"]);
   await page.unroute("**/edits");
   await page.goto(here.url + "/edit/nothing");
@@ -355,7 +356,7 @@ test("while the panel is open on a phone, it says when there is no signal and wh
   await page.locator(".bar").waitFor({ state: "hidden" });
   await page.route("**/edits", route => route.fulfill({ status: 400, json: { error: "The server could not read this change." } }));
   await label.fill("Words that are refused");
-  await page.getByText(/^One change could not be saved and was taken back\./).first().waitFor();
+  await page.getByText(/^1 change could not be saved and was taken back\./).first().waitFor();
   assert.equal(await label.inputValue(), "Teleop fuel");
 });
 

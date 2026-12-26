@@ -8,7 +8,7 @@ import { uuid } from "../../src/shared/text.ts";
 import type { Answer, FixField } from "../../src/shared/types.ts";
 import { publishNow, withEvent } from "../help/screens/event.ts";
 import {
-  AUTO, bumper, countAndSave, lookAtServer, named, open, openForm, press, reportsBy, shows, tap, TELEOP, TELEOP_ID, title, undo,
+  AUTO, begin, bumper, countAndSave, lookAtServer, named, open, openForm, press, reportsBy, shows, tap, TELEOP, TELEOP_ID, title, undo,
 } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 import { untilStored } from "../help/screens/storage.ts";
@@ -281,7 +281,7 @@ test("a report of another event takes no robots from the schedule of the active 
     await press(page, "Save change");
     await press(page, /^Q9 Ranking/);
     await press(page, "Correct this report");
-    assert.deepEqual(await page.locator(".robots .plate").allInnerTexts(), ["9978"]);
+    assert.deepEqual(await page.locator(".plate").allInnerTexts(), ["9978"]);
     await press(page, "Back");
     await sent();
   });
@@ -393,6 +393,26 @@ test("a form that was changed in another window says so, takes no tap for nothin
   await undo(page, "Teleop cycles 3");
   await tap(page, AUTO);
   await undo(page, "Auto cycles 1");
+  await end();
+});
+
+test("a ranking from an event that is not the chosen one any more keeps its robots, also when a second tap takes a place away", async () => {
+  const { page, end } = await begin(here);
+  await press(page, /^Q9 /);
+  await countAndSave(page, 1);
+  await press(page, "Q9");
+  await press(page, "1st, 9978");
+  await press(page, "Save report");
+  await withEvent(here, { name: "Another event" }, async () => {
+    await lookAtServer(page);
+    await page.getByText("Another event").waitFor();
+    await press(page, /^My reports/);
+    await page.locator(".reports a", { hasText: "Ranking" }).click();
+    await press(page, "Correct this report");
+    await press(page, "1st, 9978");
+    await press(page, "3rd, 9978");
+    assert.equal(await named(page, "3rd, 9978").getAttribute("aria-pressed"), "true");
+  });
   await end();
 });
 

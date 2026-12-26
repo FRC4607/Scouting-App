@@ -59,7 +59,7 @@ class Problem extends Error {}
 
 export async function runBackup(parts: BackupParts, stop?: AbortSignal): Promise<BackupState> {
   const { db, second } = parts, now = new Date(), at = now.toISOString(); // before the dump begins, because later work is not in it
-  const state: BackupState = { ...(await lastBackup(db, now)), triedAt: at };
+  const before = await lastBackup(db, now), state: BackupState = { ...before, triedAt: at };
   if (second && second.url !== state.place) { // another one than last time, so it has none of the photos yet
     await copyAllAgain(db);
     state.place = second.url;
@@ -74,6 +74,10 @@ export async function runBackup(parts: BackupParts, stop?: AbortSignal): Promise
     state.copiedAt = at;
     state.problem = null;
   } catch (e) {
+    if (stop?.aborted) { // the server ends, most likely for a new release. Nothing is wrong then, and the next one begins again at once
+      await saveSetting(db, "backup", before);
+      return before;
+    }
     const problem = e instanceof Problem ? e : new Problem("The backup stopped. The log of the server says why.", { cause: e });
     logProblem("The backup is not complete", problem.cause ?? problem.message);
     state.problem = problem.message;

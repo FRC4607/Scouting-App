@@ -16,5 +16,4 @@ function take({ target }: Event) {
 
 <style scoped>
 .key { position: relative; }
-.key:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 </style>

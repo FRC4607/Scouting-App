@@ -29,6 +29,8 @@
 :root {
   --words: "Atkinson Hyperlegible Next", Verdana, sans-serif;
   --display: "Saira", "Arial Narrow", sans-serif; /* numbers and titles */
+  --screen: 1060px; /* no screen is wider. On a large monitor it stands in the middle */
+  --form: 880px; /* and no form is wider than this */
 
   /* The alliances. They are not part of a look, because they mean something. */
   --red: #c4161c;
@@ -65,11 +67,14 @@ body {
 h1, h2, h3, h4, p { margin: 0; }
 h1, h2, h3 { font: 700 1.15em/1.2 var(--display); font-stretch: 112%; }
 h4 { font: 700 1em/1.3 var(--display); font-stretch: 112%; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
 a { color: inherit; }
 small { font-size: max(13px, .82em); color: var(--soft); }
 button, input, textarea, select { margin: 0; font: inherit; color: inherit; }
 button { user-select: none; -webkit-user-select: none; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+label:has(> .hidden-text:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; } /* the button that picks a file */
+summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
 
 /* Words only a screen reader reads. */
 .hidden-text {
@@ -94,7 +99,7 @@ button { user-select: none; -webkit-user-select: none; }
 .main {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   width: 100%; min-height: 54px; padding: 6px 14px;
-  border: var(--edge) solid color-mix(in srgb, var(--accent) 70%, var(--ink)); border-radius: var(--radius);
+  border: var(--edge) solid color-mix(in srgb, var(--accent) 50%, var(--ink)); border-radius: var(--radius); /* also a white one has an edge */
   background: var(--accent); color: var(--on-accent); font-size: 1.1em; font-weight: 750; line-height: 1.2;
   text-align: center; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation;
 }
@@ -183,7 +188,6 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
 
 /* One thing below the other, with a line between them. */
-.rows { margin: 0; padding: 0; list-style: none; }
 .rows > li { padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .rows > li:first-child { padding-top: 0; border-top: 0; }
 .rows > li:last-child { padding-bottom: 0; }
@@ -222,7 +226,7 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
 .tabs [aria-current] { color: var(--ink); box-shadow: inset 0 -4px 0 var(--accent), inset 0 -6px 0 var(--ink); }
 .tabs button:focus-visible { outline-offset: -4px; }
 
-.savebar { display: flex; gap: 8px; width: 100%; max-width: 880px; margin-inline: auto; padding: 8px 10px 10px; } /* as wide as the questions */
+.savebar { display: flex; gap: 8px; width: 100%; max-width: var(--form); margin-inline: auto; padding: 8px 10px 10px; }
 .savebar > * { flex: 1 1 0; min-width: 0; }
 
 /* A phone that lies on its side has room for little more than the big buttons. */

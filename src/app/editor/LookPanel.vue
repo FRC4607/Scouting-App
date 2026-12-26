@@ -36,7 +36,9 @@ const takeLogo = (picked: File) => run(async () => {
   const type = picked.type === "image/jpeg" ? picked.type : "image/png"; // nobody can see through a photo, and as a JPEG it stays sharp
   let picture: Blob = picked;
   for (let longest = LONGEST; ; longest *= 0.75) {
-    const bytes = await shrink(picture, longest, type).catch(() => { throw new Error("This browser cannot open that file as a picture. Pick a PNG or a JPEG."); });
+    const bytes = await shrink(picture, longest, type).catch(() => {
+      throw new Error("This browser cannot open that file as a picture. Pick a PNG or a JPEG.");
+    });
     const logo = "data:" + type + ";base64," + btoa(Array.from(new Uint8Array(bytes), byte => String.fromCharCode(byte)).join(""));
     if (logo.length <= LARGEST_LOGO) return change({ logo });
     picture = new Blob([bytes]);
@@ -46,7 +48,8 @@ const takeLogo = (picked: File) => run(async () => {
 /* ---------- colors and shapes ---------- */
 
 const COLORS = {
-  "#f2b45f": "Orange", "#ffd60a": "Yellow", "#1f7a4d": "Green", "#0b5cad": "Blue", "#7b4bb3": "Purple", "#c4161c": "Red", "#1b1814": "Black", "#ffffff": "White",
+  "#f2b45f": "Orange", "#ffd60a": "Yellow", "#1f7a4d": "Green", "#0b5cad": "Blue",
+  "#7b4bb3": "Purple", "#c4161c": "Red", "#1b1814": "Black", "#ffffff": "White",
 };
 const ALLIANCES: Record<string, string> = { "#c4161c": "red", "#0b5cad": "blue" }; // as in base.css
 const vars = computed(() => lookVars(look.value));
@@ -133,9 +136,12 @@ img { object-fit: contain; }
 
 .colors { display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; }
 .sample, .sample i, .colors button { forced-color-adjust: none; } /* here the color is what somebody wants to see, also in a contrast theme */
-.colors button, .other input { width: 46px; height: 46px; padding: 0; border: 2px solid var(--line); border-radius: calc(var(--radius) * .6); cursor: pointer; }
+.colors button, .other input {
+  width: 46px; height: 46px; padding: 0; border: 2px solid var(--line); border-radius: calc(var(--radius) * .6); cursor: pointer;
+}
 .other { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .other input { padding: 5px; background: none; font-size: 16px; }
 @media (forced-colors: active) { .colors [aria-pressed="true"] { outline: 3px solid Highlight; } }
-.main { cursor: default; }
+/* With a line around it, because the button of a dark look can be as white as this panel. */
+.main { cursor: default; box-shadow: 0 0 0 1px var(--line); }
 </style>

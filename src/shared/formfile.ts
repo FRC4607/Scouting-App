@@ -10,7 +10,8 @@ export interface FormFile {
 }
 
 /** Easy to read and to change in any editor. */
-export const fileText = ({ slug, base, doc }: Pick<DesignFile, "slug" | "base" | "doc">): string => JSON.stringify({ slug, base, doc }, null, 2) + "\n";
+export const fileText = ({ slug, base, doc }: Pick<DesignFile, "slug" | "base" | "doc">): string =>
+  JSON.stringify({ slug, base, doc }, null, 2) + "\n";
 
 /**
  * Takes the files of the editor, those of the command line, which hold only the form, and a version that a phone has handed back, as Setup

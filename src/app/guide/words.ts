@@ -14,14 +14,14 @@ export const DAYS: Record<string, string[]> = {
     "Make at least two admins in [Setup, Phones and admins]. The lead scout is one: only admins read whose phone a missing report is on.",
     "Change the forms Match and Pit for the new game, see Change a form. Add no others: result screens show the questions of these two.",
     "Let all scouts join. The address and the team code stand in [Setup, Scouts]. Two scouts called Avery need one letter more.",
-    "Let everybody fill in each form in the practice event. A new server begins with it, and nothing counts there. Then scout a video "
-      + "together: do the results say the same?",
+    "Let everybody fill in each form in the practice event. A new server begins with it, and nothing counts there. Then all scout the same "
+      + "robot of a video. Do their reports say the same? *All reports* in [Setup, Reports and tables] shows them below each other.",
     "Try one device of every kind, above all a Chromebook: save a report without signal, sign out of the device and sign in again. Is the "
       + "report still under [My reports]? If not, nobody signs out there before the app says *All sent*.",
   ],
   "A week before": [
     "When everybody has tried the app, load the event in [Setup, Event]. From then on everything counts. To try something more, go back to "
-      + "the practice event first.",
+      + "the practice event first, and choose the real one again right after that.",
     "The Blue Alliance does not know your event? *Type a new event by hand*. The schedule comes only on the first morning.",
     "Put right what [Setup] says on top. In [Setup, Safety], the last copy on the second machine should be from last night.",
   ],
@@ -62,11 +62,12 @@ export const DAYS: Record<string, string[]> = {
     "Under [Results], tap a title to sort the table of all teams, or a team to see its page. Teams with fewer than 3 matches stand last.",
     "Take a phone to the field. It has the results without signal too, and says how old they are. A laptop has no internet there.",
     "For a pick list of your own, save the *Files for a spreadsheet* in [Setup, Reports and tables].",
+    "Do you scout the playoffs too? Their schedule comes after the picks. Take devices without mobile data to a signal for it once more.",
   ],
   "In the evening": [
     "Open the app with signal on every device until it says *All sent*. If it says 1 not finished, finish that report under [My reports].",
     "[Setup, Phones and admins] says when every device was last seen. That should be this evening, with nothing waiting.",
-    "Correct the reports that need a look, type in the sheets of the day, and charge every device.",
+    "Correct the reports that need a look, and charge every device. Type in the sheets of the day, see The phones cannot be used at all.",
   ],
   "After the event": [
     "Wait for *All sent* on every device once more. Nobody has to delete anything: old reports go by themselves later.",
@@ -94,12 +95,15 @@ export const TROUBLE: Record<string, string> = {
     "Its scout opens it under [My reports] and taps *Correct this report*. A tap on the big number changes match and robot, and the scout "
       + "stands below the last page. An admin can correct every report in [Setup, Reports and tables].",
   "A robot did not come to its match": "Go to the last page of the form and tap *It did not play*.",
+  "A match is played again":
+    "Each of its scouts opens the first report under [My reports], taps *Take it back* and starts a new one with *Different match or robot*. "
+      + "Otherwise the counts go on from the first time.",
   "A report should not count": "Its scout opens it under [My reports] and taps *Take it back*. An admin taps *Leave this report out*.",
   "Two scouts have reported the same robot":
     "They count as one match, and the event board names them. Is one about another robot? Correct it.",
   "Reports are in the wrong event":
     "Their device had no signal when the event changed. Tap the line about them on top of [Setup], and move all of them with one button. "
-      + "Then the event board says which ones have a wrong team number.",
+      + "Then the event board says which ones have a wrong team number or alliance.",
   "Matches are missing or wrong": "*Refresh now* in [Setup, Event] gets them again. *Change by hand* puts single ones right.",
   "A form has a mistake": "Correct it and publish it again, or go back to the version before under *History*. Reports on both count.",
   "Something has to be changed on a shared tablet": "*Make it an admin* in [Setup, Phones and admins] gives it the rights for two hours.",
@@ -107,10 +111,13 @@ export const TROUBLE: Record<string, string> = {
     "Go on scouting. The update comes by itself, and then *Update now* stands on the first screen. When the server went back to an older "
       + "version, the words can stay for a while, and nobody has to do anything.",
   "The app looks broken on one phone": "Close it and open it again. Never delete the app or its data, or you delete what is not sent.",
-  "A phone is lost or broken": "What it has sent is safe. Remove it in [Setup, Phones and admins], and go on with another one or a sheet.",
+  "A phone is lost or broken":
+    "What it has sent is safe, and the event board says what is missing. Remove it in [Setup, Phones and admins], and go on with another one "
+      + "or a sheet.",
   "The phones cannot be used at all":
     "Write on the printed sheets, on every sheet the name of its scout. Somebody types them in later, one scout after the other: "
-      + "*Change name* under [My reports], and then *Different match or robot* for each sheet. The counts can be typed on the last page.",
+      + "*Change name* under [My reports], and then *Different match or robot* for each sheet. The counts can be typed on the last page. At "
+      + "the end the phone gets the name of its own scout again.",
   "The server does not answer, or its disk is full":
     "Tell the person who looks after it. Phones go on without the server for the whole event. Nobody puts a backup back because something "
       + "looks odd: every report is still on the phone that made it.",

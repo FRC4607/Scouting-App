@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Page, Response } from "playwright-core";
 import { designFile, liveDesigns, moveUp } from "../../src/server/db/designs.ts";
-import { addEdits, makeDesign } from "../../src/server/db/drafts.ts";
+import { addEdits, makeDesign, throwAway } from "../../src/server/db/drafts.ts";
 import { publish } from "../../src/server/db/publish.ts";
 import type { Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
@@ -129,7 +129,7 @@ test("when somebody else has published all of it already, it says so, and there 
 
 test("without a match on the field nobody is warned, and nobody warns about a look or a screen", async () => {
   const { page: other } = await sheetWith([{ do: "set", part: "", key: "accent", to: "#336699" }], "look");
-  assert.deepEqual(await changes(other), ["Changed | Button color | Saved answers stay as they are."]);
+  assert.deepEqual(await changes(other), ["Changed | the button color | Saved answers stay as they are."]);
   assert.equal(await sheet(other).getByText("is being played now").count(), 0);
   await sheet(other).getByText("Admins read it under History.").waitFor();
   await button(other, "Publish version 2").click();
@@ -148,7 +148,7 @@ test("a second note on the same day begins with the first one, because scouts st
   await here.db.query("alter table app.design_versions disable trigger all; update app.design_versions set note = 'Nine new questions' where number = 2");
   const { page } = await sheetWith([add("Fouls")]);
   assert.equal(await note(page).inputValue(), "Nine new questions. Added Fouls.", "and goes on with what is new now");
-  await sheet(page).getByText("They still read what stands there from version 2.").waitFor();
+  await sheet(page).getByText("They still read the note of version 2.").waitFor();
   await note(page).fill("");
   assert.equal(await note(page).inputValue(), "", "whoever wants it empty can have it empty");
   await page.context().close();
@@ -281,6 +281,24 @@ test("two quick taps on Different question make one new question, and press noth
   await page.context().close();
 });
 
+test("whoever closes the sheet before the server has answered goes on typing without a break", async () => {
+  const { page } = await sheetWith([rename(DRIVER_ID, "Driver skill")]), slow = Promise.withResolvers<void>();
+  let looks = 0;
+  await page.route("**/api/admin/designs/match", async route => { await slow.promise; await route.continue(); looks++; });
+  await answer(page, "Different question, Driver skill").click();
+  await page.keyboard.press("Escape");
+  await sheet(page).waitFor({ state: "detached" });
+  await page.waitForFunction(() => !document.querySelector(".rests[inert]"));
+  await page.locator("#item-" + AUTO_ID).click();
+  const label = page.getByRole("textbox", { name: "Label" });
+  await label.click();
+  slow.resolve();
+  await until(async () => looks > 1, "the second look, after the new question is there");
+  await page.waitForTimeout(700); // it would rest and go to the title now
+  assert.ok(await label.evaluate(box => box === document.activeElement));
+  await page.context().close();
+});
+
 test("when two admins say at the same moment that it is a different question, there is one, with what each of them has done", async () => {
   const { page: sam } = await sheetWith([rename(DRIVER_ID, "Driver skill")]), { page: priya } = await sheetWith([], "match", { name: "Priya" });
   await priyaMakes({ do: "set", part: DRIVER_ID, key: "help", to: "Also when it broke down" }); // both sheets are open already
@@ -333,6 +351,19 @@ test("a publish by somebody else in between stops this one: the list is new, not
   await isLive(page, 3);
   const live = (await designOf("match")).live.doc as FormDoc;
   assert.ok(itemCalled(live, "Fouls") && itemCalled(live, "Drops"));
+  await page.context().close();
+});
+
+test("a form that somebody throws away while its sheet is open does not go live in the place of the next one with that name", async () => {
+  const items = [counter("q_climb1", "Climbs")], pages = [{ id: "p_climb001", title: "Climb", items }];
+  const climb = () => makeDesign(here.db, { doc: { kind: "form", title: "Climb", about: "robot", pages } }, "Priya");
+  const slug = await climb(), { page } = await sheetWith([], slug);
+  await sheet(page).getByText("Priya worked on it too, the last time just now.").waitFor();
+  await throwAway(here.db, slug);
+  assert.equal(await climb(), slug);
+  await button(page, "Publish version 1").click();
+  await page.getByText("This form or screen is not there any more. Another one has its place now.").waitFor();
+  assert.equal((await designFile(here.db, slug))!.base, null);
   await page.context().close();
 });
 

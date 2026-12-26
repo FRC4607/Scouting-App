@@ -1,6 +1,6 @@
 // What the buttons of the editor make: new parts, and the changes that put them in their place. Everything new gets an id of its own.
 import { checkSetting, MOST_BIG } from "../../shared/check.ts";
-import { anew, partIn, type Edit, type Place } from "../../shared/draft.ts";
+import { anew, partIn, type Edit, type Spot } from "../../shared/draft.ts";
 import { shownOn, type Question } from "../../shared/results.ts";
 import { newId } from "../../shared/text.ts";
 import type { About, Asked, Doc, FormDoc, FormPage, Item, Option, PageDoc } from "../../shared/types.ts";
@@ -31,7 +31,7 @@ export function newItem(type: string, doc: Doc, questions: Question[], isBig = f
 /** What stands on the canvas and in the empty box as long as nobody has typed a label. */
 export const placeholderOf = ({ type }: Item): string => "New " + (widgets.get(type)?.name ?? type).toLowerCase();
 export const newPage = (title = ""): FormPage => ({ id: newId("p"), title, items: [] });
-export const newOption = (label: string): Option => ({ id: newId("o"), label });
+const newOption = (label: string): Option => ({ id: newId("o"), label });
 
 const REPORTS: Record<About, string> = { robot: "One robot in a match", team: "One team in the pits", match: "A whole match" };
 const SCREENS: Record<PageDoc["about"], string> = { team: "One team", event: "All teams" };
@@ -60,7 +60,7 @@ export function whyNotBig({ items }: FormPage): string {
 }
 
 /** Below the picked item, or at the end of the open page. */
-export function placeFor(doc: Doc, below: string | null, page: string): Place {
+export function placeFor(doc: Doc, below: string | null, page: string): Spot {
   const found = below ? partIn(doc, below) : null;
   if (found) return { home: found.home, after: found.part.id };
   const items = doc.kind === "form" ? pageOf(doc, page)?.items ?? [] : doc.kind === "page" ? doc.items : [];
@@ -69,7 +69,7 @@ export function placeFor(doc: Doc, below: string | null, page: string): Place {
 
 /* ---------- changes ---------- */
 
-export const add = (value: Item | FormPage | Option, place: Place): Action => ({ edits: [{ do: "add", value, ...place }], id: value.id });
+export const add = (value: Item | FormPage | Option, place: Spot): Action => ({ edits: [{ do: "add", value, ...place }], id: value.id });
 
 /** One place up or down in its list. Nothing when it stands at the end already. */
 export function moveBy(doc: Doc, id: string, by: 1 | -1): Edit[] {
@@ -114,7 +114,7 @@ export const showQuestion = ({ id, type }: Item, setting: string, question: stri
 ];
 
 /** Where an option goes: one that was offered before back to its place, because tables sort by this list, and a new one to the end. */
-export function placeIn({ id, options = [] }: Item, option: Option, asked: Asked[]): Place {
+export function placeIn({ id, options = [] }: Item, option: Option, asked: Asked[]): Spot {
   const all = asked.find(q => q.id === id)?.options ?? [], at = all.findIndex(old => old.id === option.id);
   const before = at < 0 ? options.at(-1) : all.slice(0, at).findLast(old => options.some(one => one.id === old.id));
   return { home: id, after: before?.id ?? null };
@@ -134,7 +134,8 @@ export function heirOf(doc: FormDoc, id: string): FormPage | null {
 /** With an heir its questions move there, else they are taken off as well. */
 export function removePage(doc: FormDoc, id: string, heir: FormPage | null): Edit[] {
   const items = doc.pages.find(page => page.id === id)!.items, last = heir?.items.at(-1)?.id ?? null;
-  const each = items.map(({ id }, n): Edit => (heir ? { do: "move", part: id, home: heir.id, after: items[n - 1]?.id ?? last } : { do: "remove", part: id }));
+  const each = items.map(({ id }, n): Edit => (heir
+    ? { do: "move", part: id, home: heir.id, after: items[n - 1]?.id ?? last } : { do: "remove", part: id }));
   return [...each, { do: "remove", part: id }];
 }
 

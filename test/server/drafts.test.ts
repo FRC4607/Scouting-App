@@ -1,7 +1,7 @@
 // Drafts: every change is a row of its own, so two admins can work on one form, and a lost answer or a repeat does no harm.
 import assert from "node:assert/strict";
 import type { Bundle, DesignFile, Draft, Named, Status } from "../../src/shared/api.ts";
-import { anewDoc, replay, type Edit, type Sent } from "../../src/shared/draft.ts";
+import { anewDoc, editsTo, replay, type Edit, type Sent } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import { newId } from "../../src/shared/text.ts";
 import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
@@ -80,6 +80,16 @@ onBoth("a value that no setting can hold is refused, and one that lies in a draf
   assert.deepEqual((await send(boss, "match", words, change(null))).body.edits!.map(({ edit }) => edit.id)[0], words.id);
 });
 
+onBoth("no setting is called like something that every object has, because nobody could throw that change away again", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), { id, live } = await design("match"), { id: part } = itemByColumn(live.doc as FormDoc, "auto_cycles");
+  const wrong = ["constructor", "toString", "__proto__"].map(name => sent({ do: "set", part, key: "set." + name, to: 5 }));
+  for (const edit of wrong) await send(boss, "match", edit);
+  assert.deepEqual((await open(boss, "match")).edits, []);
+  for (const edit of wrong) await db.query("insert into app.draft_edits (design, edit, by) values ($1, $2, 'Zelda')", [id, JSON.stringify(edit)]);
+  const file = await open(boss, "match");
+  assert.deepEqual([file.edits, editsTo(shown(file), live.doc)], [[], []], "nor does one count that lies in a draft from before");
+});
+
 onBoth("the server takes no change that no person can have made", async db => {
   const { admin } = await makeApp(db), boss = await admin(), many = (n: number) => Array.from({ length: n }, (_, k) => add("Question " + k)), note = "x".repeat(1_900_000);
   for (const edits of [many(501), [{ ...add("Fouls"), note }], [{ ...add("Fouls"), do: "constructor" }], [sent({ do: "set", part: "", key: "title", to: note })]])
@@ -112,6 +122,18 @@ onBoth("a draft with too many changes says so, and can still be thrown away or p
   const file = await open(boss, "match");
   const done = await publish(boss, "match", { doc: shown(file), base: live.id, same: [], note: "", edits: file.edits.map(({ edit }) => edit.id) });
   assert.deepEqual([done.status, (await open(boss, "match")).edits], [200, []]);
+});
+
+onBoth("many drafts together have a limit too, or a few minutes with a lent tablet would keep the server busy at every look at Setup", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), { id, live } = await design("pit"), climb = { kind: "form", title: "Climb", about: "robot", pages: [] };
+  await db.query(`insert into app.draft_edits (design, edit, by) select $1, jsonb_build_object('id', 'e_' || md5(n::text), 'do', 'set', 'part', '', 'key', 'title', 'to', 'Pit'), 'Sam' from generate_series(1, 19999) n`, [id]);
+  const fouls = add("Fouls"), part = (fouls as { value: Item }).value.id;
+  assert.equal((await send(boss, "match", fouls)).status, 200);
+  const { status, body } = await send(boss, "match", add("Penalties")), more = await boss.call("POST", "/api/admin/designs", { doc: climb });
+  assert.deepEqual([status, body, more.status], [400, { error: "There are too many changes that nobody has published. Publish some of them, or throw them away under History." }, 409]);
+  assert.deepEqual((await send(boss, "match", sent({ do: "remove", part }))).body.edits, [], "to throw one away always works");
+  await publish(boss, "pit", { doc: live.doc, base: live.id, same: [], note: "", edits: (await open(boss, "pit")).edits.map(({ edit }) => edit.id) });
+  assert.deepEqual([(await send(boss, "match", add("Penalties"))).status, (await boss.call("POST", "/api/admin/designs", { doc: climb })).status], [200, 200]);
 });
 
 onBoth("nobody can begin so many forms that Setup would take minutes to open", async db => {
@@ -200,15 +222,19 @@ onBoth("a change whose answer got lost is not made again after somebody has publ
   assert.ok(itemByColumn(shown(await open(sam, "match")) as FormDoc, "driver_rank"));
 });
 
-onBoth("a change to a form that was thrown away never lands in another one with the same short name", async db => {
+onBoth("a change to a form that was thrown away never lands in another one with the same short name, and neither does a publish", async db => {
   const { admin } = await makeApp(db), boss = await admin(), address = "/api/admin/designs/climb";
-  const make = () => boss.call("POST", "/api/admin/designs", { doc: { kind: "form", title: "Climb", about: "robot", pages: [] } });
+  const doc: FormDoc = { kind: "form", title: "Climb", about: "robot", pages: [{ id: "p_climb", title: "Climb", items: [counter("q_climb1", "Climbs")] }] };
+  const make = () => boss.call("POST", "/api/admin/designs", { doc });
   await make();
   const { id } = await open(boss, "climb"), rename = sent({ do: "set", part: "", key: "title", to: "Hang" });
   await boss.call("DELETE", address);
   await make();
   assert.equal((await boss.call("POST", address + "/edits", { edits: [rename], design: id })).status, 404);
   assert.equal((shown(await open(boss, "climb")) as FormDoc).title, "Climb");
+  const wish = { doc: { ...doc, title: "Hang" }, base: null, same: [], note: "" };
+  assert.equal((await publish(boss, "climb", { ...wish, design: id })).status, 404);
+  assert.equal((await publish(boss, "climb", { ...wish, design: (await open(boss, "climb")).id })).body.number, 1);
 });
 
 onBoth("an editor that knows the last change is not sent the whole draft again", async db => {

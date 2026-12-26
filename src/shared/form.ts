@@ -1,16 +1,18 @@
 // Rules about forms: which questions are in one, how a report starts, does an answer fit. What stops a form from going live is in check.ts.
 import { widgets } from "../widgets/index.ts";
-import type { Effect } from "../widgets/widget.ts";
+import type { Effect, Setting } from "../widgets/widget.ts";
 import { isEmpty, isNA, kinds, type Given } from "./answers.ts";
 import type { Answer, Answers, Asked, Doc, FormDoc, FormPage, Item, Kind, Version } from "./types.ts";
 
 export const itemsOf = (doc: FormDoc): Item[] => doc.pages.flatMap(p => p.items);
 export const kindOf = (item: Item): Kind | null => widgets.get(item.type)?.kind ?? null;
 export const questionsOf = (doc: FormDoc): Item[] => itemsOf(doc).filter(i => kindOf(i) !== null);
+/** What can be set about an item of this type. Nothing when this app does not know it. */
+export const settingsList = (type: string): Setting[] => widgets.get(type)?.settings ?? [];
 /** The settings of an item, all of them or those with one effect. A form leaves out what nobody touched, and then the start value counts. */
-export function settingsOf(item: Item, effect?: Effect): Record<string, any> {
-  const those = (widgets.get(item.type)?.settings ?? []).filter(s => !effect || s.effect === effect);
-  return Object.fromEntries(those.map(s => [s.id, item.set[s.id] ?? s.start]));
+export function settingsOf({ type, set }: Item, effect?: Effect): Record<string, any> {
+  const those = settingsList(type).filter(s => !effect || s.effect === effect);
+  return Object.fromEntries(those.map(s => [s.id, set[s.id] ?? s.start]));
 }
 /**
  * What people call it. A tile without words of its own has those of the question it shows, also after those have changed.
@@ -18,7 +20,8 @@ export function settingsOf(item: Item, effect?: Effect): Record<string, any> {
  */
 export function nameOf({ label, type, set }: Item, asked: { id: string; ids?: string[]; label: string }[]): string {
   const widget = widgets.get(type), shows = widget?.settings.find(setting => setting.is === "question" && set[setting.id]);
-  return label.trim() || (shows && asked.find(({ id, ids = [id] }) => ids.includes(set[shows.id]))?.label) || widget?.name || type;
+  const question = shows && asked.find(({ id, ids = [id] }) => ids.includes(set[shows.id]))?.label;
+  return label.trim() || (question && (widget?.title?.(question) ?? question)) || widget?.name || type;
 }
 /** Widget types an app must know to draw this. */
 export function needs(doc: Doc): string[] {
@@ -96,10 +99,13 @@ export function askedIn(versions: Version<FormDoc>[]): Asked[] {
 }
 
 /** Names that already mean something in the tables. */
-const RESERVED = ["report", "report_id", "event", "match", "team", "alliance", "seat", "scout", "outcome", "form", "form_version", "saved_at", "received_at", "not_tapped"];
+const RESERVED = [
+  "report", "report_id", "event", "match", "team", "alliance", "seat", "scout", "outcome", "form", "form_version", "saved_at",
+  "received_at", "not_tapped",
+];
 /** "Auto cycles" becomes auto_cycles, and "Équipe" equipe. */
-export const slug = (label: string, otherwise = "question") => label.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "_")
-  .replace(/^_+|_+$/g, "").replace(/^(?=[0-9])/, "q").slice(0, 40).replace(/_+$/, "") || otherwise;
+export const slug = (label: string, otherwise = "question") => label.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "")
+  .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(?=[0-9])/, "q").slice(0, 40).replace(/_+$/, "") || otherwise;
 
 /** Gives every new question its permanent column name. PostgreSQL cuts names at 63 characters, so they are kept much shorter. */
 export function nameColumns(doc: FormDoc, asked: Asked[]): FormDoc {

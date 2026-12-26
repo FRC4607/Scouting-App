@@ -25,7 +25,7 @@ const page = computed((): FormPage =>
 provide(ON_PAGE, {
   get page() { return doc; },
   get results() { return results; },
-  get team() { return doc.about === "team" ? team : null; },
+  get team() { return team; },
   get coverage() { return coverage; },
   get phones() { return phones.value; },
   get seats() { return bundle.value?.seats ?? {}; },

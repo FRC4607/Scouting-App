@@ -58,9 +58,9 @@ const hint = computed(() => (planned && planned !== team ? "Schedule says " + pl
 .name { flex-basis: 100%; contain: inline-size; font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hint { flex: 1 1 min-content; font-size: max(13px, .82em); line-height: 1.15; }
 
-/* The back button. */
+/* The back button. It lies over the empty space above the number, which is high with large letters and would take the taps. */
 :slotted(button), :slotted(a) {
-  display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-inline-start: -10px; padding: 0;
+  position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-inline-start: -10px; padding: 0;
   border: 0; background: none; color: inherit; cursor: pointer;
 }
 

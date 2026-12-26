@@ -22,11 +22,14 @@ interface Line {
 export const said = ref<Line | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** Good news goes away by itself. */
+/**
+ * Good news goes away by itself. On a form it stays until the scout goes on, because the buttons stand right above it: they would move, and
+ * a finger that counts would hit the wrong one.
+ */
 export function say(text: string): void {
   clearTimeout(timer);
   said.value = { text, isProblem: false, screen: path.value };
-  timer = setTimeout(hush, 6000);
+  if (!path.value.startsWith("/fill/")) timer = setTimeout(hush, 6000);
 }
 /** A problem stays until the scout tries something else. */
 export function complain(problem: unknown): void {

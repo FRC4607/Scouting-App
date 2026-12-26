@@ -72,7 +72,7 @@ async function bringBackPhotos({ db, data, second }: BackupParts): Promise<Pick<
   const out = { photosBack: 0, photosMissing: 0 };
   makePhotoFolder(data);
   for (const { id, sha256, bytes } of await allPhotos(db)) {
-    if (hasPhoto(data, id, bytes)) continue;
+    if (await hasPhoto(data, id, bytes)) continue;
     const copy = second && (await getFile(second, "photos/" + id + ".jpg", bytes).catch(() => null));
     if (copy && fingerprint(copy) === sha256) {
       await writeSafely(photoFile(data, id), copy);

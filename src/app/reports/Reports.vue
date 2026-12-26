@@ -1,18 +1,18 @@
 <script setup lang="ts">
 // All reports of an event, for admins: to find a wrong one, to see which ones need a look, and to move those that lie in the wrong event.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { cell } from "../../shared/answers.ts";
 import type { ReportLine } from "../../shared/api.ts";
-import { beganAt, matchName, seatName, sideOf } from "../../shared/schedule.ts";
+import { matchName, seatName, sideOf, straysFrom } from "../../shared/schedule.ts";
 import { count, list } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
 import { noEvent, teamName, titleOf } from "../common/lookup.ts";
-import { rest } from "../common/rest.ts";
+import { rest, restHere } from "../common/rest.ts";
 import { say, sentenceOf } from "../common/said.ts";
 import ScreenHead from "../common/ScreenHead.vue";
 import { keepFresh, now, status } from "../common/status.ts";
 import { moment } from "../common/times.ts";
-import { tryAgain } from "../common/work.ts";
+import { focusOn, tryAgain } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle, matchForm } from "../phone/bundle.ts";
 import { refreshResults, results } from "../results/data.ts";
@@ -80,16 +80,21 @@ function answersOf({ id, form, outcome }: ReportLine): { label: string; says: st
   return row ? first.map(q => ({ label: q.label, says: cell(row.answers[q.id], q) })) : [];
 }
 
+/** A button that finds nothing any more goes away as soon as it is let go, and the keyboard goes to the title then. */
+function pick(only: typeof view.only) {
+  view.only = view.only === only ? "" : only;
+  void focusOn(() => (document.activeElement === document.body ? document.querySelector("h1") : null));
+}
+
 /** With a finger the key for searching closes the keyboard, which lies over what was found. */
 function closeKeyboard(event: KeyboardEvent) {
   if (matchMedia("(pointer: coarse)").matches) (event.target as HTMLElement).blur();
 }
 
 /** The button goes away with the tap, so the keyboard goes on at the first line that was not there before. */
-async function showAll() {
+function showAll() {
   view.isWhole = true;
-  await nextTick();
-  body.value!.querySelectorAll<HTMLElement>("li a")[FIRST]?.focus();
+  void focusOn(() => body.value!.querySelectorAll<HTMLElement>("li a")[FIRST]);
 }
 
 /* ---------- the way back from a report ---------- */
@@ -105,20 +110,24 @@ onBeforeUnmount(() => {
 
 /* ---------- the wrong event ---------- */
 
-/** Saved since the active event has begun, and yet in another one: nobody had chosen the event in the morning. They are the newest ones. */
+/**
+ * Saved since the active event has begun, and yet in another one: nobody had chosen the event in the morning. They are the newest ones. The
+ * server has the same rule for Setup, see countStrays() in src/server/db/reports.ts.
+ */
 const strays = computed(() => {
-  const now = active.value, isWrong = now && !now.practice && now.key !== event.value;
-  return isWrong ? found.value.filter(({ savedAt }) => Date.parse(savedAt) >= beganAt(now)) : [];
+  const now = active.value, hasMatches = now?.matches.length || results.value.rows.some(({ match }) => match);
+  if (!now || now.practice || now.key === event.value) return [];
+  return found.value.filter(({ savedAt, match }) => (hasMatches || !match) && Date.parse(savedAt) >= straysFrom(now, match !== null));
 });
 async function move() {
-  const { key, name } = active.value!, those = strays.value;
+  const { key, name } = active.value!, those = strays.value, restNow = restHere();
   try {
     for (const { id, savedIn } of those) await sendFix(newFix(id, "event", key, savedIn));
   } finally {
     await load(); // when the signal was lost halfway, the rest is still offered
   }
   say(count(those.length, "report is", "reports are") + " in " + name + " now.");
-  void rest();
+  restNow();
 }
 </script>
 
@@ -150,7 +159,7 @@ async function move() {
           <template v-for="[only, words, is] in PICKS" :key="only">
             <button
               v-if="lines.some(is) || view.only === only" type="button" class="key" :aria-pressed="view.only === only"
-              @click="view.only = view.only === only ? '' : only"
+              @click="pick(only)"
             >
               {{ words }} ({{ lines.filter(is).length }})
             </button>
@@ -199,7 +208,7 @@ async function move() {
 </template>
 
 <style scoped>
-.parts { width: 100%; max-width: 1060px; margin-inline: auto; padding: 4px 10px 14px; }
+.parts { width: 100%; max-width: var(--screen); margin-inline: auto; padding: 4px 10px 14px; }
 .top { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .top .labeled { flex: 1 1 200px; min-width: 0; }
 .keys:empty { display: none; }

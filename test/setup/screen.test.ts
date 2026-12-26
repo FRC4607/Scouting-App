@@ -291,3 +291,16 @@ test("the links to the parts and the lines on top lead to the right title withou
   assert.equal(page.url(), address);
   await page.context().close();
 });
+
+test("when the server stops answering, the line about it on top moves nothing that somebody looks at further down", async () => {
+  const page = await here.admin(), place = page.getByRole("link", { name: "All reports", exact: true }), top = () => place.evaluate(link => link.getBoundingClientRect().top);
+  await place.evaluate(link => link.scrollIntoView({ block: "center" }));
+  const before = await top();
+  await page.route("**/api/admin/status", route => route.abort());
+  await page.evaluate(() => { dispatchEvent(new Event("online")); });
+  await page.getByText(/This page shows how it was at/).waitFor();
+  await page.waitForTimeout(100);
+  const moved = Math.round((await top()) - before);
+  assert.ok(Math.abs(moved) <= 1, moved + " px");
+  await page.context().close();
+});

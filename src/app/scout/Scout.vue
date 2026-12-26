@@ -2,7 +2,7 @@
 // The first screen: what comes next, what is not finished yet, and the ways to everything else.
 import { computed, ref } from "vue";
 import type { Design } from "../../shared/api.ts";
-import { beganAt, isOver } from "../../shared/schedule.ts";
+import { beganAt, DAY, isOver } from "../../shared/schedule.ts";
 import { list } from "../../shared/text.ts";
 import { aboutOf, noEvent, titleOf } from "../common/lookup.ts";
 import PlacePicker from "../common/PlacePicker.vue";
@@ -14,30 +14,34 @@ import { attempt } from "../common/said.ts";
 import ScreenHead from "../common/ScreenHead.vue";
 import Sheet from "../common/Sheet.vue";
 import { dateOf } from "../common/times.ts";
-import { bundle, gotAt, matchForm, online, outdated } from "../phone/bundle.ts";
+import { bundle, gotAt, matchForm, online, outdated, phoneTime } from "../phone/bundle.ts";
 import { kept, type Place } from "../phone/queue.ts";
 import { updateNow, updateReady, updating } from "../phone/update.ts";
-import { nextDraft, now } from "./next.ts";
+import { nextDraft } from "./next.ts";
 import NextMatch from "./NextMatch.vue";
 import OtherForms from "./OtherForms.vue";
 
 const event = computed(() => bundle.value?.event);
-const isPast = computed(() => !!event.value && isOver(event.value, now.value));
+const isPast = computed(() => !!event.value && isOver(event.value, phoneTime.value));
 const unfinished = computed(() => kept.value.filter(k => k.draft && k !== nextDraft.value));
 const missing = computed(() => points.value.filter(point => point.matters && !point.isDone));
 
-const DAY = 24 * 60 * 60 * 1000;
-/** "Saturday, March 13", as long as the event has not begun. Without a schedule that is at midnight here, and not in Greenwich. */
+/**
+ * "Saturday, March 13", as long as the event has not begun. The time of a match says more than the first day, which is a wrong one in the
+ * evening for the event of development. Without a schedule the event begins at midnight here, and not in Greenwich.
+ */
 const begins = computed(() => {
-  const at = event.value ? Math.max(beganAt(event.value), dateOf(event.value.starts).getTime()) : 0;
-  return now.value < at && new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  if (!event.value) return "";
+  const { starts, matches } = event.value, hasTimes = matches.some(({ time }) => time);
+  const at = hasTimes ? beganAt(event.value) : dateOf(starts).getTime();
+  return phoneTime.value < at && new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 });
 /**
  * Whoever has filled in a form all day does not look for a new question, and would save its No without having seen it. A tablet can get the
  * form long after it was published, so the day begins when it is here. It ends with the first report on it.
  */
-const changed = computed(() => (bundle.value?.designs ?? []).filter(({ kind, live }) =>
-  kind === "form" && live.number > 1 && now.value - gotAt(live) < DAY && !kept.value.some(({ report }) => report?.version === live.id)));
+const changed = computed(() => (bundle.value?.designs ?? []).filter(({ kind, live }) => kind === "form" && live.number > 1
+  && phoneTime.value - gotAt(live) < DAY && !kept.value.some(({ report }) => report?.version === live.id)));
 
 /* ---------- starting ---------- */
 
@@ -109,9 +113,12 @@ function startChosen(place: Place) {
 </template>
 
 <style scoped>
-.event { width: 100%; max-width: 1060px; margin-inline: auto; padding: 0 12px; color: var(--soft); }
+.event { width: 100%; max-width: var(--screen); margin-inline: auto; padding: 0 12px; color: var(--soft); }
 .notice { color: var(--ink); font-weight: 650; }
-.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: 100%; max-width: 1060px; margin-inline: auto; padding: 10px; }
+.columns {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: 100%; max-width: var(--screen); margin-inline: auto;
+  padding: 10px;
+}
 .columns > div { display: flex; flex-direction: column; gap: 10px; }
 .columns > div:empty { display: none; }
 section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }

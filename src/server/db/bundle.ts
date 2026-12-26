@@ -32,6 +32,7 @@ export async function bundleFor(db: Sql, me: Me): Promise<Bundle> {
 }
 
 type Listed = Pick<Hello, "reports" | "photos" | "versions">;
+const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(row => [row.id, row]));
 
 /**
  * The phone lists what it holds, the server says what it does not have. One rule for a lost answer, a lost photo and a restored backup.
@@ -40,25 +41,26 @@ type Listed = Pick<Hello, "reports" | "photos" | "versions">;
  */
 export async function lacking(db: Sql, hello: Listed, installation: string, data: string): Promise<HelloReply["lacks"]> {
   const ids = hello.reports.map(r => r.id);
-  const reports = await db.query("select id, revision, hash from app.reports where id = any($1::text[])", [ids]);
-  const versions = await db.query("select id from app.design_versions where id = any($1::text[])", [hello.versions]);
+  const reports = byId(await db.query<Held>("select id, revision, hash from app.reports where id = any($1::text[])", [ids]));
+  const versions = byId(await db.query<{ id: string }>("select id from app.design_versions where id = any($1::text[])", [hello.versions]));
   const aside = await db.query("select key, hash from app.set_aside where key = any($1::text[]) and installation = $2",
     [[...ids, ...hello.versions], installation]);
-  const photos = await photosById(db, hello.photos.map(p => p.id));
+  const isAside = new Set(aside.flatMap(({ key, hash }) => [key, key + " " + hash]));
+  const photos = byId(await photosById(db, hello.photos.map(p => p.id)));
 
   const hasReport = ({ id, revision, hash }: Held) => {
-    const here = reports.find(r => r.id === id), isNewer = here && here.revision > revision;
+    const here = reports.get(id), isNewer = here && here.revision > revision;
     const isSame = here && here.revision === revision && here.hash === hash;
-    return isNewer || isSame || aside.some(a => a.key === id && a.hash === hash);
+    return isNewer || isSame || isAside.has(id + " " + hash);
   };
-  const hasPicture = ({ id, sha256 }: HeldPhoto) => {
-    const here = photos.find(p => p.id === id);
+  const hasPicture = async ({ id, sha256 }: HeldPhoto) => {
+    const here = photos.get(id);
     return here?.sha256 === sha256 && hasPhoto(data, id, here.bytes); // the file can be gone although the database knows it
   };
-  const hasVersion = (id: string) => versions.some(v => v.id === id) || aside.some(a => a.key === id);
+  const pictures = await Promise.all(hello.photos.map(hasPicture));
   return {
     reports: hello.reports.filter(r => !hasReport(r)).map(r => r.id),
-    photos: hello.photos.filter(p => !hasPicture(p)).map(p => p.id),
-    versions: hello.versions.filter(id => !hasVersion(id)),
+    photos: hello.photos.filter((_, n) => !pictures[n]).map(p => p.id),
+    versions: hello.versions.filter(id => !versions.has(id) && !isAside.has(id)),
   };
 }

@@ -117,6 +117,25 @@ test("a report with nine photos is saved without signal, waits, and arrives with
   await end();
 });
 
+test("a photo for a form that another window has saved is not taken for nothing: the phone says so at once and opens the report again", async () => {
+  const { page, end } = await inThePits(), other = await page.context().newPage(), [picture] = await pictures(page, 1, 800, 600);
+  await press(page, "9985 Granite Gears, to do");
+  await press(page, "Java, Programming language");
+  await press(page, "Photos");
+  await other.goto(page.url());
+  await press(other, "Save report");
+  await press(other, "Save without it");
+  await choose(page, "Drivetrain", [picture!]);
+  await shows(page, "dialog", "This form is already closed. Open the report again to change it. Open it again");
+  await press(page, "Open it again");
+  await page.locator("dialog").waitFor({ state: "detached" });
+  await press(page, "Correct this report");
+  await press(page, "Photos");
+  await choose(page, "Drivetrain", [picture!]);
+  await page.locator("img[alt='photo 1, Drivetrain']").waitFor();
+  await end();
+});
+
 test("Save waits for all photos of one question, although they are made smaller one after the other", async () => {
   const { page, name, end } = await inThePits();
   const files = [...(await pictures(page, 2, 800, 600)), ...(await pictures(page, 1, 8000, 6000))]; // the last one takes much longer

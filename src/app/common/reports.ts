@@ -6,7 +6,7 @@ import { begin, change, keepDraft, kept, versionOf, type Kept, type Place } from
 import { read, write } from "../phone/store.ts";
 import { go, path } from "../route.ts";
 import { aboutOf } from "./lookup.ts";
-import { say } from "./said.ts";
+import { hush, say } from "./said.ts";
 
 type FormId = Pick<Design, "id">; // a report can belong to a form that is not live any more
 
@@ -23,7 +23,7 @@ const ABOUT: Record<About, string> = { robot: "robot in this match", team: "team
 /** Two reports about one robot in one match count once in the end, but most of the time the second one is a mistake. */
 export function tellIfReported(form: FormId, about: About, { match, seat, team }: Place): void {
   const place = [match, seat].filter(Boolean).join(" ") || team; // as src/server/db/reports.ts writes it
-  if (!bundle.value?.reported[form.id]?.includes(place!)) return;
+  if (!bundle.value?.reported[form.id]?.includes(place!)) return hush(); // it may still say so about the robot before
   say("Another phone has sent a report about this " + ABOUT[about] + ". This will be a second one.");
 }
 
@@ -32,7 +32,8 @@ export async function startReport(form: Design, place: Place): Promise<void> {
   const before = reportFor(form, place);
   if (before && !before.draft) {
     go("/fill/" + before.id);
-    return say("You have saved this report before. You can correct it here.");
+    return say("You have saved this report before. You can correct it here. "
+      + "When the match is played again, take it back and start a new one."); // or its counts go on from those of the first time
   }
   const id = await begin(form, place), { draft, page, taps } = kept.value.find(k => k.id === id)!;
   // The unfinished one may carry another number for this robot. What the scout has said now is the latest.

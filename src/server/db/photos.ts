@@ -14,8 +14,10 @@ export async function photosById(db: Sql, ids: string[]): Promise<PhotoRow[]> {
   return db.query<PhotoRow>("select " + PHOTO + " from app.photos where id = any($1::text[])", [ids]);
 }
 
+/** In the last three days, as long as an event. The same tablet takes the photos of the next one too, maybe a week later. */
 export async function countPhotos(db: Sql, installation: string): Promise<number> {
-  return (await db.query("select count(*) as n from app.photos where installation = $1", [installation]))[0]!.n;
+  const sql = "select count(*) as n from app.photos where installation = $1 and received_at > now() - interval '3 days'";
+  return (await db.query(sql, [installation]))[0]!.n;
 }
 
 /** Call it only when the file is safe on disk. A new file has to be copied to the second machine again. */

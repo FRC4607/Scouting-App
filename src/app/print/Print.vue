@@ -53,6 +53,7 @@ onUnmounted(() => removeEventListener("beforeprint", make));
 const canPrint = "print" in window;
 const isBusy = ref(false);
 async function print() {
+  if (isBusy.value) return;
   isBusy.value = true;
   await new Promise(done => setTimeout(done, 50)); // so the button says it first
   make();
@@ -92,7 +93,7 @@ async function print() {
         {{ job.isFilled ? "" : "Choose the number of copies in the print window." }}
         {{ job.plan.parts.length > 1 ? "" : "Print on one side of the paper only." }}
       </p>
-      <button v-if="canPrint" type="button" class="main" :disabled="isBusy" @click="print">
+      <button v-if="canPrint" type="button" class="main" :aria-disabled="isBusy" @click="print">
         {{ isBusy ? "Making the pages" : "Print " + count(job.pages.length, "page") }}
       </button>
       <p v-else>This browser cannot print. Open this screen on a laptop.</p>
@@ -108,7 +109,7 @@ async function print() {
 </template>
 
 <style scoped>
-header, .sides, footer { width: 100%; max-width: 1060px; margin-inline: auto; }
+header, .sides, footer { width: 100%; max-width: var(--screen); margin-inline: auto; }
 header { display: flex; align-items: center; gap: 4px; padding: 8px 12px 4px 4px; }
 .back { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
 h1 { min-width: 0; overflow-wrap: anywhere; }

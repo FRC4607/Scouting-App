@@ -73,7 +73,7 @@ export function setup({ begin }: Wishes = {}): Setup {
     const one = { event: "2027demo", match: "qm9", team: "9971", seat: "blue1" };
     const reports = Array.from({ length: holds }, () => ({ id: uuid(), revision: 1, hash: "not here", ...one }));
     const begun = Array.from({ length: unfinished }, () => ({ id: uuid(), ...one }));
-    await call("POST", "/api/hello", { app: "dev", store: null, draws: [], versions: [], reports, photos: [], begun });
+    await call("POST", "/api/hello", { app: "dev", versions: [], reports, photos: [], begun });
     return call;
   };
   return here;

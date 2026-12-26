@@ -1,11 +1,10 @@
 // What is wrong with the setup right now, in sentences.
 // What is broken comes first, then what somebody should do next, and last what is only good to know.
 import type { Status } from "../../shared/api.ts";
-import { phonesToFind } from "../../shared/coverage.ts";
-import { isOn, isOver } from "../../shared/schedule.ts";
+import { CURRENT, phonesToFind } from "../../shared/coverage.ts";
+import { DAY, isOn, isOver } from "../../shared/schedule.ts";
 import { count, list } from "../../shared/text.ts";
 import { dayInWords, moment } from "../common/times.ts";
-import { timeOf } from "../results/board.ts";
 import type { IconName } from "../style/icons.ts";
 import { gapsIn, type Design } from "./words.ts";
 
@@ -41,12 +40,16 @@ export function problemsOf(status: Status, now: number): Line[] {
     ["bars", "forms", gapsIn(gaps), editorOf(gaps)],
   ]);
 }
-/** Nothing is wrong with that, so it may stand below "Everything is in order". */
-export function notesOf({ designs }: Status): Line[] {
+/** Nothing is wrong with that, so it may stand below "Everything is in order". Which reports are missing only the event board works out. */
+export function notesOf({ designs, event }: Status, now: number): Line[] {
+  const hasMatches = event && !event.practice && event.matches.length > 0 && isOn(event, now);
   const those = designs.filter(({ changes, live, isAway }) => changes && !(live && isAway)); // what is off the phones can wait
   const inWords = ({ kind, title, live, changes }: Design) =>
     (live ? count(changes, "change") + " in " : "") + (kind === "look" ? "the look" : title);
-  return linesFrom([["pencil", "forms", those.length ? "Not published yet: " + list(those.map(inWords)) + "." : null, editorOf(those)]]);
+  return linesFrom([
+    ["bars", "tables", hasMatches ? "The event board says which reports are missing." : null, ["/results/board", "Results"]],
+    ["pencil", "forms", those.length ? "Not published yet: " + list(those.map(inWords)) + "." : null, editorOf(those)],
+  ]);
 }
 
 function eventProblem({ event, tba, loaded }: Status, now: number): string | null {
@@ -70,12 +73,15 @@ const MOST = 5; // names in one sentence
 /** A phone without signal cannot say what it holds. The event board names the same phones, and those that hold something stand above. */
 function silenceProblem({ event, devices }: Status, now: number): string | null {
   if (!event || event.practice || !isOn(event, now)) return null;
-  const { found, off } = phonesToFind(devices, event, now), silent = [...found, ...off].filter(({ waiting }) => !waiting);
-  const names = silent.map(({ name }) => name), isOne = names.length === 1;
-  if (!names.length) return null;
-  const shown = names.length > MOST ? [...names.slice(0, MOST - 1), names.length - MOST + 1 + " more"] : names;
-  return list(shown) + (isOne ? " was" : " were") + " last heard of more than an hour ago. There may be reports on "
-    + (isOne ? "that phone" : "those phones") + " that nobody here knows of.";
+  const { found, off } = phonesToFind(devices, event, now);
+  const [today, before] = [found, off].map(phones => phones.filter(({ waiting }) => !waiting).map(({ name }) => name)) as [string[], string[]];
+  if (!today.length && !before.length) return null;
+  const were = (names: string[]) => list(names.length > MOST ? [...names.slice(0, MOST - 1), names.length - MOST + 1 + " more"] : names)
+    + (names.length > 1 ? " were" : " was") + " last heard of ";
+  // Those from another day are most likely only switched off, so in the morning they must not hide the one that matters.
+  const others = before.length ? ", and " + count(before.length, "other phone") + " yesterday or before" : "";
+  const when = today.length ? were(today) + "more than an hour ago" + others : were(before) + "yesterday or before";
+  return when + ". There may be reports on " + (today.length + before.length > 1 ? "those phones" : "that phone") + " that nobody here knows of.";
 }
 
 /** An answer in them does not fit, or their scout has contradicted a correction. */
@@ -121,15 +127,13 @@ function strayProblem({ event, events, strays }: Status): string | null {
 /** A device that was not heard of since the last change cannot have it. */
 export const isBehind = ({ seenAt }: Status["devices"][number], { changedAt }: Status): boolean =>
   !!seenAt && !!changedAt && Date.parse(seenAt) < Date.parse(changedAt);
-/** What it still has then. */
+/** What it still has then: from before 8:31 AM, or from before March 5 at 7:13 PM, because the day alone would be too long ago. */
 export const oldForms = ({ changedAt }: Status, now: number): string =>
-  "the forms and the schedule from before " + timeOf(changedAt!, now) + ".";
-/** ms; an app that is open looks at the server every five minutes. */
-export const CURRENT = 15 * 60_000;
+  "the forms and the schedule from before " + moment(changedAt!, now).replace("today at ", "") + ".";
 
 /** On a day of the event, about the devices that are there. Right after a change most of them get it by themselves. */
 function oldProblem(status: Status, now: number): string | null {
-  const { event, devices, changedAt } = status, there = Date.parse(event?.starts ?? "") - 24 * 60 * 60_000;
+  const { event, devices, changedAt } = status, there = Date.parse(event?.starts ?? "") - DAY;
   if (!event || event.practice || !isOn(event, now) || now - Date.parse(changedAt!) < CURRENT) return null;
   const old = devices.filter(device => isBehind(device, status) && Date.parse(device.seenAt!) > there).length;
   if (!old) return null;

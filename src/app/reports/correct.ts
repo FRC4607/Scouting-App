@@ -11,6 +11,7 @@ import { placeName } from "../common/lookup.ts";
 import { complain, hush, say, sentenceOf } from "../common/said.ts";
 import { call } from "../phone/api.ts";
 import { canDraw } from "../phone/bundle.ts";
+import { path } from "../route.ts";
 
 /** was is what the scout says now. The server writes down who made the correction, and when. */
 export const newFix = (report: string, field: FixField, value: Answer, was: Answer): Fix =>
@@ -52,7 +53,8 @@ export function openFile(id: string) {
   function change(field: FixField, value: Answer, isReady = true): Wish {
     hush(); // "Saved." was about the one before
     const item = doc.value && questionsOf(doc.value).find(one => "answers." + one.id === field);
-    const fix = newFix(id, field, value, valueOf(file.value!.sent, field)), wish = { fix, problem: (item && checkAnswer(item, value)) ?? "", isReady };
+    const fix = newFix(id, field, value, valueOf(file.value!.sent, field));
+    const wish = { fix, problem: (item && checkAnswer(item, value)) ?? "", isReady };
     wishes.set(field, wish);
     if (isReady) void load();
     return wish;
@@ -85,7 +87,7 @@ export function openFile(id: string) {
       if (wish && wishes.get(wish.fix.field) === wish) wishes.delete(wish.fix.field); // or it was changed once more meanwhile
       isSaved ||= !!wish;
     } while (next());
-    if (isSaved) say("Saved.");
+    if (isSaved && !path.value.startsWith("/fill/")) say("Saved."); // on a form it would sound as if that report were saved
   }
 
   async function send(fix: Fix): Promise<void> {

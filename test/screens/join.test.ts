@@ -30,6 +30,7 @@ test("a scout joins with the code in any case and a first name, sees what the ph
   await type(page, "demodemo", " Avery ");
   await press(page, "Join");
   for (const point of ["App stored", "Forms stored", "Schedule and teams", "Room for photos"]) await done(page, point);
+  await page.waitForFunction(() => document.activeElement?.tagName === "H1"); // a screen reader says who has joined, and the keyboard goes on from there
   await press(page, "Start scouting");
   await title(page, "Hi, Avery");
   await named(page, "Pits").waitFor();

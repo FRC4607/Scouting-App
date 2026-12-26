@@ -5,7 +5,8 @@ const shapes = new Map<string, number>();
 
 <script setup lang="ts">
 // One picture of a report. In a form it has a button that takes it out. That asks first, because the picture is gone for good then.
-import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import { focusOn } from "../common/work.ts";
 import { online } from "../phone/api.ts";
 import { Icon } from "../style/icons.ts";
 
@@ -51,11 +52,9 @@ onUnmounted(() => {
 
 const asking = ref(false);
 
-/** The button that was pressed is gone then, so the keyboard needs a new place to stand. */
-async function ask(now: boolean) {
+function ask(now: boolean) {
   asking.value = now;
-  await nextTick();
-  root.value?.querySelector<HTMLElement>(now ? ".keep" : ".remove")?.focus();
+  void focusOn(() => root.value?.querySelector<HTMLElement>(now ? ".keep" : ".remove"));
 }
 </script>
 

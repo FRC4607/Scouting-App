@@ -5,13 +5,13 @@ import { Failed } from "../phone/api.ts";
 import { join, openInvite } from "../phone/bundle.ts";
 import { sentenceOf } from "./said.ts";
 
-const { invite = "", rename, name = "", action } = defineProps<{
+const { invite = "", rename, name = "", action, onJoined } = defineProps<{
   invite?: string; // from the personal link of an admin; it takes the place of the code
   rename?: (name: string) => Promise<void>; // nobody joins, and only another name is wanted
   name?: string;
   action: string; // words on the button
+  onJoined: () => void; // for @joined. No event, because this form is gone as soon as the phone has joined, and Vue drops events from there
 }>();
-const emit = defineEmits<{ joined: [] }>();
 
 const code = ref("");
 const first = ref(name);
@@ -33,7 +33,7 @@ async function enter() {
   problem.value = "";
   try {
     await send();
-    emit("joined");
+    onJoined();
   } catch (e) {
     if (e instanceof Failed && e.status === 409) known = first.value;
     problem.value = sentenceOf(e);

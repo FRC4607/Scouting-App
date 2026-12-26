@@ -2,7 +2,7 @@
 // and only then get their name. Photos lie in one folder, named by their id. The database only knows their fingerprints.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { open, readFile, rename, rm, statfs } from "node:fs/promises";
+import { open, readFile, rename, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 /** What a file is called until it is whole. The random part keeps two writers of the same file apart. */
@@ -63,8 +63,8 @@ export const roomIn = (data: string): Promise<number | null> =>
   statfs(data).then(({ bavail, bsize }) => Math.floor(bavail * bsize / 1e8) * 1e8, () => null);
 
 /** Is the file there, and is it whole? Its size is enough for a quick look, because writeSafely never leaves half a file. */
-export const hasPhoto = (data: string, id: string, bytes: number): boolean =>
-  statSync(photoFile(data, id), { throwIfNoEntry: false })?.size === bytes;
+export const hasPhoto = async (data: string, id: string, bytes: number): Promise<boolean> =>
+  (await stat(photoFile(data, id)).catch(() => null))?.size === bytes;
 
 export async function readPhoto(data: string, id: string): Promise<Uint8Array<ArrayBuffer> | null> {
   try {

@@ -1,7 +1,7 @@
 // What is open in the editor: the page of the form, the picked item and the panel. None of it is stored.
 import { computed, nextTick, ref, watch, type InjectionKey } from "vue";
 import type { Preview } from "../../shared/preview.ts";
-import { partIn, type Place } from "../../shared/draft.ts";
+import { partIn, type Spot } from "../../shared/draft.ts";
 import { titleOf } from "../../shared/doc.ts";
 import { nameOf, questionsOf } from "../../shared/form.ts";
 import type { Question } from "../../shared/results.ts";
@@ -13,7 +13,7 @@ import { pageOf, placeFor, type Action } from "./parts.ts";
  * What the panel shows. whole: the form or the screen itself. add: the widgets that can be added at this place.
  * type: those that can take the place of the picked item. On a narrow screen the panel is closed while it is null.
  */
-export type Panel = { shows: "whole" } | { shows: "item" } | { shows: "add"; place: Place } | { shows: "type" };
+type Panel = { shows: "whole" } | { shows: "item" } | { shows: "add"; place: Spot } | { shows: "type" };
 
 export type Editing = ReturnType<typeof useEditing>;
 /** Editor.vue provides it, and all parts of the editor read it. */
@@ -75,7 +75,8 @@ export function useEditing(draft: OpenDraft, known: { questions: () => Question[
   function close(): void {
     const id = picked.value;
     open(isMenu.value && item.value ? { shows: "item" } : null);
-    void nextTick(() => (buttonOf(id) ?? opener)?.focus());
+    // Nothing had the keyboard before a panel that has opened by itself, and then it goes to the title.
+    void nextTick(() => (buttonOf(id) ?? (opener === document.body ? document.querySelector<HTMLElement>("h1") : opener))?.focus());
   }
   /** For the Escape key. From its panel it leads back to an item that stays picked, or the keyboard would never get to its tools. */
   function escape(): void {

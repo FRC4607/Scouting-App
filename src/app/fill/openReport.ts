@@ -101,6 +101,9 @@ export function openReport(id: string) {
       // The stored draft has it already. When the scout has left the form or opened it again meanwhile, that is enough.
       if (!isClosed && !list.includes(photo)) answer(question, [...list, photo]);
       return photo;
+    }).catch(problem => {
+      if (problem instanceof ChangedElsewhere) isOld.value = problem.message; // as after any other answer
+      throw problem;
     }).finally(() => photos.delete(work));
     photos.add(work);
     return work;

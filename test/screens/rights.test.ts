@@ -5,7 +5,7 @@ import type { Page } from "playwright-core";
 import { makeInvite } from "../../src/server/db/people.ts";
 import { send } from "../help/screens/results.ts";
 import {
-  begin, chipSays, countAndSave, isThere, lookAtServer, named, open, press, reportsBy, title, watch,
+  begin, chipSays, countAndSave, isThere, lookAtServer, named, open, press, reportsBy, shows, storeApp, tap, TELEOP, title, undo, watch,
 } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 
@@ -21,17 +21,13 @@ async function boardHas(page: Page, names: string[]): Promise<void> {
   assert.deepEqual(await seen(), names);
   for (const tool of ["Setup", "Edit this screen"]) assert.equal(await isThere(page, tool), names.length > 0, tool);
 }
-const isStored = async (page: Page) => {
-  await open(page, here.url + "/mine");
-  await page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
-};
 
 /** A shared tablet with the rights of an admin for two hours. The app and the reports of all others are stored on it. */
 async function lentTablet() {
   const { page, name, end } = await begin(here, { more: { viewport: { width: 820, height: 1180 } } });
   await here.db.query("delete from app.reports where scout = 'Noor'");
   await send(here, { comments: "Tips over when it is hit" }, { match: "qm6", team: "9971", seat: "red1", scout: "Noor" });
-  await isStored(page);
+  await storeApp(page);
   const lend = async () => {
     await here.db.query("update app.devices set admin_until = now() + interval '2 hours' where name = $1", [name]);
     await lookAtServer(page);
@@ -54,9 +50,9 @@ async function adminDevice(name: string) {
   return { page, end: () => page.context().close() };
 }
 
-test("while an admin looks at the reports of everybody, the bar marks Setup, because they are a part of it", async () => {
+test("while an admin looks at the reports of everybody or at the guide, the bar marks Setup, because both are parts of it", async () => {
   const { page, end } = await adminDevice("Hanna");
-  for (const address of ["/setup", "/reports", "/reports/one"]) {
+  for (const address of ["/setup", "/reports", "/reports/one", "/guide"]) {
     await open(page, here.url + address);
     assert.deepEqual(await page.locator(".bar [aria-current]").allInnerTexts(), ["Setup"], address);
   }
@@ -105,9 +101,22 @@ test("End it now works at once without signal, the server hears of it later, and
   await end();
 });
 
+test("End it now leaves an open form open, because it is right below the button for the next page and a match does not wait", async () => {
+  const { page, end } = await lentTablet();
+  await press(page, "Scout");
+  await press(page, /^Q9 /);
+  await tap(page, TELEOP);
+  await press(page, "End it now");
+  await page.getByText("Admin until").waitFor({ state: "detached" });
+  await undo(page, "Teleop cycles 1");
+  await countAndSave(page, 2);
+  await shows(page, ".said", /^Saved/);
+  await end();
+});
+
 test("a removed device has no names and no tools of an admin, also after a restart without signal, and keeps its reports", async () => {
   const { page, end } = await adminDevice("Lena");
-  await isStored(page);
+  await storeApp(page);
   await open(page, here.url + BOARD);
   await boardHas(page, NAMES);
   await here.db.query("delete from app.devices where name = 'Lena'");

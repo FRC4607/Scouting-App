@@ -1,5 +1,6 @@
 // What the tiles of the event board share: where every report is, with a mark and words for it.
 import type { Cell, State } from "../../shared/coverage.ts";
+import { seatName } from "../../shared/schedule.ts";
 import { list } from "../../shared/text.ts";
 import { clockOf, dayInWords, dayOf } from "../common/times.ts";
 import type { IconName } from "../style/icons.ts";
@@ -48,6 +49,13 @@ export const STATES: Record<State, Look> = {
     says: ({ scout, team, reports: [report] }) => [
       "The report says " + report!.team + ", the schedule " + team,
       "If the report is wrong, " + (scout || "its scout") + " can correct it under My reports.",
+    ],
+  },
+  "other side": {
+    icon: "swap", mark: "framed", words: "with the wrong alliance",
+    says: ({ seat, team, reports: [report] }) => [
+      "The report says " + seatName(report!.seat!) + ", the schedule has " + team + " at " + seatName(seat),
+      "It counts for this robot. An admin can correct the seat in the report.",
     ],
   },
   "twice": {

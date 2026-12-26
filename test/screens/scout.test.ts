@@ -1,6 +1,6 @@
 // The first screen, called Scout: the next match and the ways around it, which robot a phone watches, the event, and a card for every other form.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
 import { dateOf, dayOf } from "../../src/app/common/times.ts";
 import { designFile } from "../../src/server/db/designs.ts";
@@ -17,6 +17,7 @@ import { stage } from "../help/screens/stage.ts";
 import { untilStored } from "../help/screens/storage.ts";
 
 const here = stage();
+beforeEach(() => here.fresh()); // the event of the demo goes on by the clock, and on a busy computer this file takes many minutes
 after(() => assert.deepEqual(here.problems, []));
 
 /* ---------- the next match ---------- */
@@ -261,7 +262,7 @@ test("a robot that was reported before opens again, because a second report woul
   await press(page, "Different match or robot");
   await page.selectOption("[name=match]", "qm9");
   await press(page, "Start Q9, Red 2, 9978");
-  await page.getByText("You have saved this report before. You can correct it here.").waitFor();
+  await shows(page, ".said", "You have saved this report before. You can correct it here. When the match is played again, take it back and start a new one.");
   await named(page, "Correct this report").waitFor();
   await press(page, "Back");
   await chipSays(page, "All sent");
@@ -269,8 +270,10 @@ test("a robot that was reported before opens again, because a second report woul
   await end();
 });
 
+const second = "Another phone has sent a report about this robot in this match. This will be a second one.";
+
 test("whoever scouts a robot that another phone has reported already is told that this will be a second report", async () => {
-  const { page, end } = await begin(here), second = "Another phone has sent a report about this robot in this match. This will be a second one.";
+  const { page, end } = await begin(here);
   await press(page, "Different match or robot");
   await page.selectOption("[name=match]", "qm5"); // the demo event has reports about its first eight matches
   await press(page, /^Start Q5, Red 2/);
@@ -279,13 +282,31 @@ test("whoever scouts a robot that another phone has reported already is told tha
   await tap(page, TELEOP, 1);
   await press(page, "Change match or robot");
   await page.selectOption("[name=match]", "qm25");
-  await page.waitForFunction(() => !document.querySelector(".said")!.textContent!.trim(), null, { timeout: 20_000 }); // it goes away by itself
   await press(page, /^Change to Q25, Red 2/);
   assert.equal(await page.locator(".said").innerText(), "", "nobody has reported this one");
   await press(page, "Change match or robot");
   await page.selectOption("[name=match]", "qm6");
   await press(page, /^Change to Q6, Red 2/);
   await shows(page, ".said", second);
+  await end();
+});
+
+test("what is said on a form stays until the next page, or the buttons above it would move under a finger that counts", async () => {
+  const { page, end } = await begin(here), place = () => page.getByRole("button", { name: TELEOP, exact: true }).boundingBox();
+  await page.evaluate(() => { // the six seconds of good news are over at once
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((work: () => void, ms?: number, ...more: unknown[]) => real(work, ms === 6000 ? 30 : ms, ...more)) as typeof setTimeout;
+  });
+  await press(page, "Different match or robot");
+  await page.selectOption("[name=match]", "qm5");
+  await press(page, /^Start Q5, Red 2/);
+  await shows(page, ".said", second);
+  const before = await place();
+  await page.waitForTimeout(300);
+  await shows(page, ".said", second);
+  assert.deepEqual(await place(), before);
+  await press(page, "Next: Finish");
+  assert.equal(await page.locator(".said").innerText(), "");
   await end();
 });
 
@@ -306,6 +327,13 @@ test("the plan of the admin says which robot a scout watches, until the scout pi
     await saveSetting(here.db, "seats", { ...seats, red1: "Theo", blue2: "Jonah" });
     await lookAtServer(page);
     await watches("Red 1");
+    await press(page, "Change the robot you watch");
+    await watch(page, "Blue 1");
+    await next(page, /^You watch Blue 1 Change the robot you watch The plan has Mia for this robot\. Which match is next\?/);
+    // Somebody else has taken over. Without this both would watch the same robot, and nobody the other one.
+    await saveSetting(here.db, "seats", { ...seats, blue2: "Jonah", red1: "Noor" });
+    await lookAtServer(page);
+    await next(page, /^Which robot do you watch\? Red 1 Noor/);
   } finally {
     await saveSetting(here.db, "seats", seats);
   }
@@ -400,13 +428,26 @@ test("before an event has begun, the screen says when it does and that everythin
   });
 });
 
+test("while its matches are being played an event has begun, whatever its first day says", async () => {
+  const tomorrow = dayOf(new Date(Date.now() + 86_400_000));
+  await withEvent(here, { name: "Evening event", starts: tomorrow, ends: tomorrow }, async () => {
+    const { page, end } = await begin(here);
+    await next(page, /Which match is next\?/);
+    await shows(page, ".event", "Evening event");
+    await end();
+  });
+});
+
 test("a tablet that has missed the schedule says what to do, as long as it has no signal", async () => {
   await withEvent(here, { matches: [] }, async () => {
     const { page, end } = await begin(here), missing = "This device has no schedule yet. Take it to a signal once.";
     await page.context().setOffline(true);
     await next(page, new RegExp(missing + " Until then, type the match and the team\\. Different match or robot"));
     await press(page, /^My reports/);
-    await page.locator("li", { hasText: "Schedule and teams stored" }).getByText(missing, { exact: true }).waitFor();
+    const point = page.locator("li", { hasText: "Schedule and teams stored" });
+    await point.getByText(missing, { exact: true }).waitFor();
+    await page.context().setOffline(false);
+    await point.getByText("There is no schedule yet. It comes by itself, often only on the first morning.", { exact: true }).waitFor();
     await end();
   });
 });

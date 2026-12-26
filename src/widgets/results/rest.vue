@@ -2,7 +2,7 @@
 // Every question that has no tile of its own on this screen, so that a new one is never invisible.
 import { computed, inject } from "vue";
 import { ON_PAGE } from "../../app/results/onPage.ts";
-import { shownOn } from "../../shared/results.ts";
+import { groups, shownOn } from "../../shared/results.ts";
 import { list } from "../../shared/text.ts";
 import type { Item } from "../../shared/types.ts";
 
@@ -13,7 +13,7 @@ const lines = computed(() => {
   const { results, team } = onPage, shown = shownOn(onPage.page, results.questions);
   return results.questions.filter(({ id }) => !shown.has(id)).map(q => ({ ...q, ...results.sum(team ?? "", q) }));
 });
-const forms = computed(() => [...new Set(lines.value.map(({ form }) => form))].map(form => lines.value.filter(line => line.form === form)));
+const forms = computed(() => [...groups(lines.value, ({ form }) => form).values()]);
 
 /** When all answers of a form are missing for one of these reasons, it holds for the whole form, and one line says it. */
 const FOR_ALL = /^(No report yet|Did not play in)/;

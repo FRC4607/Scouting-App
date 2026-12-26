@@ -6,11 +6,13 @@ import { waits } from "../phone/waits.ts";
 /**
  * For a moment no finger and no mouse can click. For a place where something else comes up under the finger while the keyboard has to stay
  * where it is, and for the click that a browser still sends after a mouse was let go.
+ * at: where somebody has clicked last. Then only what is near to it rests, because the second half of a double tap is never far away.
  */
-export function ignoreClicks(ms = waits.rest): void {
+export function ignoreClicks(at?: Pick<MouseEvent, "clientX" | "clientY">, ms = waits.rest): void {
   const over = new AbortController();
   addEventListener("click", event => {
     if (event.detail === 0) return; // it comes from a key, and those are pressed on purpose
+    if (at && Math.hypot(event.clientX - at.clientX, event.clientY - at.clientY) > 40) return;
     event.stopPropagation();
     event.preventDefault();
   }, { signal: over.signal, capture: true });
@@ -34,6 +36,15 @@ export async function rest(focusOn: () => HTMLElement | null = title): Promise<v
   const place = focusOn();
   if (place && place.tabIndex < 0) place.tabIndex = -1; // a title takes the focus only when it has this
   place?.focus();
+}
+
+/**
+ * For a rest that comes after an answer of the server. Call it when the work begins, and what it gives when the work is done: whoever has
+ * gone to another screen by then is busy there, and would lose taps and the keyboard.
+ */
+export function restHere(): () => void {
+  const here = location.pathname;
+  return () => { if (location.pathname === here) void rest(); };
 }
 
 /** For words about something that has closed a sheet. What is said while the sheet still lies over the screen, no screen reader hears. */

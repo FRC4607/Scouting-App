@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-main { --wide: 1060px; } /* as wide as the header, see ScreenHead.vue */
+main { --wide: var(--screen); } /* here the tiles are as wide as the header */
 .team { scroll-padding-top: 5em; } /* what the keyboard reaches must not lie under the number of the team */
 .tabs { flex: none; }
 .state {

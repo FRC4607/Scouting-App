@@ -10,7 +10,7 @@ import { handBack } from "./db/publish.ts";
 import { keepReport } from "./db/reports.ts";
 import { newResults } from "./db/results.ts";
 import { setting } from "./db/settings.ts";
-import { logProblem, refuse } from "./errors.ts";
+import { logProblem, refuse, refuseUnreadable } from "./errors.ts";
 import { hasPhoto, inTurn, photoFile, readPhoto, writeSafely } from "./files.ts";
 import { isText, readHello, readPerson, sparing } from "./read.ts";
 import type { Ask, Deps } from "./routes.ts";
@@ -19,7 +19,7 @@ import { readReport, readVersion } from "./upload.ts";
 
 /** The last free space on the disk is for reports. */
 const LEAST = 1e9; // bytes
-/** From one phone, and no real one comes near it: photos, and bytes that were set aside. */
+/** From one phone, and no real one comes near it: photos in three days, and bytes that were set aside. */
 const MOST_PHOTOS = 2000, MOST_ASIDE = 200e6;
 /** The phone keeps its copy and tries again by itself. */
 const noRoom = () => refuse(507, "The server has no room for this right now. It stays on the phone and is sent later.");
@@ -103,7 +103,7 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, room, published }:
     await inTurn(id, async () => {
       const [held] = await photosById(db, [id]), isSame = held?.sha256 === sha256;
       if (held && !isSame && held.installation !== installation) refuse(400, "Another phone made this photo.");
-      if (isSame && hasPhoto(data, id, held!.bytes)) return;
+      if (isSame && (await hasPhoto(data, id, held!.bytes))) return;
       if ((await isFull()) || (!held && (await countPhotos(db, installation)) >= MOST_PHOTOS)) noRoom();
       await writeSafely(photoFile(data, id), bytes);
       await keepPhoto(db, { id, report, question, installation, sha256, bytes: bytes.length });
@@ -113,7 +113,7 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, room, published }:
 
   app.get("/api/results", async c => {
     const { admin } = await joined(c), after = Number(c.req.query("after") ?? 0);
-    if (!Number.isSafeInteger(after)) refuse(400, "The server could not read this. Reload the page and try again.");
+    if (!Number.isSafeInteger(after)) refuseUnreadable();
     return c.json((await newResults(db, c.req.query("event") ?? "", after, admin)) satisfies NewResults);
   });
 

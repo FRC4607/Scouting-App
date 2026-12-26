@@ -6,7 +6,7 @@ import type { Edit } from "../../src/shared/draft.ts";
 import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
 import { middleOf } from "../help/hands.ts";
 import { looks } from "../help/samples.ts";
-import { begin, change, draftOf, inSight, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, saved, turnTo } from "../help/screens/canvas.ts";
+import { begin, change, draftOf, edit, inSight, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, saved, turnTo } from "../help/screens/canvas.ts";
 import { publishNow, putAway, withEvent } from "../help/screens/event.ts";
 import { AUTO, BROKE_ID, countsOn, DRIVER_ID, openForm, pictures, press, TELEOP, TELEOP_ID } from "../help/screens/scout.ts";
 import { button, setup } from "../help/screens/setup.ts";
@@ -186,6 +186,20 @@ test("the tools stay inside the canvas, also for a narrow item at its edge", asy
     const [tools, around] = [(await page.locator(".tools").boundingBox())!, (await page.locator(".device").boundingBox())!];
     assert.ok(tools.x >= around.x && tools.x + tools.width <= around.x + around.width, name);
   }
+});
+
+test("the tools stay inside when the phone is turned, and when somebody looks at a tablet as at a phone", async () => {
+  const phone = await begin(here, "team", [], { ...PHONE, viewport: { width: 844, height: 390 } }), laptop = await edit(here, "team");
+  const isInside = async (page: Page) => {
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const [tools, around] = [(await page.locator(".tools").boundingBox())!, (await page.locator(".device").boundingBox())!];
+    return tools.x >= around.x && tools.x + tools.width <= around.x + around.width;
+  };
+  await button(laptop, "Tablet").click();
+  for (const page of [phone, laptop]) await itemOn(page, "Teleop cycles").first().click();
+  await phone.setViewportSize(PHONE.viewport);
+  await button(laptop, "Phone").click();
+  assert.deepEqual([await isInside(phone), await isInside(laptop)], [true, true]);
 });
 
 test("after a tap in the middle of an item that is higher than the screen, its tools are in sight all the same", async () => {

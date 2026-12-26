@@ -241,6 +241,8 @@ onServer(TITLE, async (db, address) => {
       await phone.ask("POST", "/api/join", { code, name: "Scout " + n, installation: phone.installation });
       return phone;
     }));
+    // Some machines need a second for every new connection to the database, and that says nothing about how long a publish waits.
+    await Promise.all(Array.from({ length: 10 }, () => server.db.query("select pg_sleep(0.2)")));
     const began = performance.now(), publishes: number[] = [], all = PHONES * EACH, waited: (string | null)[] = [];
     let ready = 0;
     const admin = (async () => {
@@ -279,7 +281,7 @@ onServer(TITLE, async (db, address) => {
     for (const [n, phone] of phones.entries()) {
       const mine = work[n]!;
       const hello = {
-        app: "x", store: null, draws: [], versions: [], reports: await Promise.all(mine.reports.map(held)),
+        app: "x", versions: [], reports: await Promise.all(mine.reports.map(held)),
         photos: [...mine.photos].map(([id, p]) => ({ id, report: p.report, sha256: fingerprint(p.bytes) })),
       };
       assert.deepEqual((await phone.ask("POST", "/api/hello", hello)).lacks, { reports: [], photos: [], versions: [] });

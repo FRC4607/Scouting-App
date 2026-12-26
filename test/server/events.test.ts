@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { Status, TypeEvent } from "../../src/shared/api.ts";
 import type { EventInfo } from "../../src/shared/types.ts";
-import { activeEvent } from "../../src/server/db/events.ts";
+import { activeEvent, eventInfo, eventList } from "../../src/server/db/events.ts";
 import type { Db } from "../../src/server/db/open.ts";
 import { fingerprint } from "../../src/server/signin.ts";
 import { refreshEvent } from "../../src/server/tba.ts";
@@ -178,6 +178,26 @@ onBoth("only events that somebody has loaded or typed are in the list, whatever 
   assert.deepEqual((await list()).sort(), ["2027test", "practice"]);
 });
 
+onBoth("the list of all events says the same as each event, and reads none of their schedules, because nobody can ever take one away", async db => {
+  await makeApp(db);
+  const loaded = { name: "Test Regional", starts: "2099-01-02", ends: "2099-01-03", teams: [], matches: Array.from({ length: 100 }, (_, n) => ({ key: "qm" + (n + 1), time: null, red: ["9971"], blue: ["9972"] })) };
+  await db.query("insert into app.events (key, loaded, typed) values ('2099test', $1, $2), ('2099gym', null, $3)", [
+    JSON.stringify(loaded), JSON.stringify({ ends: "2099-01-04", teams: [], matches: loaded.matches }), JSON.stringify({ ...loaded, name: "In the gym", starts: "2099-01-01" }),
+  ]);
+  let read = 0;
+  const list = await eventList({ async query<R extends object>(sql: string, params?: unknown[]) {
+    const rows = await db.query<R>(sql, params);
+    read += JSON.stringify(rows).length;
+    return rows;
+  } });
+  assert.deepEqual(list.map(event => event.key), ["2099test", "2099gym", "practice"]);
+  for (const event of list) {
+    const { key, name, starts, ends, practice } = (await eventInfo(db, event.key))!;
+    assert.deepEqual(event, { key, name, starts, ends, practice });
+  }
+  assert.ok(read < 1000, read + " letters");
+});
+
 onBoth("a wrong event is refused with a sentence that says what to do", async db => {
   const { admin } = await makeApp(db);
   const boss = await admin();
@@ -188,6 +208,8 @@ onBoth("a wrong event is refused with a sentence that says what to do", async db
     [{ teams: [{ name: "No number" }] }, /Every team needs a number/], [
       { matches: [{ key: "Q14", red: [], blue: [] }] }, /called qm14, sf3m1 or f1m2, not Q14/,
     ], [{ matches: [{ key: "qm1", red: "9971", blue: [] }] }, /teams of both alliances/],
+    [{ teams: Array.from({ length: 201 }, (_, n) => ({ number: String(n + 1), name: "" })) }, /200 teams and 500 matches at most/],
+    [{ matches: Array.from({ length: 501 }, (_, n) => ({ key: "qm" + (n + 1), red: [], blue: [] })) }, /200 teams and 500 matches at most/],
   ] as const) {
     const { status, body } = await boss.call("PUT", "/api/admin/event", { ...good, ...change });
     assert.equal(status, 400);

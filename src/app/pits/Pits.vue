@@ -80,12 +80,12 @@ function openTyped() {
 </template>
 
 <style scoped>
-.words { width: 100%; max-width: 1060px; margin-inline: auto; padding: 2px 12px 8px; color: var(--soft); }
+.words { width: 100%; max-width: var(--screen); margin-inline: auto; padding: 2px 12px 8px; color: var(--soft); }
 .tabs { margin-bottom: 8px; }
 ul {
   /* 4em keeps the number inside for people who set their phone to larger letters. */
   display: grid; grid-template-columns: repeat(auto-fill, minmax(max(clamp(72px, 9vw, 104px), 4em), 1fr)); gap: 4px;
-  width: 100%; max-width: 1060px; margin: 0 auto; padding: 0 10px; list-style: none;
+  width: 100%; max-width: var(--screen); margin: 0 auto; padding: 0 10px;
 }
 
 /* The button itself is not cut into shape. That would cut off the frame that shows where the keyboard is. */
@@ -97,6 +97,12 @@ ul button {
 .hexagon { align-content: center; justify-items: center; gap: 1px; background: var(--panel); }
 .done :is(.edge, .hexagon) { background: var(--ink); color: var(--panel); }
 .others .edge { background: var(--ink); } /* only the frame is filled, because this phone has nothing about the team */
+/* A contrast theme would paint the frame like the ground. */
+@media (forced-colors: active) {
+  :is(.edge, .hexagon) { forced-color-adjust: none; }
+  .edge, .done .hexagon { background: ButtonText; color: ButtonFace; }
+  .hexagon { background: ButtonFace; color: ButtonText; }
+}
 b { font: 700 1.25em/1 var(--display); }
 .long { font-size: 1em; }
 

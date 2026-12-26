@@ -48,10 +48,11 @@ const more = computed(() => [
 </template>
 
 <style scoped>
-a { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 44px; text-decoration: none; }
+a { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 44px; text-decoration: none; container-type: inline-size; }
 /* Only the name of a team may be cut. When not even a part of it fits, the state goes to the next line. */
 .what { flex: 1 1 auto; min-width: min-content; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .what b { min-width: 2.2em; } /* so that the robots stand below each other */
 .name { flex: 1 1 60px; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 15em) { .what { flex-wrap: wrap; min-width: 0; } } /* on a small phone with very large letters */
 small { flex-basis: 100%; }
 </style>

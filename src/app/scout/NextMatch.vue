@@ -10,10 +10,10 @@ import { attempt } from "../common/said.ts";
 import Sheet from "../common/Sheet.vue";
 import SixRobots from "../common/SixRobots.vue";
 import Bumper from "../form/Bumper.vue";
-import { bundle, rename } from "../phone/bundle.ts";
+import { bundle, online, rename } from "../phone/bundle.ts";
 import { lastMatch, send, skip, type Place } from "../phone/queue.ts";
 import { Icon } from "../style/icons.ts";
-import { isMe, next, nextDraft, pickSeat, placeIn, placeNow, seat } from "./next.ts";
+import { isMe, next, nextDraft, pickSeat, placeIn, placeNow, plannedInstead, seat } from "./next.ts";
 
 defineProps<{ form: Design }>();
 const emit = defineEmits<{ start: [place: Place]; choose: [place: Place] }>();
@@ -71,6 +71,7 @@ const unskip = () => goOnFrom(skipped.value!.before, null);
         <span>You watch <span class="pill" :class="sideOf(seat)">{{ seatName(seat) }}</span></span>
         <button type="button" class="link" @click="isPicking = true">Change<span class="hidden-text"> the robot you watch</span></button>
       </p>
+      <small v-if="plannedInstead">The plan has {{ plannedInstead }} for this robot.</small>
 
       <template v-if="next.match && place">
         <small>Next up{{ timeOf(next.match) && ", planned for " + timeOf(next.match) }}</small>
@@ -93,7 +94,11 @@ const unskip = () => goOnFrom(skipped.value!.before, null);
           <Icon name="right" />
         </button>
       </template>
-      <p v-else>{{ lastMatch ? "That was the last match on the schedule." : noSchedule + " Until then, type the match and the team." }}</p>
+      <p v-else-if="!lastMatch">{{ noSchedule }} Until then, type the match and the team.</p>
+      <p v-else>
+        That was the last match on the schedule.
+        {{ online ? "" : "Take this device to a signal once, in case there are playoffs." }}
+      </p>
     </template>
 
     <p v-if="skipped" class="line" role="status">
@@ -135,11 +140,12 @@ const unskip = () => goOnFrom(skipped.value!.before, null);
 section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .first { display: grid; gap: 8px; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -4px; }
+.line .link { min-width: min-content; } /* or a word sticks out of it with very large letters */
 .bumper { margin-inline: -12px; } /* from one edge of the card to the other */
 .more { display: flex; gap: 8px; }
 .more .key { flex: 1 1 0; }
 
-.likely { justify-content: start; text-align: start; white-space: nowrap; }
+.likely { flex-wrap: wrap; justify-content: start; text-align: start; white-space: nowrap; } /* very large letters take a second line */
 .likely b { font: 700 1.2em/1 var(--display); }
 .after { display: flex; align-items: center; gap: 7px; min-height: 36px; white-space: nowrap; }
 .likely > *, .after > * { flex: none; }

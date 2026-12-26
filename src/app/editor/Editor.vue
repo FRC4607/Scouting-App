@@ -47,7 +47,7 @@ watch(() => bundle.value?.tag, () => { if (doc.value?.kind === "page") draft.loa
 /* ---------- how saving is going ---------- */
 
 /** Whoever types has to know when something is not saved. So on a narrow screen the line about it stays in sight while the panel is open. */
-const isStuck = computed(() => !online.value || trouble.value !== "" || refused.value);
+const isStuck = computed(() => !online.value || trouble.value !== "" || refused.value > 0);
 const { high, from, isTight } = useNarrow(editing, isStuck);
 
 const LATELY = 5 * 60_000; // ms
@@ -55,7 +55,7 @@ const others = computed(() => (file.value?.edits ?? [])
   .filter(({ by, at }) => by !== bundle.value?.me.name && now.value - Date.parse(at) < LATELY).map(({ by }) => by));
 const state = computed(() => savingInWords({
   changes: doc.value ? preview.value.changes.length : 0, isFirst: file.value?.base === null, waiting: waiting.value.length,
-  isKept: isKept.value, isOnline: online.value, trouble: trouble.value, isRefused: refused.value, others: [...new Set(others.value)],
+  isKept: isKept.value, isOnline: online.value, trouble: trouble.value, refused: refused.value, others: [...new Set(others.value)],
 }));
 watch([online, trouble, refused], () => { if (doc.value) said.value = state.value; });
 
@@ -95,7 +95,7 @@ const panelKey = computed(() => (isMenu.value ? "menu" : item.value?.id ?? "whol
 <template>
   <main class="editor" :class="{ open: panel }" :style="{ '--high': high + 'px', '--from': from + 'px' }">
     <Tabs :slug="slug" :is-changed="doc && preview.changes.length > 0" />
-    <h1 class="hidden-text">{{ title }}</h1>
+    <h1 class="hidden-text" tabindex="-1">{{ title }}</h1>
     <Bar :class="{ stuck: isStuck }" :state="state" :is-trying="isTrying" @try-it="tryIt" @sheet="sheet = $event" />
     <div class="both">
       <p v-if="!doc" class="canvas opening" role="status">

@@ -8,5 +8,6 @@ export default defineWidget({
   kind: null,
   on: ["team"],
   minWidth: 200,
+  title: question => question + " by match",
   settings: [{ id: "question", label: "Question", is: "question", start: null, kinds: ["number", "yesno", "ranking"], effect: "look" }],
 });

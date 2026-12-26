@@ -46,19 +46,21 @@ function infoOf({ key, practice, loaded, typed, updated_at }: EventRow): EventIn
 }
 
 /** A report can name any event, and gets a row for its numbers. Only what somebody has loaded or typed is an event. */
-const EVENTS = "select key, practice, loaded, typed, updated_at from app.events where coalesce(loaded, typed) is not null";
+const IS_EVENT = "coalesce(loaded, typed) is not null";
 
 export async function eventInfo(db: Sql, key: string | null): Promise<EventInfo | null> {
-  const [row] = await db.query<EventRow>(EVENTS + " and key = $1", [key]);
+  const [row] = await db.query<EventRow>("select key, practice, loaded, typed, updated_at from app.events where key = $1 and " + IS_EVENT, [key]);
   return row ? infoOf(row) : null;
 }
 
 export const activeEvent = async (db: Sql): Promise<EventInfo | null> => eventInfo(db, await setting(db, "event"));
 
+/** The latest first. Their teams and matches stay in the database: nobody can take an event away, and every look at Setup asks for all of them. */
 export async function eventList(db: Sql): Promise<Status["events"]> {
-  const rows = await db.query<EventRow>(EVENTS + " order by key", []);
-  const events = rows.map(infoOf).map(({ key, name, starts, ends, practice }) => ({ key, name, starts, ends, practice }));
-  return events.sort((a, b) => b.starts.localeCompare(a.starts)); // the latest first
+  const part = (name: string) => `coalesce(typed->>'${name}', loaded->>'${name}')`;
+  return db.query<Status["events"][number]>(`
+    select key, coalesce(${part("name")}, key) as name, coalesce(${part("starts")}, '') as starts, coalesce(${part("ends")}, '') as ends, practice
+    from app.events where ${IS_EVENT} order by starts desc, key`, []);
 }
 
 /** A form on a screen sends everything it shows. Only what differs from the loaded event was typed; the rest must follow the next load. */

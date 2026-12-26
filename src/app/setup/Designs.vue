@@ -83,13 +83,16 @@ function lossOf({ slug }: Design): string {
         </div>
         <div class="keys">
           <a class="key" :href="'/edit/' + line.slug" :aria-label="'Edit ' + line.title" @click="remember(line)">Edit</a>
-          <a v-if="kind === 'form' && !line.isAway" class="key" :href="'/print/' + line.slug" :aria-label="'Print sheets, ' + line.title">Print sheets</a>
+          <a v-if="kind === 'form' && !line.isAway" class="key" :href="'/print/' + line.slug" :aria-label="'Print sheets, ' + line.title">
+            Print sheets
+          </a>
           <Ask v-if="!line.versions" label="Throw away" :about="line.title" yes="Throw it away" no="Keep it" :work="() => throwAway(line)">
             Throw {{ line.title }} away? {{ workOn(line, bundle!.me.name, now) }}
             It was never published, so no report gets lost. But nobody can bring it back.
           </Ask>
           <button
-            v-else-if="line.isAway" type="button" class="key" :aria-label="'Put on the phones, ' + line.title" :aria-disabled="busy" @click="putBack(line)"
+            v-else-if="line.isAway" type="button" class="key" :aria-label="'Put on the phones, ' + line.title" :aria-disabled="busy"
+            @click="putBack(line)"
           >
             Put on the phones
           </button>

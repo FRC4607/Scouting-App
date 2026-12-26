@@ -18,7 +18,7 @@ import Scouts from "./Scouts.vue";
 import Tables from "./Tables.vue";
 
 keepFresh();
-const problems = computed(() => problemsOf(status.value!, now.value)), notes = computed(() => notesOf(status.value!));
+const problems = computed(() => problemsOf(status.value!, now.value)), notes = computed(() => notesOf(status.value!, now.value));
 
 /** In the order in which they stand there. Every part draws only its cards. */
 const PARTS: Record<PartId, { title: string; cards: Component }> = {
@@ -95,7 +95,7 @@ watch(() => status.value !== null, arrive, { flush: "post" }); // the lists can 
 .right-now .rows > li { padding: 2px 0; }
 .line, .old { display: flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; }
 .old { flex-wrap: wrap; padding: 4px 0; }
-.old:empty { position: absolute; } /* see Outcome.vue */
+.old:empty { min-height: 0; padding: 0; } /* not absolute as in Outcome.vue, or the browser would not hold the page still when it fills */
 .right-now .icon { flex: none; }
 .broken { color: var(--wrong); }
 .right-now span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }

@@ -4,7 +4,7 @@ import { nextMatch, SEATS, teamIn } from "../../shared/schedule.ts";
 import { isSame } from "../../shared/text.ts";
 import type { Match, Seat } from "../../shared/types.ts";
 import { reportFor } from "../common/reports.ts";
-import { bundle, matchForm } from "../phone/bundle.ts";
+import { bundle, matchForm, phoneTime } from "../phone/bundle.ts";
 import { lastMatch, lastStart, type Place } from "../phone/queue.ts";
 import { read, write } from "../phone/store.ts";
 import { onNews, tell } from "../phone/windows.ts";
@@ -22,10 +22,19 @@ const choice = ref<Choice | null>(null);
 export const isMe = (name = ""): boolean => name.trim() !== "" && isSame(name, bundle.value?.me.name ?? "");
 const planned = computed(() => SEATS.find(seat => isMe(bundle.value?.seats[seat])) ?? null);
 
-/** Whoever spoke last counts. When an admin changes the plan for this scout after the scout has picked, the plan counts again. */
+/**
+ * Whoever spoke last counts. When an admin changes the plan for this scout after the scout has picked, the plan counts again. When it has this
+ * scout no more, somebody else watches that robot now, and the phone asks.
+ */
 export const seat = computed<Seat | null>(() => {
-  const isNewPlan = planned.value !== null && planned.value !== choice.value?.planned;
-  return isNewPlan ? planned.value : choice.value?.seat ?? null;
+  const isSamePlan = planned.value === (choice.value?.planned ?? null);
+  return isSamePlan ? choice.value?.seat ?? planned.value : planned.value;
+});
+
+/** Whom the plan has for this robot, when that is somebody else. Then two may be watching the same one. */
+export const plannedInstead = computed(() => {
+  const name = seat.value && bundle.value?.seats[seat.value];
+  return name && !isMe(name) ? name : "";
 });
 
 export async function pickSeat(next: Seat): Promise<void> {
@@ -43,12 +52,7 @@ void readChoice();
 
 /* ---------- the match ---------- */
 
-export const now = ref(Date.now()); // ms
-const lookAtClock = () => { if (!document.hidden) now.value = Date.now(); };
-document.addEventListener("visibilitychange", lookAtClock);
-setInterval(lookAtClock, 60_000); // a tablet on a table can show this screen all day
-
-export const next = computed(() => nextMatch(bundle.value?.event?.matches ?? [], lastMatch.value, lastStart.value, now.value / 1000));
+export const next = computed(() => nextMatch(bundle.value?.event?.matches ?? [], lastMatch.value, lastStart.value, phoneTime.value / 1000));
 
 /** The robot this phone watches in this match. */
 export const placeIn = (match: Match): Place => ({ match: match.key, seat: seat.value, team: seat.value && teamIn(match, seat.value) });

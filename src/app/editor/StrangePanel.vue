@@ -13,7 +13,7 @@ const editing = inject(EDITING)!, { id, type, label } = editing.item.value!, nam
   <PanelHead :title="name" />
   <div class="screen-body stack">
     <p>This app does not know the type {{ type }}. Update the app, or remove this part.</p>
-    <button type="button" class="key" :aria-label="'Remove ' + name" @click="takeOff(editing, id, name)">
+    <button type="button" class="key" :aria-label="'Remove ' + name" @click="takeOff(editing, id, name, $event)">
       <Icon name="archive" :size="18" />Remove
     </button>
   </div>

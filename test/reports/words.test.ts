@@ -19,7 +19,8 @@ const marks = (more: Partial<NamedLine>, ...others: NamedLine[]) => marksOf(line
 test("what is special about a report stands in its line, what needs a decision first", () => {
   assert.equal(marks({}), "");
   assert.equal(marks({ fixes: 2 }), "2 corrections");
-  assert.equal(marks({ unfit: 1, outcome: "no_show" }), "1 answer does not fit, Did not play");
+  assert.equal(marks({ unfit: 1, outcome: "no_show" }), "1 answer does not fit, did not play", "one sentence, so only its first word has a capital letter");
+  assert.equal(marks({ asks: 1 }, line("b", { scout: "Mia" })), "Avery has changed what was corrected, also reported by Mia");
   assert.equal(marks({ asks: 1, fixes: 1, unfit: 2 }), "Avery has changed what was corrected, 2 answers do not fit, 1 correction");
 });
 

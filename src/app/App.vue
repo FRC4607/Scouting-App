@@ -30,6 +30,8 @@ watch(look, now => { if (now) wear(now); }, { immediate: true });
 
 /** A shared tablet that is an admin for a while says so on every screen, because the next one who takes it is most likely none. */
 const lentUntil = computed(() => (isAdmin.value ? bundle.value!.me.adminUntil : null));
+/** An open form stays open. The button for this is right below the one for its next page, and a match does not wait. */
+const endLent = () => giveBack().then(() => { if (!path.value.startsWith("/fill/")) go("/"); });
 
 /* ---------- start ---------- */
 
@@ -93,8 +95,8 @@ const items = computed(() => {
   if (isAdmin.value) all.push(["/setup", "Setup", "toggle"]);
   return all;
 });
-/** The reports of everybody are a part of Setup. */
-const isHere = (address: string) => (address === "/" ? path.value === "/" : path.value.replace(/^\/reports/, "/setup").startsWith(address));
+/** The reports of everybody and the guide are parts of Setup. */
+const isHere = (address: string) => (address === "/" ? path.value === "/" : path.value.replace(/^\/(reports|guide)/, "/setup").startsWith(address));
 </script>
 
 <template>
@@ -120,7 +122,7 @@ const isHere = (address: string) => (address === "/" ? path.value === "/" : path
     <LeftBehind v-if="!isJoining" />
     <p v-if="lentUntil && !isJoining" class="lent" :inert="resting">
       Admin until {{ clockOf(new Date(lentUntil)) }}
-      <button type="button" class="link" @click="giveBack().then(() => go('/'))">End it now</button>
+      <button type="button" class="link" @click="endLent">End it now</button>
     </p>
     <nav v-if="!isJoining && found.place === 'bar'" class="bar" aria-label="Screens" :inert="resting">
       <div class="items">

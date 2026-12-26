@@ -61,5 +61,4 @@ b { display: block; text-wrap: balance; } /* no word stands alone in the second 
 .one { display: inline-flex; align-items: center; gap: 4px; }
 .name { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 .key { margin-top: 8px; }
-summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
 </style>

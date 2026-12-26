@@ -1,4 +1,4 @@
-// What Setup and the editor do in the same way: one thing a person asked for, a new place for the keyboard, a file to take along.
+// What many screens do in the same way: one thing a person asked for, a new place for the keyboard, a step back, a file to take along.
 import { nextTick, onUnmounted, ref, watch, type Ref } from "vue";
 import { sentenceOf } from "./said.ts";
 

@@ -1,7 +1,7 @@
 // What Setup is told about the event, the devices and the server itself.
 import assert from "node:assert/strict";
 import type { Status } from "../../src/shared/api.ts";
-import type { FormDoc } from "../../src/shared/types.ts";
+import type { FormDoc, Match } from "../../src/shared/types.ts";
 import { chooseEvent, eventInfo, saveTyped } from "../../src/server/db/events.ts";
 import { canStore } from "../../src/server/db/settings.ts";
 import { itemByColumn, makeApp, publish, type Phone } from "../help/app.ts";
@@ -11,16 +11,36 @@ const statusOf = async (boss: Phone): Promise<Status> => (await boss.call<Status
 const designIn = ({ designs }: Status, slug: string) => designs.find(design => design.slug === slug)!;
 const today = new Date().toISOString().slice(0, 10);
 
-onBoth("reports that were saved during the event and lie in another one are counted, and older ones are not", async db => {
+onBoth("reports that were saved during the event and lie in another one are counted, and those from before are not", async db => {
   const { admin, phone, report } = await makeApp(db), boss = await admin(), scout = await phone();
   const practice = (await eventInfo(db, "practice"))!, hour = 60 * 60_000, at = (hours: number) => new Date(Date.now() - hours * hour).toISOString();
-  await saveTyped(db, { ...practice, key: "2027real", practice: false, starts: today, matches: [{ key: "qm1", time: Math.floor(Date.now() / 1000), red: [], blue: [] }] });
+  const first: Match = { key: "qm1", time: Math.floor(Date.now() / 1000), red: [], blue: [] };
+  await saveTyped(db, { ...practice, key: "2027real", practice: false, starts: at(24).slice(0, 10), matches: [first] });
   await chooseEvent(db, "2027real");
-  for (const [match, hours] of [["qm1", 1], ["qm2", 0.5], ["qm3", 3]] as const)
-    await scout.send(await report({}, { event: "practice", match, savedAt: at(hours) }));
-  assert.deepEqual((await statusOf(boss)).strays, { event: "practice", count: 2 }, "the event begins two hours before its first match");
+  for (const [match, hours] of [["qm1", 0.1], ["qm2", 1]] as const) await scout.send(await report({}, { event: "practice", match, savedAt: at(hours) }));
+  for (const hours of [1, 72]) await scout.send(await report({}, { event: "practice", match: null, seat: null, savedAt: at(hours) }, "pit"));
+  assert.deepEqual((await statusOf(boss)).strays, { event: "practice", count: 2 }, "scouts are in the pits from the first day on, but nobody watches a match before the first one");
   await chooseEvent(db, "practice");
   assert.equal((await statusOf(boss)).strays, null, "to practice one can go back at any time");
+});
+
+onBoth("before there is a schedule a try in the practice event is no report from the event, and what was seen in the pits still is", async db => {
+  const { admin, phone, report } = await makeApp(db), boss = await admin(), scout = await phone();
+  const practice = (await eventInfo(db, "practice"))!, strays = async () => (await statusOf(boss)).strays;
+  const event = { ...practice, key: "2027real", practice: false, starts: today, matches: [] as Match[] }, now = Math.floor(Date.now() / 1000);
+  await saveTyped(db, event);
+  await chooseEvent(db, "2027real");
+  await scout.send(await report({}, { event: "practice" }));
+  assert.equal(await strays(), null, "the day before the first match everybody learns the form");
+  await scout.send(await report({}, { event: "practice", match: null, seat: null }, "pit"));
+  assert.deepEqual(await strays(), { event: "practice", count: 1 });
+  await saveTyped(db, { ...event, matches: [{ key: "qm1", time: now + 20 * 60 * 60, red: [], blue: [] }] });
+  assert.deepEqual(await strays(), { event: "practice", count: 1 }, "also when the schedule has come since");
+  await saveTyped(db, { ...event, matches: [{ key: "qm1", time: now, red: [], blue: [] }] });
+  assert.deepEqual(await strays(), { event: "practice", count: 2 });
+  await saveTyped(db, event);
+  await scout.send(await report({}, { event: "2027real" }));
+  assert.deepEqual(await strays(), { event: "practice", count: 2 }, "some events never get a schedule, and there scouts type every match");
 });
 
 onBoth("it says when phones got something new for the last time, whoever has changed what", async db => {

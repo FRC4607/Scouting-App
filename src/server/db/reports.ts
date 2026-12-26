@@ -2,11 +2,12 @@
 import type { Receipt, ReportFile, ReportLine, Status } from "../../shared/api.ts";
 import { withFixes } from "../../shared/fixes.ts";
 import { checkAnswers } from "../../shared/form.ts";
-import { beganAt, SEATS } from "../../shared/schedule.ts";
+import { SEATS, straysFrom } from "../../shared/schedule.ts";
 import type { EventInfo, Fix, FormDoc, Report, Seat, Version } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import { sensibleTime } from "../read.ts";
 import type { SentReport } from "../upload.ts";
+import { VERSION } from "./designs.ts";
 import { shareLock, type Db, type Sql } from "./open.ts";
 
 /**
@@ -110,7 +111,8 @@ export async function keepFix(db: Db, fix: Omit<Fix, "at">): Promise<Fix | null>
 /** For admins: every report of an event, also those that do not count, the newest first. */
 export async function reportList(db: Sql, event: string): Promise<ReportLine[]> {
   return db.query<ReportLine>(`
-    select id, form, match, team, seat, scout, outcome, counted, sent->'takenBack' is not null as "takenBack", ${TIME} as "savedAt", sent->>'event' as "savedIn",
+    select id, form, match, team, seat, scout, outcome, counted, sent->'takenBack' is not null as "takenBack",
+      ${TIME} as "savedAt", sent->>'event' as "savedIn",
       (select count(*) from jsonb_object_keys(problems)) as unfit, jsonb_array_length(asks) as asks,
       (select count(distinct field) from app.fixes f where f.report = r.id and not f.undone) as fixes
     from app.reports r where event = $1 order by "savedAt" desc, id`, [event]);
@@ -124,27 +126,31 @@ export async function countOdd(db: Sql, event: string): Promise<number> {
   return row!.n;
 }
 
-/** The other event in which most reports lie that were saved since this one has begun: some phone had not heard of it. */
+/**
+ * The other event in which most reports lie that were saved since this one has begun: some phone had not heard of it. The pits are open from
+ * the first day on. And as long as there is no match here, whoever has filled in one in the practice event has only tried it.
+ */
 export async function countStrays(db: Sql, event: EventInfo): Promise<Status["strays"]> {
   if (event.practice) return null;
+  const [pits, matches] = [false, true].map(isAboutMatch => new Date(straysFrom(event, isAboutMatch)).toISOString());
   const [most] = await db.query<{ event: string; count: number }>(`
-    select event, count(*) as count from app.reports where event <> $1 and counted and ${TIME} >= $2
-    group by event order by 2 desc limit 1`, [event.key, new Date(beganAt(event)).toISOString()]);
+    select event, count(*) as count from app.reports where event <> $1 and counted and case when match is null then ${TIME} >= $2
+      else ${TIME} >= $3 and ($4 or exists (select from app.reports where event = $1 and match is not null)) end
+    group by event order by 2 desc limit 1`, [event.key, pits, matches, event.matches.length > 0]);
   return most ?? null;
 }
 
 /** Everything that is known about one report. null when it is not here. */
 export async function reportFile(db: Sql, id: string): Promise<ReportFile | null> {
-  const [row] = await db.query<{ sent: Report; form: string; counted: boolean; problems: Record<string, string>; asks: string[]; earlier: ReportFile["earlier"]; savedAt: string }>(`
+  const [row] = await db.query<Omit<ReportFile, "now" | "version" | "fixes"> & { form: string }>(`
     select sent, form, counted, problems, asks, ${TIME} as "savedAt",
       (select coalesce(jsonb_agg(e->'report' order by (e->'report'->>'revision')::int), '[]') from jsonb_array_elements(earlier) e) as earlier
     from app.reports where id = $1`, [id]);
   if (!row) return null;
   const { sent, form, counted, problems, asks, earlier, savedAt } = row, fixes = await fixesOf(db, id);
   // Its own version can have been lost with a restored backup. Until a phone brings it back, the live one is the best there is.
-  const [version = null] = await db.query<Version<FormDoc>>(`
-    select v.id, v.design, v.number, v.doc, v.hash, v.needs, v.note, v.by, v.at from app.design_versions v
-    where v.id = $1 or v.id = (select live from app.designs where id = $2) order by v.id = $1 desc limit 1`, [sent.version, form]);
+  const [version = null] = await db.query<Version<FormDoc>>("select " + VERSION + ` from app.design_versions
+    where id = $1 or id = (select live from app.designs where id = $2) order by id = $1 desc limit 1`, [sent.version, form]);
   return { sent, now: withFixes(sent, fixes).report, savedAt, version, counted, problems, asks, fixes, earlier };
 }
 

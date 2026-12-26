@@ -72,8 +72,6 @@ export interface HeldPhoto {
 export interface Hello {
   app: string; // build of the app on this phone
   name: string; // of the scout who has this phone now; it can change without the team code
-  store: string | null;
-  draws: string[]; // widget types this app knows
   versions: string[]; // design versions this phone holds
   reports: Held[];
   photos: HeldPhoto[];
@@ -187,7 +185,8 @@ export interface Status {
     about: About | "event" | null; // what one report or one screen is about; null for the look
     gaps: number; // tiles of a live result screen about a question that no form on the phones asks
   }[];
-  changedAt: string | null; // when forms, screens, the look, the event or its schedule have changed last. A device that was not heard of since then still has the old ones
+  /** When forms, screens, the look, the event or its schedule have changed last. Whoever was silent since then still has the old ones. */
+  changedAt: string | null;
   aside: { id: number; what: string; why: string; at: string }[]; // uploads nobody has looked at yet, the newest first
   backup: { at: string | null; copiedAt: string | null; problem: string | null } | null; // null in development, which makes none
   tables: { problem: string | null }; // the views for outside tools
@@ -195,7 +194,8 @@ export interface Status {
   links: boolean; // there are links to the tables that work without signing in
   exportKey?: string; // only in the answer to a change that asked for a new one, because the server keeps no copy it could show later
   odd: number; // reports of the active event that a person should look at, see ReportLine
-  strays: { event: string; count: number } | null; // reports that were saved since the active event has begun and lie in this other one, because a phone did not know better
+  /** Reports that were saved since the active event has begun and lie in this other one, because a phone did not know better. */
+  strays: { event: string; count: number } | null;
   canStore: boolean; // false: the server can read but not write, for example because its disk is full
   room: number | null; // free bytes where the photos lie; null when the server cannot tell
 }
@@ -251,6 +251,7 @@ export interface InviteLink {
 export interface Publish {
   doc: Doc;
   base: string | null; // id of the version this was made from; refused when somebody published in between
+  design?: string; // its id, as in SendEdits
   same: { key: string; now: string }[]; // new words that a person says still mean the same, exactly as this person has seen them
   note: string;
   edits?: string[]; // ids of the changes in the draft that doc has in it. They leave the draft, and all others stay

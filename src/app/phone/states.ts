@@ -45,7 +45,7 @@ const waitingPhotos = (e: Entry, here: Now["here"]): Photo[] => savedPhotos(e).f
 
 /* ---------- what the scout sees ---------- */
 
-export interface KeptPhoto {
+interface KeptPhoto {
   id: string;
   question: string;
   sha256: string;

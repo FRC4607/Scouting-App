@@ -202,5 +202,4 @@ test("the server can see which version of the app a phone runs", async () => {
   const { page, world } = await begin();
   await allSent(page);
   assert.equal(world.hellos.at(-1)!.app, here.site.build);
-  assert.ok(world.hellos.at(-1)!.draws.includes("counter"));
 });

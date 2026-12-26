@@ -8,15 +8,15 @@ interface Saving {
   isKept: boolean; // they are stored on this device, for the case that somebody closes the window
   isOnline: boolean;
   trouble: string; // the sentence of the server when it does not take them
-  isRefused: boolean; // one of them was no good, so it is gone again
+  refused: number; // so many of them were no good, so they are gone again
   others: string[]; // who else has changed something in the last minutes
 }
 
 /** One short line while all is well, and whole sentences when somebody has to know more. */
-export function savingInWords({ changes, isFirst, waiting, isKept, isOnline, trouble, isRefused, others }: Saving): string {
+export function savingInWords({ changes, isFirst, waiting, isKept, isOnline, trouble, refused, others }: Saving): string {
   const said: string[] = [], isStuck = !isOnline || trouble !== "", some = isFirst || !changes ? "" : count(changes, "change");
   if (!isOnline) said.push("No signal"); else if (trouble) said.push(trouble.replace(/\.$/, ""));
-  if (isRefused) said.push("One change could not be saved and was taken back");
+  if (refused) said.push(count(refused, "change") + " could not be saved and " + (refused === 1 ? "was" : "were") + " taken back");
   if (!waiting) said.push(!changes ? "Nothing to publish" : some ? some + " saved, not published" : "Saved, not published");
   else if (!isStuck) said.push(some ? some + ", saving" : "Saving");
   else said.push(count(waiting, "change is", "changes are") + " only " + (isKept ? "on this device" : "in this window"));

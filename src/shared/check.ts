@@ -83,7 +83,9 @@ function checkId(id: unknown, what: string, example: string, ids: Set<string>, w
   if (typeof id !== "string" || !ID.test(id) || inEveryObject.has(id)) return [what + " has no proper id"];
   const isTwice = ids.has(id);
   ids.add(id);
-  return isTwice ? [what + " uses the same id as something else on this " + where + ". What is copied needs an id of its own, for example " + example] : [];
+  if (!isTwice) return [];
+  return [what + " uses the same id as something else on this " + where + ". What is copied needs an id of its own, for example "
+    + example];
 }
 
 function checkItem(item: Item, place: "form" | PageDoc["about"], ids: Set<string>, asked: Asked[]): string[] {
@@ -92,7 +94,8 @@ function checkItem(item: Item, place: "form" | PageDoc["about"], ids: Set<string
   if (!widget) return [...out, name + " uses the widget " + item.type + ", which this app does not know"];
   if (!widget.on.includes(place)) out.push(name + " cannot stand on " + (place === "form" ? "a form" : "this screen"));
   // A tile that shows a question can leave its own label empty. Then it has the words of the question.
-  if (!item.label.trim() && !widget.settings.some(s => s.is === "question" && item.set[s.id])) out.push("A " + widget.name.toLowerCase() + " has no label");
+  const hasWords = item.label.trim() || widget.settings.some(s => s.is === "question" && item.set[s.id]);
+  if (!hasWords) out.push("A " + widget.name.toLowerCase() + " has no label");
   if (item.label.length > 120) out.push(cut(name) + " is too long. Use the help text for the rest.");
   out.push(...tooLong("The help text of " + name, item.help ?? "", 300));
   if (!["full", "half", "third", "quarter"].includes(item.width)) out.push(name + " has no width");
@@ -151,7 +154,8 @@ const PICTURE = /^data:image\/(png;base64,iVBORw0KGgo[a-zA-Z0-9+/]{21}|jpeg;base
 export const LARGEST_LOGO = 30_000; // letters, about 22 KB
 /** Even so few letters can hold a PNG that fills the memory of a phone. Its width and its height stand at the beginning. */
 function isHuge(logo: string): boolean {
-  const start = logo.startsWith("data:image/png") ? atob(logo.slice(22, 54)) : "", side = (at: number) => [...start.slice(at, at + 4)].reduce((sum, byte) => sum * 256 + byte.charCodeAt(0), 0);
+  const start = logo.startsWith("data:image/png") ? atob(logo.slice(22, 54)) : "";
+  const side = (at: number) => [...start.slice(at, at + 4)].reduce((sum, byte) => sum * 256 + byte.charCodeAt(0), 0);
   return Math.max(side(16), side(20)) > 1024;
 }
 

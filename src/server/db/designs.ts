@@ -21,7 +21,7 @@ export interface DesignRow {
   isPublished: boolean; // it has a version, live or not
 }
 const DESIGN = "id, slug, kind, position, live, asked";
-const VERSION = "id, design, number, doc, hash, needs, note, by, at";
+export const VERSION = "id, design, number, doc, hash, needs, note, by, at";
 
 /** With lock, nobody else can publish this design until the transaction ends. */
 export async function designBy(db: Sql, key: "id" | "slug", value: string, lock = false): Promise<DesignRow | null> {
@@ -46,6 +46,10 @@ export async function versionsOf(db: Sql, design: DesignRow): Promise<Version[]>
     order by number, date_trunc('milliseconds', at), hash, id is not distinct from $2 desc, id
   ) v order by id is not distinct from $2, at, number`, [design.id, design.live]);
 }
+
+/** What a new version follows and a draft stands on: the live one, or the newest when nothing is live. null when there is none yet. */
+export const latestDoc = async (db: Sql, design: DesignRow | null): Promise<Doc | null> =>
+  (design && (await versionsOf(db, design)).at(-1)?.doc) ?? null;
 
 /** Every question of every form, for result screens. */
 export const allAsked = async (db: Sql): Promise<Asked[]> =>
@@ -73,7 +77,8 @@ export const designFile = (all: Db, slug: string, version?: string): Promise<Des
   if (version && shown?.design !== design.id) return null;
   return {
     id: design.id, slug, base: design.live, doc: shown?.doc ?? versions.at(-1)?.doc ?? EMPTY[design.kind],
-    versions: versions.map(({ id, number, note, by, at }) => ({ id, number, note, by, at })).sort((a, b) => b.number - a.number || b.at.localeCompare(a.at)),
+    versions: versions.map(({ id, number, note, by, at }) => ({ id, number, note, by, at }))
+      .sort((a, b) => b.number - a.number || b.at.localeCompare(a.at)),
     edits: await draftOf(db, design),
     asked: design.kind === "page" ? await allAsked(db) : design.asked,
     known: [...new Map(versions.flatMap(({ doc }) => (doc.kind === "form" ? questionsOf(doc) : [])).map(item => [item.id, item])).values()],
@@ -108,14 +113,13 @@ export const EMPTY: Record<Doc["kind"], Doc> = {
   page: { kind: "page", title: "", about: "team", items: [] },
   look: { kind: "look" } as LookDoc,
 };
-/** What the changes of a draft stand on. */
-export const baseOf = async (db: Sql, design: DesignRow): Promise<Doc> => (await versionsOf(db, design)).at(-1)?.doc ?? EMPTY[design.kind];
 
 const MOST = 100; // forms and screens together. Every look at Setup works through all of them
 
 /** Reserves the name. The new one stands behind all others. */
 export async function addDesign(tx: Sql, id: string, slug: string, kind: Doc["kind"]): Promise<string> {
-  if ((await tx.query("select id from app.designs")).length >= MOST) refuse(409, "There are " + MOST + " forms and screens already, and more do not work.");
+  const all = await tx.query("select id from app.designs");
+  if (all.length >= MOST) refuse(409, "There are " + MOST + " forms and screens already, and more do not work.");
   const [added] = await tx.query(`
     insert into app.designs (id, slug, kind, position) select $1, $2, $3, coalesce(max(position), 0) + 1 from app.designs
     on conflict (slug) do nothing returning id`, [id, slug, kind]);
@@ -124,7 +128,8 @@ export async function addDesign(tx: Sql, id: string, slug: string, kind: Doc["ki
 
 /** "Pit scouting" becomes pit_scouting, or pit_scouting_2 when that is taken. What stands before the first letter is left out. */
 export async function freeSlug(tx: Sql, title: string): Promise<string> {
-  const plain = slugOf(title.replace(/^\P{L}+/u, ""), "form").slice(0, 30), taken = new Set((await tx.query("select slug from app.designs")).map(d => d.slug));
+  const plain = slugOf(title.replace(/^\P{L}+/u, ""), "form").slice(0, 30);
+  const taken = new Set((await tx.query("select slug from app.designs")).map(d => d.slug));
   let slug = plain;
   for (let n = 2; taken.has(slug); n++) slug = plain + "_" + n;
   return slug;
@@ -136,7 +141,8 @@ export async function freeSlug(tx: Sql, title: string): Promise<string> {
  */
 export async function designList(db: Sql): Promise<Status["designs"]> {
   const rows = await db.query(`
-    select d.id, d.slug, d.kind, d.asked, d.put_away or d.live is null as "isAway", d.live is not null as "isLive", shown.doc, shown.number, shown.by, shown.at,
+    select d.id, d.slug, d.kind, d.asked, d.put_away or d.live is null as "isAway", d.live is not null as "isLive",
+      shown.doc, shown.number, shown.by, shown.at,
       (select count(distinct (v.number, date_trunc('milliseconds', v.at))) from app.design_versions v where v.design = d.id) as versions,
       d.live is not null and exists (select from app.design_versions v
         where v.design = d.id and v.at > shown.at and v.number >= shown.number) as "hasNewer"
@@ -182,7 +188,10 @@ export async function moveUp(db: Db, slug: string): Promise<boolean> {
   });
 }
 
-/** Takes a form or a result screen off the phones or puts it back, also one that came back from a phone and was never live here. False when there is none. */
+/**
+ * Takes a form or a result screen off the phones or puts it back, also one that came back from a phone and was never live here. False when
+ * there is none.
+ */
 export async function putAway(db: Sql, slug: string, isAway: boolean): Promise<boolean> {
   const rows = await db.query(`
     update app.designs d set put_away = $2,
@@ -224,7 +233,8 @@ async function workOutAsked(tx: Sql, design: DesignRow): Promise<void> {
 }
 /** The list lies in the database as the release before has worked it out, maybe with the options in another order. */
 export const renewAsked = (db: Db): Promise<void> => db.tx(async tx => {
-  for (const form of await tx.query<DesignRow>("select " + DESIGN + " from app.designs where kind = 'form' order by id for update")) await workOutAsked(tx, form);
+  const forms = await tx.query<DesignRow>("select " + DESIGN + " from app.designs where kind = 'form' order by id for update");
+  for (const form of forms) await workOutAsked(tx, form);
 });
 
 /** Is one of the first forms and screens here? Its short name has a number when somebody had given the plain one to something else. */

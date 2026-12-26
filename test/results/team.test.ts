@@ -92,6 +92,13 @@ test("for a team that nobody has reported the screen says where it plays next, a
   const missing = matches.slice(0, 6).filter(match => seatOf(match, "9974")).map(({ key }) => matchName(key, true));
   await until(other.page, FACTS, ["Not in yet: " + missing.join(" and ") + "."]); // that nobody has watched it is said once
   await other.end();
+  await withEvent(here, { matches: matches.filter(({ key }) => key !== "qm2") }, async () => { // Q2 was played, and the schedule has lost it since
+    for (const match of ["qm1", "qm2", "qm3"]) for (const seat of ["red1", "red2"] as const)
+      await send(here, {}, { event: "2027other", match, team: seat === "red1" ? "9001" : "9002", seat });
+    const team = teamIn(matches[3]!, "blue3")!;
+    await goTo(page, team);
+    await until(page, CARD, ["Nobody has reported " + team + " yet. Watch it in Q4, where it plays as Blue 3."]);
+  });
   await withEvent(here, { matches: [] }, async () => {
     await send(here, {}, { event: "2027other", match: "qm1", team: "9971", seat: "red1" });
     await goTo(page, "9974");

@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Locator, Page } from "playwright-core";
-import { faultsOn } from "../help/measure.ts";
+import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
 import { publishNow, withEvent } from "../help/screens/event.ts";
-import { begin, open, press, tap, TELEOP, undo } from "../help/screens/scout.ts";
+import { begin, countAndSave, open, press, tap, TELEOP, undo } from "../help/screens/scout.ts";
 import { PHONE, stage } from "../help/screens/stage.ts";
 import { tour } from "../help/screens/tour.ts";
 
@@ -57,6 +57,34 @@ test("with letters twice as large everything is still inside the screen, and eve
   });
   assert.deepEqual(faults, []);
   await page.context().close();
+});
+
+test("on the smallest phone matches to pick from, and a skipped one, stay inside the screen with letters twice as large", async () => {
+  await publishNow(here, "look", () => looks.dunes);
+  // Another robot than in the tests below. They would read that somebody has reported theirs already.
+  const { page, end } = await begin(here, { seat: "Red 1", more: { ...PHONE, viewport: { width: 320, height: 568 } } });
+  const outside = async () => (await faultsOn(page)).filter(({ what }) => /cut|sticks out|sideways/.test(what));
+  /** Wider than its own line. Whether that reaches the edge of the screen depends on the hour, because 10:17 PM is longer than 1:17 PM. */
+  const tooWide = () => page.locator(".likely, .line").evaluateAll(lines =>
+    lines.filter(line => line.scrollWidth > line.clientWidth).map(line => line.textContent));
+  await page.getByText("Which match is next?").waitFor();
+  await resize(page, 320, 568, "200%");
+  assert.deepEqual([await tooWide(), await outside()], [[], []]);
+  await press(page, /^Q9 /);
+  await countAndSave(page, 1);
+  await press(page, /^Skip/);
+  await page.getByText("is skipped.").waitFor();
+  assert.deepEqual([await tooWide(), await outside()], [[], []]);
+  await press(page, "Different match or robot");
+  await page.selectOption("[name=match]", (await page.locator("[name=match] option").last().getAttribute("value"))!);
+  await page.fill("[name=team]", "10231B");
+  await press(page, /^Start Q\d\d, Red 1, 10231B/);
+  await countAndSave(page, 1);
+  await open(page, here.url + "/mine");
+  await resize(page, 320, 568, "200%");
+  await page.getByText("10231B").waitFor();
+  assert.deepEqual([await cutNumbers(page), await outside()], [[], []], "in My reports");
+  await end();
 });
 
 /* ---------- low windows ---------- */

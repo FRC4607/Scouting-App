@@ -45,7 +45,7 @@ const few = computed(() => teams.value.findIndex(({ isFew }) => isFew));
 
 <style scoped>
 .bars { margin: 0; }
-ol { display: grid; grid-template-columns: auto auto minmax(40px, 1fr) auto; margin: 0 -6px; padding: 0; list-style: none; }
+ol { display: grid; grid-template-columns: auto auto minmax(40px, 1fr) auto; margin: 0 -6px; }
 li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 8px; padding: 2px 6px; }
 .few { padding-top: 8px; border-bottom: 1px solid var(--soft); }
 .few small { grid-column: 1 / -1; }

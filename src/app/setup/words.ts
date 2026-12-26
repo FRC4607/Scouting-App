@@ -15,11 +15,12 @@ export const isMarked = ({ name, practice }: Pick<EventInfo, "name" | "practice"
 
 export type Design = Status["designs"][number];
 
+/** Nobody has published this version, see src/server/start.ts. */
+export const isFromApp = ({ by }: { by: string }): boolean => by === "First start";
 /** What is live, and who has published it when. */
 export function stateOf({ live, versions }: Design, now: number): string {
   if (!live) return versions ? "A phone has brought it back after a backup was put back" : "Never published, so no phone has it";
-  const isFirst = live.by === "First start"; // nobody has published it, see src/server/start.ts
-  return "Version " + live.number + (isFirst ? ", as it came with the app" : " by " + live.by + ", " + moment(live.at, now));
+  return "Version " + live.number + (isFromApp(live) ? ", as it came with the app" : " by " + live.by + ", " + moment(live.at, now));
 }
 
 /** "Team page has 5 tiles and Event board has 1 tile about questions that nobody is asked any more." Empty when no screen has any. */

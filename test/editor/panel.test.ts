@@ -217,10 +217,16 @@ test("a new form says that it asks nothing, and this leads to the first question
 
 /* ---------- what comes back ---------- */
 
+/** The list under Taken off: "Driver rank 36 answers Bring back". */
+async function takenOff(page: Page): Promise<string[]> {
+  await page.getByRole("heading", { name: "Taken off" }).waitFor();
+  return page.locator(".panel .gone").evaluateAll(lines => (lines as HTMLElement[]).map(line => line.innerText.replace(/\s+/g, " ").trim()));
+}
+
 test("a question and an option that were taken off come back with their old answers, also the next day", async () => {
   const live = (await designFile(here.db, "match"))!.doc as FormDoc, driver = live.pages[1]!.items[0]!;
   const page = await begin(here, "match", [{ do: "remove", part: driver.id }]);
-  await page.getByText("Driver rank, 36 answers").waitFor();
+  assert.deepEqual(await takenOff(page), ["Driver rank 36 answers Bring back"]);
   await button(page, "Bring back Driver rank").click();
   assert.deepEqual(await itemsOn(page), ["Defense rank", "Comments", "Driver rank"], "the first page has big buttons, so it goes to the next one");
   await page.getByText("Column driver_rank, number, 36 answers. The name never changes.").waitFor();
@@ -246,8 +252,7 @@ test("what was taken off last comes first, and what a report is about can only b
   const [red, blue] = questionsOf((await designFile(here.db, "ranking"))!.doc as FormDoc);
   await publishNow(here, "ranking", (doc: FormDoc) => replay(doc, [{ do: "remove", part: red!.id }]));
   const page = await begin(here, "ranking", [{ do: "remove", part: blue!.id }]);
-  const lines = await page.locator(".panel .gone").allTextContents();
-  assert.deepEqual(lines.map(words => words.trim().split(",")[0]), ["Blue alliance", "Red alliance"]);
+  assert.deepEqual(await takenOff(page), ["Blue alliance 0 answers Bring back", "Red alliance 0 answers Bring back"]);
   await page.getByText("One report is about a whole match. That never changes.").waitFor();
   assert.equal(await page.locator(".panel .segments").getByText("A whole match").count(), 0);
 });
@@ -301,7 +306,7 @@ test("a setting that is locked opens when the question is started again, and the
   const { doc, stops } = await draftOn("pit", doc => itemsOf(doc)[0]!.set.many === true), [fresh] = itemsOf(doc);
   assert.deepEqual([fresh!.options!.map(option => option.label), stops], [["Java", "C++", "Python", "LabVIEW"], []]);
   await button(page, "Close").click();
-  await page.getByText("Programming language, 0 answers").waitFor();
+  assert.deepEqual(await takenOff(page), ["Programming language 0 answers Bring back"]);
 });
 
 test("another type says what happens to the answers, and a page with big buttons offers only what fits there", async () => {
@@ -311,15 +316,16 @@ test("another type says what happens to the answers, and a page with big buttons
   await page.getByText("This page has big buttons, so it takes counters and yes or no.").waitFor();
   assert.deepEqual(await offers(), [...widgets.values()].filter(({ big, name }) => big && name !== "Counter").map(({ name }) => name));
   assert.equal(await page.getByText("Everything else goes on another page").count(), 0, "the question stays on this one");
+  await page.waitForTimeout(100); // right after a menu has come up no click counts
   await button(page, "Close").click();
   await button(page, "Change type").waitFor();
   await turnTo(page, "Finish");
   await pick(page, "Driver rank");
   await button(page, "Change type").click();
-  await page.getByText(/^Driver rank has 36 saved answers, and they cannot turn into another type\./).waitFor();
+  await page.getByText(/^This question has 36 saved answers, and they cannot turn into another type\./).waitFor();
   assert.deepEqual(await offers(), QUESTIONS.filter(name => name !== "Rating"));
   const group = (await spokenOn(page)).find(({ role, name }) => role === "group" && name === "Other types")!;
-  assert.match(group.description, /^Driver rank has 36 saved answers/, "a screen reader reads it before the first of them");
+  assert.match(group.description, /^This question has 36 saved answers/, "a screen reader reads it before the first of them");
   await inPanel(page, /^Choice/).click();
   assert.deepEqual([await box(page, "Label").inputValue(), await box(page, "Extra button").inputValue()], ["Driver rank", "Can’t tell"]);
   assert.deepEqual(await itemsOn(page), ["Driver rank", "Defense rank", "Comments"]);
@@ -383,6 +389,24 @@ test("a double tap takes out one option, adds one question, and never presses wh
   }
 });
 
+test("whoever knows the menu can press the next thing at once, because it is at another place", async () => {
+  const page = await begin(here, "pit");
+  await withRests(page);
+  await itemOn(page, "Programming language").click();
+  await page.evaluate(() => new Promise<void>(done => { // both in the page, because a busy computer can need a second between two clicks
+    const click = (button: Element) => {
+      const { x, y } = button.getBoundingClientRect(), how = { bubbles: true, cancelable: true, detail: 1 };
+      button.dispatchEvent(new MouseEvent("click", { ...how, clientX: x + 5, clientY: y + 5 }));
+    };
+    click(document.querySelector(".plus")!);
+    setTimeout(() => {
+      click([...document.querySelectorAll(".panel li button")].find(one => one.textContent!.trim().startsWith("Rating"))!);
+      done();
+    }, 200);
+  }));
+  await draftOn("pit", doc => itemsOf(doc)[1]!.type === "rating");
+});
+
 test("a full page with big buttons takes no more, and says so", async () => {
   const [match] = ((await designFile(here.db, "match"))!.doc as FormDoc).pages;
   const more = (n: number): Edit =>
@@ -420,8 +444,7 @@ test("pages are typed, sorted and removed, and their questions move or go along"
   await button(page, "Take them off as well").click();
   assert.equal(await page.locator(".canvas .tabs").count(), 0);
   assert.equal(await button(page, "Remove Match").getAttribute("aria-disabled"), "true", "a form always has a page");
-  const taken = page.locator(".panel .gone");
-  assert.deepEqual(await taken.allTextContents().then(all => all.map(words => words.trim().replace(/\s+/g, " "))), ["Driver rank, 36 answers Bring back", "Defense rank, 36 answers Bring back", "Comments, 36 answers Bring back"]);
+  assert.deepEqual(await takenOff(page), ["Driver rank 36 answers Bring back", "Defense rank 36 answers Bring back", "Comments 36 answers Bring back"]);
   await button(page, "Undo").click();
   assert.deepEqual(await pages(), ["Match", "Endgame"]);
 });

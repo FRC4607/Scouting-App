@@ -31,6 +31,7 @@ export const icons = {
   up: "M12 19V5M6 11l6-6 6 6",
   down: "M12 5v14M6 13l6 6 6-6",
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  swap: "M4 9h15M15 5l4 4-4 4M20 15H5M9 19l-4-4 4-4",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   archive: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
   redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",

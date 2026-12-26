@@ -6,12 +6,12 @@
 export type Kind = "number" | "yesno" | "choice" | "text" | "photos" | "ranking";
 
 /** One robot's place in its alliance. 1 is best and ties are allowed. out: it could not play on. */
-export interface Place {
+export interface Rank {
   place: 1 | 2 | 3 | null;
   out?: true;
 }
-/** Team number to place. */
-export type Ranking = Record<string, Place>;
+/** By team number. */
+export type Ranking = Record<string, Rank>;
 
 /**
  * The value under a question's id in a report.

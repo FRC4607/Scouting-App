@@ -4,20 +4,20 @@ import { isSound } from "./doc.ts";
 import { canonical, newId } from "./text.ts";
 import type { Asked, Doc, FormPage, Item, Option } from "./types.ts";
 
-export type Part = FormPage | Item | Option;
+type Part = FormPage | Item | Option;
 
 /**
  * home: where the part stands. The id of a page for a question, of a question for an option, and "" for what stands in the document itself:
  * the pages of a form and the tiles of a result screen. after: the part before it, null for the first place.
  */
-export interface Place {
+export interface Spot {
   home: string;
   after: string | null;
 }
 export type Edit =
   | { do: "set"; part: string; key: string; to: unknown } // part "" is the document. null takes the value away. Settings are called "set.max"
-  | ({ do: "add"; value: Part } & Place)
-  | ({ do: "move"; part: string } & Place)
+  | ({ do: "add"; value: Part } & Spot)
+  | ({ do: "move"; part: string } & Spot)
   | { do: "remove"; part: string };
 
 /** On its way and on the server. The id is random. What is sent twice counts once. */
@@ -104,7 +104,7 @@ function set(doc: Doc, id: string, key: string, to: unknown): void {
 }
 
 /** When somebody has taken the page away meanwhile, a question goes to the end of the last page. An option without its question is gone as well. */
-function put(doc: Doc, part: Part, { home, after }: Place): void {
+function put(doc: Doc, part: Part, { home, after }: Spot): void {
   const level = levelOf(part), lists = listsOf(doc).filter(list => list.level === level), own = lists.find(list => list.home === home);
   const { parts } = own ?? (level === "item" ? lists.at(-1) : undefined) ?? {};
   if (!parts) return;

@@ -1,10 +1,9 @@
 // What the reports of an event say about its teams. It depends on the kind of an answer, never on the widget that asked for it. A widget
 // only says how the words of its settings read, such as "5 is Best".
 // Every number says what it stands on, and nothing here may let a robot look better or worse than what scouts have seen.
-import { widgets } from "../widgets/index.ts";
 import { isEmpty, isNA, kinds, WAYS, type Given } from "./answers.ts";
 import type { Design, Row } from "./api.ts";
-import { questionsOf } from "./form.ts";
+import { questionsOf, settingsList } from "./form.ts";
 import { byNumber, byPlay } from "./schedule.ts";
 import { count } from "./text.ts";
 import type { About, Asked, EventInfo, FormDoc, Item, PageDoc, Ranking, Team } from "./types.ts";
@@ -18,7 +17,7 @@ export interface Question extends Asked {
 }
 
 /** What one match says about one team. However many scouts have watched it, it counts once. */
-export interface Told {
+interface Told {
   match: string | null; // null in the pits
   value: Given; // of a ranking the place of this team, so a number
   text: string;
@@ -26,7 +25,7 @@ export interface Told {
 }
 
 /** One question about one team in a few words. */
-export interface Sum {
+interface Sum {
   value: number | null; // to sort by; null when there is nothing to sort by
   text: string; // "4.3", or "4, 6" while there are so few that an average would only mislead
   from: string; // all there is to say about it: "Average of 8 matches, 5 is Best", or why there is nothing: "Not asked"
@@ -39,7 +38,7 @@ export interface Sum {
 }
 
 /** A team in a list that is sorted by one question. */
-export interface Ranked extends Sum {
+interface Ranked extends Sum {
   number: string;
   name: string;
   place: number; // teams that are equal have the same one. 0 when isFew, because there it would mean nothing
@@ -47,7 +46,7 @@ export interface Ranked extends Sum {
   isFew: boolean; // it stands on fewer than three matches, and so behind all others
 }
 
-export interface Comment {
+interface Comment {
   team: string | null;
   match: string | null;
   text: string;
@@ -81,29 +80,30 @@ export const questionsIn = (designs: Design[]): Question[] => designs.flatMap(({
 /** What scouts write during a match. In the pits a text is an answer like all others, such as the name of a drive train. */
 const isComment = ({ kind, about }: Question) => kind === "text" && about !== "team";
 
+/** The ids of the questions that somebody has picked for a tile, for each setting that takes questions. */
+const picksOf = ({ type, set }: Item) => settingsList(type).flatMap(setting =>
+  (setting.is === "question" || setting.is === "questions" ? { setting, picked: [set[setting.id] ?? []].flat() as string[] } : []));
+
 /**
  * Questions that have a tile of their own on this screen. All others stand in the tile for everything else, so that a new one is never
  * invisible.
  */
 export function shownOn({ items }: PageDoc, questions: Question[]): Set<string> {
-  return new Set(items.flatMap(({ type, set }) => (widgets.get(type)?.settings ?? []).flatMap(setting => {
-    if (setting.is !== "question" && setting.is !== "questions") return [];
-    const picked = [set[setting.id] ?? []].flat() as string[];
-    if (picked.length || !setting.all) return questions.filter(({ ids }) => ids.some(id => picked.includes(id))).map(({ id }) => id);
-    return questions.filter(q => setting.kinds.includes(q.kind) && (q.kind !== "text" || isComment(q))).map(({ id }) => id);
-  })));
+  const picks = items.flatMap(picksOf);
+  const isShown = (q: Question) => picks.some(({ setting, picked }) => {
+    if (picked.length || !setting.all) return q.ids.some(id => picked.includes(id));
+    return setting.kinds.includes(q.kind) && (q.kind !== "text" || isComment(q));
+  });
+  return new Set(questions.filter(isShown).map(({ id }) => id));
 }
 
 /** Tiles that show only what nobody is asked any more. asked: ids of the questions of all forms that are on the phones. */
-export const tilesWithout = ({ items }: PageDoc, asked: ReadonlySet<string>): Item[] => items.filter(({ type, set }) =>
-  (widgets.get(type)?.settings ?? []).some(({ id, is }) => {
-    const picked = is === "question" || is === "questions" ? [set[id] ?? []].flat() as string[] : [];
-    return picked.length > 0 && !picked.some(question => asked.has(question));
-  }));
+export const tilesWithout = ({ items }: PageDoc, asked: ReadonlySet<string>): Item[] =>
+  items.filter(item => picksOf(item).some(({ picked }) => picked.length > 0 && !picked.some(id => asked.has(id))));
 
 /* ---------- small helpers ---------- */
 
-function groups<K, T>(all: T[], keyOf: (one: T) => K): Map<K, T[]> { // Map.groupBy is too new for older iPads
+export function groups<K, T>(all: T[], keyOf: (one: T) => K): Map<K, T[]> { // Map.groupBy is too new for older iPads
   const out = new Map<K, T[]>();
   for (const one of all) if (out.has(keyOf(one))) out.get(keyOf(one))!.push(one); else out.set(keyOf(one), [one]);
   return out;
@@ -131,8 +131,8 @@ export const FEWER = "Fewer than " + FEW + " matches with an answer";
 /** Which end is the good one, when the number alone does not tell. The settings of a widget know how their words read. */
 export function scaleOf({ kind, type, words, fixed }: Question): string {
   if (kind === "ranking") return "1 is best";
-  const set = { ...fixed, ...words }, settings = widgets.get(type)?.settings ?? [];
-  return settings.flatMap(({ id, says }) => (says && set[id] ? says(set[id], set) : [])).at(-1) ?? "";
+  const set = { ...fixed, ...words };
+  return settingsList(type).flatMap(({ id, says }) => (says && set[id] ? says(set[id], set) : [])).at(-1) ?? "";
 }
 /** In a ranking 1 is best, so there the highest place is the lowest number. */
 const PLACES: Record<string, [way: string, word: string]> = { Highest: ["Lowest", "Best"], Lowest: ["Highest", "Worst"] };
@@ -161,7 +161,7 @@ const nothing = (why: string): Said => ({ value: null, text: "–", from: why, n
  */
 function inWords(q: Question, all: Told[], how: string, asked: number, seen: number): Said {
   const n = all.length, last = all.at(-1)!, on = (n < asked ? n + " of " : "") + matches(asked), isOne = q.about === "team";
-  const from = isOne ? "From the pits" : on, soFar = n === asked && n < EARLY ? " so far" : "";
+  const from = isOne ? "From the pits" : on, soFar = n === asked && n < EARLY && q.until === null ? " so far" : "";
   const note = isOne || (n === asked && n === seen) ? "" : on;
   if (q.kind === "text") return { value: null, text: last.text, from: isOne ? from : "The last of " + n, note };
   if (q.kind === "photos") return { value: null, text: count(all.flatMap(({ value }) => value as string[]).length, "photo"), from, note };

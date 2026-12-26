@@ -22,6 +22,7 @@ import { moment } from "../common/times.ts";
 import { focusOn, saveFile, useWork } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
+import { isFromApp } from "../setup/words.ts";
 import { isGone } from "./drawer.ts";
 import { broughtBack, EDITING } from "./editing.ts";
 import PickFile from "./PickFile.vue";
@@ -124,7 +125,7 @@ function saveAs(): void {
       <li v-for="version in file!.versions" :key="version.id" class="keys">
         <p>
           <b>Version {{ version.number }}{{ version === live ? ", live" : "" }}</b> {{ version.note }}
-          <small class="under">{{ version.by }}, {{ moment(version.at, now) }}</small>
+          <small class="under">{{ isFromApp(version) ? "As it came with the app" : version.by }}, {{ moment(version.at, now) }}</small>
         </p>
         <template v-if="version === live">
           <Ask

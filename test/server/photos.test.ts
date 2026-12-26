@@ -124,6 +124,12 @@ onBoth("one phone alone cannot fill the disk", async db => {
   assert.deepEqual([(await put(other, uuid(), jpeg())).status, await odd(scout), await odd(other)], [200, 507, 200]);
 });
 
+onBoth("a tablet that has taken all photos of the event last week takes those of this one too", async db => {
+  const { phone } = await makeApp(db), tablet = await phone("Pit tablet");
+  await db.query("insert into app.photos (id, report, question, installation, sha256, bytes, received_at) select 'p_' || n, '', '', $1, '', 1, now() - interval '6 days' from generate_series(1, 2000) n", [tablet.installation]);
+  assert.equal((await put(tablet, uuid(), jpeg())).status, 200);
+});
+
 onBoth("a photo that is far too large is refused with a sentence", async db => {
   const { phone } = await makeApp(db), answer = await put(await phone(), uuid(), jpeg(11 * 1024 * 1024).slice() as Uint8Array<ArrayBuffer>);
   assert.deepEqual(answer, { status: 413, body: { error: "This is too large for the server." } });

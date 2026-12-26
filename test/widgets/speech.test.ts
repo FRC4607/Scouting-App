@@ -101,7 +101,8 @@ test("the Tab key reaches everything on a page, and it always shows where it is"
         const outlined = [element, element.closest(".field"), element.closest("label")].filter(one => one !== null);
         const shown = outlined.some(one => {
           const { outlineStyle, outlineWidth } = getComputedStyle(one);
-          return outlineStyle !== "none" && parseFloat(outlineWidth) >= 3;
+          // The box in a button that picks a file is hidden, and so is a frame around it. The label has to have one.
+          return outlineStyle !== "none" && parseFloat(outlineWidth) >= 3 && !one.matches(".hidden-text");
         });
         return { name: element === document.body ? null : name, shown };
       });

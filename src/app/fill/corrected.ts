@@ -6,10 +6,7 @@ import type { FormDoc, Report } from "../../shared/types.ts";
 import { find } from "../phone/entries.ts";
 import { isSent } from "../phone/states.ts";
 import { wordsFor } from "../reports/words.ts";
-import { askedAt, refreshResults, results } from "../results/data.ts";
-
-/** They come with the results, and those are up to five minutes old. */
-export const lookForCorrections = refreshResults;
+import { askedAt, results } from "../results/data.ts";
 
 /** "An admin changed Teleop cycles from 6 to 7. The results use that." Empty when nobody has, or when this phone cannot tell. */
 export function correctedIn(report: Report, doc: FormDoc): string {

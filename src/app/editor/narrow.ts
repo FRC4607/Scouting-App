@@ -12,7 +12,11 @@ export function useNarrow({ draft, panel, isMenu, open, close, reveal }: Editing
     if (kind === "look" && narrow.matches) open({ shows: "whole" });
   }, { immediate: true });
   // A menu comes up where somebody has just tapped, and so does what is made with it. The second half of a double tap must not press that.
-  watch(isMenu, () => ignoreClicks());
+  // Whoever knows the menu is as quick, but presses at another place.
+  const listening = new AbortController();
+  let last: MouseEvent | undefined;
+  addEventListener("click", event => { last = event; }, { signal: listening.signal, capture: true });
+  watch(isMenu, () => ignoreClicks(last));
 
   /** The keyboard lies over the page and does not make it smaller. Only this says what is left to see. */
   const view = window.visualViewport!, high = ref(view.height), from = ref(view.offsetTop);
@@ -21,7 +25,6 @@ export function useNarrow({ draft, panel, isMenu, open, close, reveal }: Editing
     high.value = view.height;
     from.value = view.offsetTop;
   }
-  const listening = new AbortController();
   onMounted(() => { for (const type of ["resize", "scroll"]) view.addEventListener(type, measure, { signal: listening.signal }); });
   onUnmounted(() => listening.abort());
 

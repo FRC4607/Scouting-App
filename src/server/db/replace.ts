@@ -58,7 +58,8 @@ export async function countLost(db: Db): Promise<{ fixes: number; edits: number 
     if (!(await exists(tx, BEFORE))) return { fixes: 0, edits: 0 };
     const [lost] = await tx.query<{ fixes: number; edits: number }>(`select
       (select count(*) from ${BEFORE}.fixes b where not exists (select from app.fixes a where a.id = b.id and (a.undone or not b.undone))) as fixes,
-      (select count(*) from ${BEFORE}.draft_edits b where not published and not exists (select from app.draft_edits a where a.edit->>'id' = b.edit->>'id')) as edits`, []);
+      (select count(*) from ${BEFORE}.draft_edits b where not published
+        and not exists (select from app.draft_edits a where a.edit->>'id' = b.edit->>'id')) as edits`, []);
     return lost!;
   });
 }

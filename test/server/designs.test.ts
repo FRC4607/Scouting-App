@@ -274,6 +274,18 @@ onBoth("two forms that share their questions since an older release can both sti
     + "A second form like it begins as a copy, in Setup."]);
 });
 
+onBoth("nobody can publish so many versions in a day that the server could not read them any more when it starts", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), { live } = await design("match"), next = (title: string) => wish(boss, "match", doc => { doc.title = title; });
+  const fill = (hours: number) => db.query(`insert into app.design_versions (id, design, number, doc, hash, needs, note, by, at)
+    select 'v_' || $2 || '_' || n, design, number, doc, md5($2 || n), needs, note, by, now() - make_interval(hours => $2::int) from app.design_versions, generate_series(1, 199) n where id = $1`, [live.id, String(hours)]);
+  await fill(25);
+  assert.equal((await publish(boss, "match", await next("Matches"))).status, 200, "all of these are older than a day");
+  await fill(23);
+  const { status, body } = await publish(boss, "match", await next("Match reports"));
+  assert.deepEqual([status, body.error], [409, "This was published 200 times since yesterday, and more do not work. Go on tomorrow."]);
+  assert.equal((await publish(boss, "pit", await wish(boss, "pit", doc => { doc.title = "Pits"; }))).status, 200, "every other form can go on");
+});
+
 onBoth("no two forms and no two result screens on the phones get the same title, and one that has it since an older release can go on", async db => {
   const { admin, design } = await makeApp(db), boss = await admin(), base = null;
   const form = (title: string): FormDoc => ({ kind: "form", title, about: "team", pages: [{ id: "p_new", title: "New", items: [counter("q_new1", "Wheels")] }] });
@@ -321,7 +333,7 @@ onBoth("result screens and looks pass through the same publish, storage and bund
   ]);
   const look = (await design("look")).live.doc as LookDoc;
   const next = { doc: { ...look, accent: "#336699" }, base: (await design("look")).live.id, same: [], note: "" };
-  assert.deepEqual((await attempt(boss, "look", next)).changes, [{ what: "Changed", about: "Button color", data: "Saved answers stay as they are." }]);
+  assert.deepEqual((await attempt(boss, "look", next)).changes, [{ what: "Changed", about: "the button color", data: "Saved answers stay as they are." }]);
   assert.equal((await publish(boss, "look", next)).body.number, 2);
   assert.match(
     (await publish(boss, "look", { ...next, doc: { ...look, accent: "red", logo: "https://example.org/x.png" } })).body.error!,

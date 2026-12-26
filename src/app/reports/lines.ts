@@ -13,18 +13,19 @@ const twinsOf = (line: ReportLine, all: ReportLine[]): ReportLine[] => all.filte
   other.id !== line.id && other.counted && line.counted && other.form === line.form && isShared(other.match, line.match)
   && (isShared(other.team, line.team) || isShared(other.seat, line.seat)));
 
-/** What is special about a report, the most important first. */
+/** What is special about a report, the most important first, as one sentence. Only the first part can begin with the name of the scout. */
 export function marksOf(line: ReportLine, all: ReportLine[]): string {
   const { scout, counted, takenBack, outcome, fixes, unfit, asks } = line, twins = new Set(twinsOf(line, all).map(other => other.scout));
   const corrections = fixes - Number(counted === takenBack); // somebody has decided whether it counts, and that has words of its own
-  return [
+  const marks = [
     asks && scout + " has changed what was corrected",
     unfit && count(unfit, "answer does not fit", "answers do not fit"),
     takenBack ? "Taken back by " + scout + (counted ? ", but it counts" : "") : !counted && "Left out",
     outcome === "no_show" && "Did not play",
     twins.size && "Also reported by " + list([...twins]),
     corrections && count(corrections, "correction"),
-  ].filter(Boolean).join(", ");
+  ].filter(Boolean) as string[];
+  return marks.map((mark, n) => (n ? mark[0]!.toLowerCase() + mark.slice(1) : mark)).join(", ");
 }
 
 /** With the name of the team and the title of the form. */

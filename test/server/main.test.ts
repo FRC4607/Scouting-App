@@ -223,9 +223,10 @@ test("development goes on when the file .env changes while it runs", async () =>
 });
 
 test("development starts by itself with a demo event that is going on now, whatever the environment says, and stops cleanly", async () => {
+  const TZ = new Date().getUTCHours() < 12 ? "Etc/GMT+12" : "Etc/GMT-14"; // a place where it is another day than in Greenwich
   const cwd = tempFolder(), { server, env, url } = await develop(cwd, {
     DATABASE_URL: "postgres://scout:geheim@production.invalid/scouting", DATA_DIR: join(cwd, "real"),
-    PUBLIC_URL: "https://scouting.example.org",
+    PUBLIC_URL: "https://scouting.example.org", TZ,
   });
   try {
     const link = (await server.until(/Admin link +(\S+)/))[1]!;
@@ -239,6 +240,7 @@ test("development starts by itself with a demo event that is going on now, whate
     const { event, designs } = (await (await fetch(url + "/api/bundle", { headers: { cookie } })).json()) as Bundle;
     const now = Date.now() / 1000;
     assert.equal(event!.key, "2027demo");
+    assert.equal(event!.starts, new Date().toLocaleDateString("en-CA", { timeZone: TZ }), "or the app would say that it begins tomorrow");
     assert.equal(event!.matches.filter(m => m.time! < now).length, 8);
     assert.ok(event!.matches[8]!.time! - now < 600, "the next match starts soon");
     assert.equal(designs.length, 7);

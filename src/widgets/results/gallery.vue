@@ -63,10 +63,7 @@ closeWithBack(() => large.value !== null, close);
 
 <style scoped>
 .gallery { margin-top: 0; }
-ul {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(130px, 22%)), 1fr)); gap: 10px 8px; margin: 0; padding: 0;
-  list-style: none;
-}
+ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(130px, 22%)), 1fr)); gap: 10px 8px; }
 li button {
   display: block; width: 100%; padding: 0; border: 0; background: none; font-size: .92em; font-weight: 600; line-height: 1.25;
   text-align: start; overflow-wrap: anywhere; cursor: pointer;

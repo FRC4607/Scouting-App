@@ -14,7 +14,7 @@ import type { Doc, FormDoc, PageDoc } from "../../src/shared/types.ts";
 import { counter, sealed } from "../help/app.ts";
 import { draftOn, make, onServer, openEditor, saved, storedOn, until } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
-import { begin, title } from "../help/screens/scout.ts";
+import { begin, lookAtServer, title } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -25,7 +25,6 @@ after(() => assert.deepEqual(here.problems, []));
 const line = (page: Page, title: string) => page.locator("#forms li", { has: page.getByRole("heading", { name: title, exact: true }) });
 const titles = (page: Page) => page.locator("#forms h4").allTextContents();
 const isLive = async (slug: string) => (await liveDesigns(here.db)).some(design => design.slug === slug);
-const lookAgain = (page: Page) => page.evaluate(() => { dispatchEvent(new Event("online")); });
 const standsAt = (page: Page) => page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!.trim());
 /** The answers in the card for a new one. */
 const add = {
@@ -69,7 +68,7 @@ test("what was changed without signal goes out when Setup is open, whichever for
     await editor.unroute("**/edits");
     await editor.goto(here.url + "/health"); // the app is gone, before it has tried again
   }
-  await lookAgain(page);
+  await lookAtServer(page);
   for (const title of ["Match", "Pit"]) await line(page, title).getByText("1 change is not published.").waitFor();
   // The server has them a moment before this device has heard so and forgets them.
   await until(async () => !(await storedOn(page)).length && !(await storedOn(page, "pit")).length, "nothing waits on this device any more");
@@ -106,7 +105,7 @@ test("before a form is taken off, the question names the screens that lose tiles
   await line(page, "Team page").getByText("Team page has 5 tiles about questions that nobody is asked any more.").waitFor();
 
   await publishNow(here, "board", (doc: PageDoc) => ({ ...doc, items: doc.items.filter(({ type }) => type !== "bars") }));
-  await lookAgain(page);
+  await lookAtServer(page);
   await rightNow.getByRole("link", { name: "Team page has 5 tiles about questions that nobody is asked any more. Edit" }).click();
   await page.waitForURL("**/edit/team");
   await page.context().close();

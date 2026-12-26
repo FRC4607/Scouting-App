@@ -37,15 +37,25 @@ export const byNumber = (a: Team, b: Team): number =>
 
 /* ---------- days ---------- */
 
-const DAY = 24 * 60 * 60 * 1000;
+export const DAY = 24 * 60 * 60 * 1000; // ms
 
 /** The last day of an event ends everywhere on earth within two days after it began in Greenwich. now is in milliseconds. */
 export const isOver = ({ ends }: Pick<EventInfo, "ends">, now: number): boolean => now >= Date.parse(ends) + 2 * DAY;
-/** When it begins, in ms: two hours before its first match, or with its first day as long as no match has a time. */
-export function beganAt({ starts, matches }: Pick<EventInfo, "starts" | "matches">): number {
+type Days = Pick<EventInfo, "starts" | "matches">;
+/** So many ms before its first match, or its first day as long as no match has a time. */
+function beforeFirst({ starts, matches }: Days, ms: number): number {
   const times = matches.flatMap(({ time }) => time ?? []);
-  return times.length ? (Math.min(...times) - 2 * 60 * 60) * 1000 : Date.parse(starts);
+  return times.length ? Math.min(...times) * 1000 - ms : Date.parse(starts);
 }
+const HOUR = 60 * 60 * 1000;
+/** When it begins, in ms. */
+export const beganAt = (event: Days): number => beforeFirst(event, 2 * HOUR);
+/**
+ * From when on, in ms, a report that lies in another event may belong to this one. The pits are open from the first day on. About a match it is
+ * a quarter of an hour before the first one: whoever has saved it earlier has only tried the form, or was at another event that day.
+ */
+export const straysFrom = (event: Days, isAboutMatch: boolean): number =>
+  (isAboutMatch ? beforeFirst(event, HOUR / 4) : Date.parse(event.starts));
 /** From the day before to the day after, because the dates are those of the place where the event is. */
 export const isOn = ({ starts, ends }: Pick<EventInfo, "starts" | "ends">, now: number): boolean =>
   now > Date.parse(starts) - DAY && now < Date.parse(ends) + 2 * DAY;

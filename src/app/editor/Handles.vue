@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // What the editor lays over an item. A tap picks it, and the picked one has its tools above it: a handle to drag it, up, down, copy and
 // remove. Below it stands a plus for a new one.
-import { computed, inject, onMounted, onUpdated, ref } from "vue";
+import { computed, inject, onMounted, onUnmounted, onUpdated, ref } from "vue";
 import { partIn } from "../../shared/draft.ts";
 import type { Item } from "../../shared/types.ts";
 import { widgets } from "../../widgets/index.ts";
@@ -32,7 +32,7 @@ const tools = computed((): Tool[] => [
   { icon: "up", words: "Move up", isOff: !here.value.at, act: event => move(-1, event) },
   { icon: "down", words: "Move down", isOff: here.value.at === here.value.parts.length - 1, act: event => move(1, event) },
   { icon: "copy", words: "Copy", isOff: isFull.value, act: () => make(copy(doc.value!, item.id), item.label + " is copied") },
-  { icon: "archive", words: "Remove", act: () => takeOff(editing, item.id, item.label) },
+  { icon: "archive", words: "Remove", act: event => takeOff(editing, item.id, item.label, event) },
 ]);
 
 const sayPlace = () => { said.value = item.label + " is now " + (here.value.at + 1) + " of " + here.value.parts.length; };
@@ -65,8 +65,10 @@ function place(): void {
   const { offsetLeft, offsetWidth } = root.value!.closest<HTMLElement>("[data-question]")!;
   isAtStart.value = offsetLeft + offsetWidth < WIDE;
 }
-onMounted(place);
+const sizes = new ResizeObserver(place); // somebody turns the phone, or looks at a tablet as at a phone, and nothing is drawn anew
+onMounted(() => sizes.observe(root.value!.closest("[data-question]")!));
 onUpdated(place);
+onUnmounted(() => sizes.disconnect());
 </script>
 
 <template>

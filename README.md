@@ -71,7 +71,7 @@ address of one, such as `postgres://postgres:password@localhost:5432/postgres`. 
 | `src/server/backup` | the backup of every night, the second machine, and putting a backup back |
 | `src/server/start` | the first forms and result screens, and the look of the app |
 | `public` | icons, and `sw.js`, which keeps the app on the phone |
-| `test` | the tests, in folders like those in `src`. What they share is in `test/help` |
+| `test` | the tests, in folders like those in `src`. The screens of scouts are tested in `screens`, `deploy.sh` and the settings in `ops`. What they share is in `test/help` |
 
 The way of a report: every tap is stored on the phone at once. Save closes the report. The phone sends it, and the server answers with a
 receipt. Only then does the phone say that it is sent. It keeps its copy until the event is over and a backup has it.
@@ -81,7 +81,8 @@ after the reports. `src/server/files.ts` writes it into the folder `photos` of t
 
 The way of a change: the editor never sends a whole form. Every change is one small edit that names its parts by their ids, and one row on the
 server. So two admins can work on one form at the same time, and what was changed without signal is sent later. A draft is the live version with
-all of these edits on top, see `src/shared/draft.ts`.
+all of these edits on top, see `src/shared/draft.ts`. In `src/app/editor`, `parts.ts` says which edits a button makes, `draft.ts` keeps and
+sends them, and `undo.ts` takes them back.
 
 The way of a form: Publish sends the form as the admin has seen it. `src/server/db/publish.ts` checks all of it again and stores it as a new
 version. Every new question gets its column there. Right after that, `views.ts` brings the tables for other programs up to date. Phones with
@@ -437,9 +438,9 @@ devices in Setup: a device that was removed after that backup is there again.
 
 **When there is no backup at all**, begin with the first setup, and load or type the event again under the same key. Phones that join again
 bring their reports. Those on the first forms are in the tables at once. A form that your team has changed since stands in Setup under Safety.
-Download it there. Its title stands at the beginning of the file. Open the form with this title in the editor, choose History and then Open a
-file, and publish it. For a form that this server does not have, first add an empty one under Forms and screens. Then its reports are in the
-tables too.
+Download it there. Open the form with its title in the editor, choose History and then Open a file, and publish it. For a form that this server
+does not have, first add an empty one under Forms and screens. Then its reports are in the tables too. When several versions of a form stand
+there, do this with each of them, and begin with the lowest number: a report counts only with the version it was made on.
 
 **Rehearse this once before every season.** A backup that nobody has ever put back is only a hope.
 

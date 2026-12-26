@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // What scouts have written: about one team with the last match first, about all teams with the newest first.
-import { computed, inject, nextTick, useTemplateRef } from "vue";
+import { computed, inject, useTemplateRef } from "vue";
+import { focusOn } from "../../app/common/work.ts";
 import { ON_PAGE, stays } from "../../app/results/onPage.ts";
 import TeamLink from "../../app/results/TeamLink.vue";
 import { matchName } from "../../shared/schedule.ts";
@@ -16,11 +17,10 @@ const left = computed(() => all.value.length - shown.value.length);
 
 /** The button can be gone after the tap, so the keyboard goes on at the first comment that was not there before. */
 const list = useTemplateRef<HTMLElement>("list");
-async function showMore() {
+function showMore() {
   const before = shown.value.length;
   more.value += MORE;
-  await nextTick();
-  (list.value!.children[before] as HTMLElement | undefined)?.focus();
+  void focusOn(() => list.value!.children[before] as HTMLElement | undefined);
 }
 </script>
 

@@ -1,30 +1,19 @@
 // The draft of one form, one result screen or the look, as this editor shows it: what the server has, and on top of it what was changed here
 // and is not saved yet. Every change is sent by itself a moment later, and what others change comes in every few seconds.
-import { computed, onUnmounted, ref, shallowReactive, shallowRef } from "vue";
+import { computed, onUnmounted, ref, shallowRef } from "vue";
 import { AT_ONCE } from "../../shared/api.ts";
 import type { DesignFile, Draft, Made, SendEdits } from "../../shared/api.ts";
 import { readDoc, titleOf } from "../../shared/doc.ts";
-import { opposite, replay, type Edit, type Sent } from "../../shared/draft.ts";
-import { canonical, isSame, newId } from "../../shared/text.ts";
+import { replay, type Edit, type Sent } from "../../shared/draft.ts";
+import { isSame, newId } from "../../shared/text.ts";
 import type { Doc } from "../../shared/types.ts";
-import { sentenceOf } from "../common/said.ts";
+import { complain, sentenceOf } from "../common/said.ts";
 import { call, Failed } from "../phone/api.ts";
 import { isGone, leftBehind, openDrawer, tellGone } from "./drawer.ts";
+import { isSameBox, useUndo } from "./undo.ts";
 
 const PAUSE = 600; // ms after the last change until it is sent
 const EVERY = 10_000; // ms between two looks at what others have changed, and between two tries without signal
-
-/** One step for Undo or Redo: what was made last, and what takes it back. */
-interface Step {
-  made: Edit[];
-  back: Edit[];
-}
-type Steps = Record<"done" | "undone", Step[]>;
-/**
- * Of every admin and every form, for as long as the app is open. A look at another form takes nothing away, and neither does a publish by
- * somebody else, because a step names its parts by their ids and still fits.
- */
-const steps = shallowReactive(new Map<string, Steps>());
 
 export type OpenDraft = ReturnType<typeof openDraft>;
 
@@ -34,67 +23,31 @@ export function openDraft(slug: string, me: string) {
   const file = shallowRef<DesignFile | null>(null); // as the server gave it last
   const waiting = shallowRef<Sent[]>([]); // changes it has not confirmed yet, the oldest first
   const trouble = ref(""); // why there is nothing to show, or why the changes are not saved yet
-  const refused = ref(false); // the last change could not be taken, or one of those that waited, so it is gone again
+  const refused = ref(0); // so many could not be taken since the last good change, so they are gone again
 
-  const doc = computed(() => file.value && replay(file.value.doc, [...file.value.edits.map(({ edit }) => edit), ...waiting.value]));
+  /** Everything that comes on top of the version it stands on. */
+  const inDraft = (): Edit[] => [...(file.value?.edits ?? []).map(({ edit }) => edit), ...waiting.value];
+  const doc = computed(() => file.value && replay(file.value.doc, inDraft()));
 
   /* ---------- changing ---------- */
 
-  const own = computed((): Steps => steps.get(me + " " + file.value?.id) ?? { done: [], undone: [] });
-  const setSteps = (next: Steps) => steps.set(me + " " + file.value!.id, next);
-  let isTyping = false; // the last step was typed, and nothing else has happened since
+  const { add, ...undo } = useUndo({ name: () => me + " " + file.value?.id, doc: () => doc.value!, edits: inDraft, put: queue });
 
-  /** Makes changes that belong together, as one step for Undo. Letters typed one after the other into the same box are one step as well. */
+  /** Makes changes that belong together. isTyped: somebody types them letter by letter. */
   function make(edits: Edit[], isTyped = false): void {
     if (!doc.value || !edits.length) return;
     // The server would say no as well, but without signal only much later.
-    refused.value = isReadable(doc.value) && !isReadable(replay(doc.value, edits));
-    if (refused.value) return;
-    const { done } = own.value, last = done.at(-1), [edit] = edits as [Edit];
-    const isNext = isTyped && isTyping && edits.length === 1 && last?.made.length === 1 && isSameBox(last.made[0]!, edit);
-    const goesOn = isNext && isStill(edit, last.made); // somebody else can have changed the box between two letters
-    const step = { made: edits, back: goesOn ? last.back : against(edits) };
-    setSteps({ done: [...(goesOn ? done.slice(0, -1) : done), step], undone: [] });
-    isTyping = isTyped;
-    queue(edits, goesOn);
-  }
-
-  /**
-   * Undo and Redo do the same, each with its own list. What leads forward again is worked out at this moment and not when the step was made,
-   * or it would leave out what somebody else has done to a new question since.
-   */
-  function turnBack(from: keyof Steps, to: keyof Steps): void {
-    const step = own.value[from].at(-1);
-    if (!step) return;
-    // Nothing can be left of it. It moves to the other list all the same, or Redo would bring back something older.
-    const made = step.back.filter(edit => isStill(edit, step.made)), back = against(made);
-    setSteps({ ...own.value, [from]: own.value[from].slice(0, -1), [to]: [...own.value[to], { made, back }] });
-    isTyping = false;
-    if (made.length) queue(made);
-  }
-  /** What takes these changes back when they are made now. */
-  function against(edits: Edit[]): Edit[] {
-    const back: Edit[] = [];
-    let now = doc.value!;
-    for (const edit of edits) {
-      back.unshift(...opposite(now, edit));
-      now = replay(now, [edit]);
-    }
-    return back;
-  }
-  /** False when somebody else has set the same thing since this step was made, or has moved the same part to another place. Their word stays. */
-  function isStill(next: Edit, made: Edit[]): boolean {
-    const mine = made.findLast(edit => isSameBox(edit, next) || (edit.do === "move" && next.do === "move" && edit.part === next.part));
-    if (mine?.do !== "move") return !mine || canonical(opposite(doc.value!, mine)) === canonical([mine]);
-    // After a publish the draft does not know any more who has moved it, but the part still stands somewhere.
-    const all = [...file.value!.edits.map(({ edit }) => edit), ...waiting.value];
-    const last = all.findLast(edit => edit.do === "move" && edit.part === mine.part) ?? opposite(doc.value!, mine)[0];
-    return last?.do === "move" && last.home === mine.home && last.after === mine.after;
+    const next = readDoc(replay(doc.value, edits));
+    const isGood = !isReadable(doc.value) || typeof next !== "string";
+    refused.value = isGood ? 0 : 1;
+    if (!isGood) return complain(new Error(next + "."));
+    add(edits, isTyped);
   }
 
   /** goesOn: the last change was a letter in the same box, so this one takes its place if it is still here. */
   function queue(edits: Edit[], goesOn = false): void {
-    const last = waiting.value.at(-1), before = goesOn && last && isSameBox(last, edits[0]!) && !flying.has(last.id) ? waiting.value.slice(0, -1) : waiting.value;
+    const last = waiting.value.at(-1), isReplaced = goesOn && last && isSameBox(last, edits[0]!) && !flying.has(last.id);
+    const before = isReplaced ? waiting.value.slice(0, -1) : waiting.value;
     waiting.value = [...before, ...edits.map((edit): Sent => ({ ...edit, id: newId("e") }))];
     void keep();
     plan(PAUSE);
@@ -193,7 +146,10 @@ export function openDraft(slug: string, me: string) {
       return (await call<Draft>("POST", address + "/edits", body)).reply;
     } catch (e) {
       if (!edits.length || !(e instanceof Failed) || !e.ours || ![400, 413].includes(e.status)) throw e;
-      refused.value ||= edits.length === 1;
+      if (edits.length === 1) {
+        refused.value++;
+        complain(e); // the frame says that it is gone again, and this says why
+      }
       return null;
     }
   }
@@ -228,16 +184,9 @@ export function openDraft(slug: string, me: string) {
     removeEventListener("online", look);
   });
 
-  return {
-    slug, file, doc, waiting, trouble, refused, isKept,
-    canUndo: computed(() => own.value.done.length > 0), canRedo: computed(() => own.value.undone.length > 0),
-    make, undo: () => turnBack("done", "undone"), redo: () => turnBack("undone", "done"), load,
-    /** After a publish from this editor, step by step would lead into the version before it. History leads there instead. */
-    forgetSteps: () => setSteps({ done: [], undone: [] }),
-  };
+  return { slug, file, doc, waiting, trouble, refused, isKept, make, load, ...undo };
 }
 
 const idsOf = (edits: Made[]) => edits.map(({ edit }) => edit.id).join();
 /** One change that nobody can read would break every editor. */
 const isReadable = (doc: Doc) => typeof readDoc(doc) !== "string";
-const isSameBox = (a: Edit, b: Edit) => a.do === "set" && b.do === "set" && a.part === b.part && a.key === b.key;

@@ -44,7 +44,7 @@ const note = computed(() => {
   const old = !place.value && page.value && file.value!.asked.find(({ id }) => id === item.value!.id);
   if (!old) return "";
   const saved = file.value!.saved[old.id] ?? 0;
-  return (saved ? old.label + " has " + count(saved, "saved answer") : "Phones may still hold answers to " + old.label)
+  return (saved ? "This question has " + count(saved, "saved answer") : "Phones may still hold answers to this question")
     + ", and they cannot turn into another type. The new question takes its place and starts empty. The old one is retired "
     + "with its answers.";
 });
@@ -82,9 +82,7 @@ function take({ type, name }: Widget) {
 
 <style scoped>
 h3 { padding-bottom: 5px; font: 650 1em/1.35 var(--words); }
-ul {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none;
-}
+ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5em), 1fr)); gap: 6px; }
 li button {
   display: grid; align-content: start; gap: 2px; width: 100%; height: 100%; min-height: 62px; padding: 8px 10px;
   border: var(--edge) solid var(--line); border-radius: calc(var(--radius) * .75); background: var(--ground);

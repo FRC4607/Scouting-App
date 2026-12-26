@@ -210,10 +210,10 @@ test("every pair of rankings on a form is a question of its own, and what is no 
   const [now, old] = questionsIn([published("Ranking", "match", strength, defense)]) as [Question, Question];
   assert.deepEqual([now, old].map(({ ids, until }) => [ids.join(), until]), [["red2,blue2", null], ["red,blue", 1]]);
   const before = [1, 2, 3].map(n => rank("qm" + n, { red: { 9971: 1 } }));
-  const after = [4, 5, 6].map(n => rank("qm" + n, { red2: { 9971: 3 } })), three = "Average of only 3 matches so far, 1 is best";
+  const after = [4, 5, 6].map(n => rank("qm" + n, { red2: { 9971: 3 } })), three = "Average of only 3 matches";
   const says = (rows: Row[]) => [now, old].map(q => say(resultsFrom(rows, [now, old], EVENT).sum("9971", q)));
-  assert.deepEqual(says(before), ["– | No report yet", "1.0 | " + three + ", no longer asked"], "it starts empty");
-  assert.deepEqual(says([...before, ...after]), ["3.0 | " + three, "1.0 | " + three + ", no longer asked"]);
+  assert.deepEqual(says(before), ["– | No report yet", "1.0 | " + three + ", 1 is best, no longer asked"], "it starts empty");
+  assert.deepEqual(says([...before, ...after]), ["3.0 | " + three + " so far, 1 is best", "1.0 | " + three + ", 1 is best, no longer asked"]);
   const [alone] = questionsIn([published("Ranking", "match", strength.slice(0, 1))]);
   assert.deepEqual([alone!.ids, alone!.label], [["red"], "Strength, red"], "a form that ranks only red does not speak for blue");
 });
@@ -308,7 +308,7 @@ test("a bar never has a length below nothing", () => {
 test("a question that is no longer asked is gone, unless somebody has answered it at this event", () => {
   const old = { ...ASKED.cycles, until: 3 };
   const all = resultsFrom(cycles("9971", 4, 5, 6), [old], EVENT);
-  assert.equal(all.sum("9971", old).from, "Average of only 3 matches so far, no longer asked");
+  assert.equal(all.sum("9971", old).from, "Average of only 3 matches, no longer asked", "there will never be more");
   const other = resultsFrom([row("qm1", "9971", { driver: 3 })], [old, ASKED.driver], EVENT);
   assert.deepEqual([other.question("cycles"), other.questions.map(q => q.id)], [undefined, ["driver"]]);
 });

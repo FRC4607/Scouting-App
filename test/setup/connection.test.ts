@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
+import { lookAtServer } from "../help/screens/scout.ts";
 import { button, sayYes, setup, statusOf } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -10,8 +11,6 @@ after(() => assert.deepEqual(here.problems, []));
 
 const SILENT = "The server does not answer. Check the signal and try again.";
 const onTop = (page: Page) => page.locator(".right-now");
-/** The screen looks at the server again at once, as it does when the signal is back. */
-const lookAgain = (page: Page) => page.evaluate(() => dispatchEvent(new Event("online")));
 
 test("when the server does not answer at the start, the screen says so and tries again on a tap", async () => {
   const page = await here.admin();
@@ -28,7 +27,7 @@ test("without signal everything stays on the screen, with the time it is from, a
   const page = await here.admin();
   await page.getByLabel("Red 1").fill("Mia");
   await page.context().setOffline(true);
-  await lookAgain(page);
+  await lookAtServer(page);
   await onTop(page).getByText(/The server does not answer\. Check the signal and try again\. This page shows how it was at \d+:\d\d [AP]M\./).waitFor();
   assert.equal(await page.getByText("Everything is in order.").count(), 0, "nobody knows that now");
   await button(page, "Save names").click();
@@ -87,7 +86,7 @@ test("an old answer that comes late never takes the place of a newer one", async
     await held.promise;
     await route.fulfill({ response: old });
   }, { times: 1 });
-  await lookAgain(page);
+  await lookAtServer(page);
   await hasOld.promise;
   await button(page, "Use this event Practice").click();
   await sayYes(page, "Switch to Practice");
@@ -101,7 +100,7 @@ test("an old answer that comes late never takes the place of a newer one", async
 test("the page of a Wi-Fi that wants somebody to sign in is not taken for an answer", async () => {
   const page = await here.admin();
   await page.route("**/{api,export}/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in to the Wi-Fi</h1>" }));
-  await lookAgain(page);
+  await lookAtServer(page);
   await onTop(page).getByText("The server does not answer.").waitFor();
   await button(page, "Match as CSV").click();
   await page.locator("#tables").getByText(SILENT).waitFor();

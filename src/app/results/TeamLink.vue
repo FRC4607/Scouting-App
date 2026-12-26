@@ -21,5 +21,5 @@ const screen = computed(() => screensAbout("team")[0]); // none when an admin ha
 .team { display: inline-grid; align-content: center; min-width: 44px; min-height: 44px; text-decoration: none; }
 b { font: 700 1.15em/1.15 var(--display); font-variant-numeric: tabular-nums; }
 a b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-small { font-weight: 400; line-height: 1.2; }
+small { font-weight: 400; line-height: 1.2; text-wrap: pretty; } /* so that no number stands alone in the next line */
 </style>

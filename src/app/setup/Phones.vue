@@ -2,7 +2,8 @@
 // Every phone and laptop that may talk to the server, what is still only on it, and personal links for new admins.
 import { computed, ref, useTemplateRef } from "vue";
 import { LENT_HOURS, type Device, type Invite, type InviteLink, type Lend } from "../../shared/api.ts";
-import { count } from "../../shared/text.ts";
+import { CURRENT } from "../../shared/coverage.ts";
+import { count, isSame } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
 import { change, isForGood, load, now, status } from "../common/status.ts";
@@ -11,7 +12,7 @@ import { focusOn, useWork } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
 import Copy from "./Copy.vue";
-import { CURRENT, isBehind, oldForms } from "./rightNow.ts";
+import { isBehind, oldForms } from "./rightNow.ts";
 
 /** Also for a link that nobody has opened. */
 const remove = ({ id }: Device) => change("DELETE", "/api/admin/devices/" + id);
@@ -52,6 +53,9 @@ async function signOut(device: Device) {
 
 const isLent = (device: Device) => device.adminUntil !== null;
 const scouts = computed(() => devices.value.filter(device => !device.admin)), tablet = ref("");
+/** Whoever had to take another phone is there twice, and the one that is lost must not become an admin. */
+const nameOn = ({ name, seenAt }: Device) =>
+  (scouts.value.filter(other => isSame(other.name, name)).length > 1 ? name + ", seen " + ago(seenAt!, now.value) : name);
 /** The device in the hand never, and with borrowed rights no other admin. */
 const canRemove = (device: Device) => !isMine(device) && (isForGood.value || !device.admin || isLent(device));
 const { busy: isLending, outcome: lent, run: runLend } = useWork();
@@ -148,7 +152,7 @@ async function takeBack(link: Device) {
       <span class="field">
         <select id="lend" v-model="tablet">
           <option value="">Choose a device</option>
-          <option v-for="{ id, name } in scouts" :key="id" :value="id">{{ name }}</option>
+          <option v-for="device in scouts" :key="device.id" :value="device.id">{{ nameOn(device) }}</option>
         </select>
       </span>
       <button type="button" class="key" :aria-disabled="isLending" @click="lend">Make it an admin</button>
@@ -173,6 +177,7 @@ async function takeBack(link: Device) {
 .device, .unopened { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .device > span { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
 .unopened b { min-width: 0; }
+.device .pill { display: inline-block; max-width: 100%; white-space: normal; } /* large letters take two lines, or a button would lie over them */
 :is(.device, .unopened) > .ask:has(.confirm) { flex-basis: 100%; }
 .waits { color: var(--ink); font-weight: 650; }
 

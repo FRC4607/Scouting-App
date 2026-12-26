@@ -86,7 +86,7 @@ function forget(said = "") {
 .code { font: 800 min(3em, 12cqi)/1.1 var(--display); letter-spacing: .04em; white-space: nowrap; } /* the widest letters fit, too */
 .address { overflow-wrap: anywhere; }
 
-.seats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.seats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .field { flex: 1 1 min(8em, 100%); flex-wrap: wrap; min-width: 0; gap: 0 6px; }
 .field input { flex: 1 1 5em; }

@@ -41,7 +41,7 @@ export const hasAlready = (c: Context, etag: string): boolean => c.req.header("i
 export const plain = (x: unknown): string =>
   (typeof x === "string" ? clean(x).replace(/\s+/g, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "").trim() : "");
 
-/** The answer, or only that it is still the same. The browser keeps it and asks every time. So a screen that stays open needs little of a weak signal. */
+/** The answer, or only that it is still the same. The browser keeps it and asks every time, so a screen that stays open needs little. */
 export function sparing(c: Context, answer: object, tag = fingerprint(JSON.stringify(answer)).slice(0, 20)): Response {
   const headers = { "etag": '"' + tag + '"', "cache-control": "private, no-cache" };
   return hasAlready(c, headers.etag) ? c.body(null, 304, headers) : c.json(answer, 200, headers);
@@ -69,7 +69,7 @@ const MOST = 5000; // in one list; all phones together do not hold so many at an
  * Takes only what makes sense. A phone with an odd list still has to get an answer. name is the one the server knows so far.
  * But no list is ever cut: what the answer does not name is stored here, as the phone understands it, and one day it deletes its own copy.
  */
-export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" | "versions" | "reports" | "photos" | "begun"> {
+export function readHello(body: Body, name: string): Hello {
   if ([body.reports, body.photos, body.versions, body.begun].some(all => Array.isArray(all) && all.length > MOST))
     refuse(413, "This phone lists more than the server can compare.");
   const text = (x: unknown) => (isText(x, 80) ? x : "");
@@ -100,22 +100,25 @@ export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" 
 /* ---------- what admins send ---------- */
 
 /** The document itself is checked where it is published, see doc.ts. */
-export function readPublish({ doc, base, same, note, edits }: Body): Publish {
+export function readPublish({ doc, base, design, same, note, edits }: Body): Publish {
   const confirmed = objectsIn(same).filter((s): s is { key: string; now: string } => isText(s.key) && isText(s.now, 1000));
   return {
     doc: doc as Publish["doc"], base: isText(base) ? base : null, note: isText(note, 500) ? note : "", same: confirmed,
-    edits: Array.isArray(edits) ? edits.filter(id => isText(id)) : [],
+    design: isText(design) ? design : undefined, edits: Array.isArray(edits) ? edits.filter(id => isText(id)) : [],
   };
 }
 
 /** All there is in a change, by what it does. */
-const EDITS = new Map<unknown, string[]>([["set", ["part", "key", "to"]], ["add", ["value", "home", "after"]], ["move", ["part", "home", "after"]], ["remove", ["part"]]]);
+const EDITS = new Map<unknown, string[]>([
+  ["set", ["part", "key", "to"]], ["add", ["value", "home", "after"]], ["move", ["part", "home", "after"]], ["remove", ["part"]],
+]);
 
 /** Each needs an id of its own. What a change says is checked together with the whole draft, see db/drafts.ts. */
 export function readEdits({ edits, design, known }: Body): SendEdits {
-  const all = objectsIn(edits), isGood = Array.isArray(edits) && all.length === edits.length && all.length <= AT_ONCE
-    && all.every(({ id, do: what, ...rest }) => isText(id, 80) && /^[\w-]{8,}$/.test(id) && Object.keys(rest).every(key => EDITS.get(what)?.includes(key)));
-  if (!isGood) return refuse(400, "The server could not read this change.");
+  const isEdit = ({ id, do: what, ...rest }: Body) =>
+    isText(id, 80) && /^[\w-]{8,}$/.test(id) && Object.keys(rest).every(key => EDITS.get(what)?.includes(key));
+  const all = objectsIn(edits), isWhole = Array.isArray(edits) && all.length === edits.length && all.length <= AT_ONCE;
+  if (!isWhole || !all.every(isEdit)) return refuse(400, "The server could not read this change.");
   return { edits: all as unknown as Sent[], design: isText(design) ? design : undefined, known: isText(known) ? known : undefined };
 }
 
@@ -129,17 +132,22 @@ export function readSeats(given: unknown): Partial<Record<Seat, string>> {
   return out;
 }
 
+const MOST_TEAMS = 200, MOST_MATCHES = 500; // every phone keeps all of them, and no event has half as many
+
 export function readEvent(body: Body): TypeEvent {
   const key = typed(body.key, 30, "Give the event a key, for example 2027scrimmage.").toLowerCase();
   if (!/^[a-z0-9_-]+$/.test(key)) refuse(400, "The key of an event can only have letters, digits, - and _.");
+  const teams = objectsIn(body.teams), matches = objectsIn(body.matches);
+  if (teams.length > MOST_TEAMS || matches.length > MOST_MATCHES)
+    refuse(400, `An event can have ${MOST_TEAMS} teams and ${MOST_MATCHES} matches at most.`);
   return {
     key,
     name: typed(body.name, 100, "Give the event a name."),
     starts: dayFrom(body.starts),
     ends: dayFrom(body.ends),
     ...(typeof body.practice === "boolean" && { practice: body.practice }),
-    teams: objectsIn(body.teams).map(team => ({ number: teamFrom(team.number), name: nameFrom(team.name) })),
-    matches: objectsIn(body.matches).map(matchFrom),
+    teams: teams.map(team => ({ number: teamFrom(team.number), name: nameFrom(team.name) })),
+    matches: matches.map(matchFrom),
   };
 }
 

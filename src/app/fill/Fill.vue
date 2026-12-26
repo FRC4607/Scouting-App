@@ -8,7 +8,7 @@ import type { Report } from "../../shared/types.ts";
 import { matchOf, nameWindow, teamName } from "../common/lookup.ts";
 import { hasLost, rememberOpen, takeAgain } from "../common/reports.ts";
 import { rest } from "../common/rest.ts";
-import { attempt, say } from "../common/said.ts";
+import { attempt, hush, say } from "../common/said.ts";
 import Sheet from "../common/Sheet.vue";
 import StateWord from "../common/StateWord.vue";
 import { AROUND } from "../form/around.ts";
@@ -19,10 +19,11 @@ import Undo from "../form/Undo.vue";
 import { online } from "../phone/bundle.ts";
 import { making, picture } from "../phone/photos.ts";
 import { change, kept } from "../phone/queue.ts";
+import { refreshResults } from "../results/data.ts";
 import { fromResults, go, path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 import { playedAfterAll, writtenIn } from "./askFirst.ts";
-import { correctedIn, lookForCorrections } from "./corrected.ts";
+import { correctedIn } from "./corrected.ts";
 import LastLinks from "./LastLinks.vue";
 import Move from "./Move.vue";
 import { openReport, saving } from "./openReport.ts";
@@ -48,7 +49,7 @@ provide(AROUND, {
 async function load() {
   await open.load();
   void rememberOpen(isDraft.value ? id : null);
-  if (!isDraft.value) void lookForCorrections();
+  if (!isDraft.value) void refreshResults(); // what an admin has corrected comes with them, and they are up to five minutes old
   void rest(); // from now on, because on a slow phone the form comes up later than the screen
 }
 void load();
@@ -90,6 +91,7 @@ nameWindow(() => [report.value?.team, title.value].filter(Boolean).join(", "));
 function turnTo(n: number) {
   if (n === page.value) return;
   open.turnTo(n);
+  hush();
   void rest();
 }
 
@@ -130,7 +132,7 @@ function played(part: Partial<Report>) {
       class="bumper" :class="{ movable: isDraft }" :team="report.team" :name="teamName(report.team)" :match="report.match" :seat="report.seat"
       :title="doc.title" :planned="planned"
     >
-      <button type="button" class="back" aria-label="Back" @click="go(wayBack)"><Icon name="left" :size="26" /></button>
+      <button type="button" aria-label="Back" @click="go(wayBack)"><Icon name="left" :size="26" /></button>
       <button v-if="isDraft" type="button" class="change" :aria-label="'Change ' + about" @click="isMoving = true">
         <Icon name="pencil" :size="17" />
       </button>
@@ -203,18 +205,17 @@ function played(part: Partial<Report>) {
 
 .bumper { position: relative; }
 .movable { padding-inline-end: 34px; } /* room for the pencil */
-.back { position: relative; } /* with large letters the empty space above the number would lie over it and take the taps */
 /* Lies over everything beside the back button, because people tap the number that is wrong. */
 .bumper .change { position: absolute; inset: 0 0 5px 48px; place-items: center end; width: auto; height: auto; margin: 0; padding: 0 9px; }
 .change:focus-visible { outline-offset: -4px; }
 
 .how-far {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; max-width: 880px; margin-inline: auto; padding: 8px 12px 0;
-  line-height: 1.25;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; max-width: var(--form); margin-inline: auto;
+  padding: 8px 12px 0; line-height: 1.25;
 }
 .how-far > span:last-child { flex: 1 1 200px; }
 .away { display: grid; gap: 8px; justify-items: start; width: min(860px, 100% - 20px); margin: 10px auto; overflow-wrap: anywhere; }
 
-.problem { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 880px; margin-inline: auto; padding: 8px 10px 0; }
+.problem { display: flex; align-items: center; gap: 10px; width: 100%; max-width: var(--form); margin-inline: auto; padding: 8px 10px 0; }
 .problem p { flex: 1; min-width: 0; padding-inline-start: 10px; border-inline-start: 5px solid var(--red); font-weight: 600; }
 </style>

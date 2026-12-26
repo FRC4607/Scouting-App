@@ -13,7 +13,8 @@ interface Joined {
 const meOf = ({ id, name, admin, admin_until = null, installation }: { [column: string]: any }): Me =>
   ({ device: id, name, admin, adminUntil: admin_until, installation });
 /** An admin device, or a shared tablet that has the rights for a while. */
-const RIGHTS = "admin or coalesce(admin_until > now(), false) as admin, case when not admin and admin_until > now() then admin_until end as admin_until";
+const RIGHTS = `admin or coalesce(admin_until > now(), false) as admin,
+  case when not admin and admin_until > now() then admin_until end as admin_until`;
 
 export async function signedIn(db: Sql, id: string, secret: string): Promise<Me | null> {
   const [d] = await db.query(`select id, name, ${RIGHTS}, installation, token from app.devices
@@ -82,7 +83,8 @@ const MOST = 500; // things on one phone that the others hear of. A scout who ha
 export async function sawDevice(
   db: Sql, id: string, hello: Pick<Hello, "app" | "name" | "reports" | "begun">, waiting: number,
 ): Promise<void> {
-  const holds = [...hello.reports, ...hello.begun.map(one => ({ ...one, begun: true }))].slice(0, MOST);
+  const begun = hello.begun.slice(0, MOST).map(one => ({ ...one, begun: true })); // room for these first, because no phone sends them by itself
+  const holds = [...hello.reports.slice(0, MOST - begun.length), ...begun];
   await db.query("update app.devices set seen_at = now(), app = $2, name = $3, waiting = $4, holds = $5, unfinished = $6 where id = $1",
     [id, hello.app, hello.name, waiting, JSON.stringify(holds), hello.begun.length]);
 }
@@ -94,7 +96,10 @@ export async function devices(db: Sql): Promise<Device[]> {
     from app.devices order by admin desc, name, id`);
 }
 
-/** Gives a shared tablet the rights of an admin for a while, or takes them back. Its name, or null when it is not there or is an admin device anyway. */
+/**
+ * Gives a shared tablet the rights of an admin for a while, or takes them back. Its name, or null when it is not there or is an admin
+ * device anyway.
+ */
 export async function lendRights(db: Sql, id: string, hours: number): Promise<string | null> {
   const [lent] = await db.query(`
     update app.devices set admin_until = case when $2 > 0 then now() + make_interval(hours => $2) end

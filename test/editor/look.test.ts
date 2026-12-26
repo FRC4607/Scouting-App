@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
 import { LARGEST_LOGO } from "../../src/shared/check.ts";
+import { contrast } from "../../src/shared/contrast.ts";
 import type { LookDoc } from "../../src/shared/types.ts";
 import { LOOKS } from "../../src/app/style/looks.ts";
 import { lookVars } from "../../src/app/style/look.ts";
@@ -54,6 +55,14 @@ test("somebody who moves through the colors makes one step of it, and any color 
   assert.deepEqual(await look(), before);
 });
 
+test("on a phone the settings are open at first, and after Done the keyboard has a place to stand", async () => {
+  const phone = await here.admin({ viewport: { width: 390, height: 844 } });
+  await openEditor(phone, here.url, "look");
+  await button(phone, "Done").click();
+  await phone.waitForFunction(() => document.activeElement!.tagName === "H1", null, { timeout: 5000 });
+  await phone.context().close();
+});
+
 test("the colors that are the same as those of an alliance say so", async () => {
   const { red, blue } = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
@@ -81,6 +90,14 @@ test("a color that somebody picks can be seen on a button at that moment, and th
     assert.ok((await sample.boundingBox())!.height >= 44);
     assert.equal(await inkOf(".other input"), "rgb(27, 24, 20)", "a color of one’s own is marked in the same way");
   }
+});
+
+test("the button that shows the color has an edge, also when it is as white as the panel", async () => {
+  await button(page, "Hex").click();
+  const [edge, ground] = await page.locator(".look .main").evaluate(one =>
+    [getComputedStyle(one).boxShadow, getComputedStyle(one.closest(".panel")!).backgroundColor]
+      .map(words => "#" + (words.match(/\d+/g) ?? []).slice(0, 3).map(part => Number(part).toString(16).padStart(2, "0")).join("")));
+  assert.ok(contrast(edge!, ground!) >= 3, edge + " on " + ground);
 });
 
 test("on a phone the settings of the look are open from the start", async () => {

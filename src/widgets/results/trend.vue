@@ -42,7 +42,7 @@ onUnmounted(() => observer.disconnect());
 
 <template>
   <div class="trend">
-    <ol v-if="bars.length" ref="row" class="sideways" role="list" @scroll.passive="look(row!)">
+    <ol v-if="bars.length" ref="row" class="sideways" role="list" @scroll.passive="look($event.currentTarget as HTMLElement)">
       <li v-for="{ match, text, share } in bars" :key="match ?? ''">
         <b v-if="share !== null">{{ text }}</b>
         <i v-if="share !== null" :style="{ '--share': share }" />
@@ -58,7 +58,7 @@ onUnmounted(() => observer.disconnect());
 .trend { margin: 0; }
 ol {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 4em); align-items: end; justify-content: start;
-  margin: 0; padding: 0; list-style: none; text-align: center;
+  text-align: center;
 }
 li { display: grid; justify-items: center; }
 b { font-size: max(13px, .9em); line-height: 1.3; font-weight: 650; }

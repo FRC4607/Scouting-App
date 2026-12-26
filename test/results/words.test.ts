@@ -29,6 +29,12 @@ test("the board names nobody it does not know, and never says ask to a scout", (
   assert.equal(says({ state: "twice", reports: [row(""), row("")] }).known, "2 reports");
 });
 
+test("a report that says the other alliance is told with both seats, and who can put it right", () => {
+  const { known, todo } = says({ state: "other side", seat: "blue3", team: "9982", scout: "Eli", reports: [{ ...row("Eli"), team: "9982", seat: "red3" }] });
+  assert.equal(known, "The report says Red 3, the schedule has 9982 at Blue 3");
+  assert.equal(todo, "It counts for this robot. An admin can correct the seat in the report.");
+});
+
 test("about a report that is here the board says who has it from when, as far as the reader may know that", () => {
   const saved = (scout: string) => says({ state: "in", scout, reports: [{ ...row(scout), savedAt: iso(7, 13, 7) }] }).todo;
   assert.deepEqual([saved("Jonah"), saved("")], ["By Jonah, saved 1:07 PM.", "Saved 1:07 PM."]);

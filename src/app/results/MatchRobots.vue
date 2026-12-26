@@ -52,6 +52,7 @@ th, td { padding: 4px 8px 4px 0; text-align: start; }
 thead th { vertical-align: bottom; font-weight: 650; line-height: 1.2; }
 thead th + th { width: 4.5em; } /* the words about a team get what is left */
 thead small { font-weight: 400; }
+tbody th { width: 1px; } /* as wide as its word, so that the team stands right beside it */
 tbody > tr > * { border-top: 1px solid var(--line); }
 tbody > tr:nth-child(4) > * { border-top: 2px solid var(--soft); } /* red above it, blue below */
 .number { font-size: 1.15em; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }

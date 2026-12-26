@@ -40,7 +40,7 @@ function mark(line: number) {
     </div>
     <div :id="id + '-read'" class="stack" aria-live="polite">
       <p><slot /></p>
-      <ul v-if="shown.length" class="doubts">
+      <ul v-if="shown.length">
         <li v-for="{ line, says, why, stops } in shown" :key="line + why">
           <button type="button" :class="{ stops }" @click="mark(line)">
             <Icon v-if="stops" name="alert" :size="18" /><span><u>Line {{ line }}</u>, “{{ says }}”, {{ why }}.</span>
@@ -54,7 +54,6 @@ function mark(line: number) {
 
 <style scoped>
 textarea { display: block; min-height: 8em; max-height: 50vh; resize: vertical; field-sizing: content; }
-.doubts { margin: 0; padding: 0; list-style: none; }
 button {
   display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px; padding: 4px 0; border: 0; background: none;
   text-align: start; overflow-wrap: anywhere; cursor: pointer; user-select: text; -webkit-user-select: text;

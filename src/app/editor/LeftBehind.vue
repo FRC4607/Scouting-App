@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // Changes to forms and screens that only this device has, because their editor was closed before the server has got them. They are sent by
-// themselves. Until that has worked, every screen says so, also when this device is no admin any more and nobody finds the editor.
-import { computed, onUnmounted, shallowRef, watch } from "vue";
+// themselves. Until that has worked, every screen but an open form says so, also when this device is no admin any more and nobody finds the
+// editor.
+import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
 import { count, isSame } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
-import { rest, resting } from "../common/rest.ts";
+import { restHere, resting } from "../common/rest.ts";
 import { attempt } from "../common/said.ts";
 import { load, status } from "../common/status.ts";
 import { bundle, isAdmin, online } from "../phone/bundle.ts";
@@ -12,7 +13,7 @@ import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 import { empty, leftBehind, sendDrawer, type Drawer } from "./drawer.ts";
 
-const EVERY = 10_000; // ms between two tries
+const EVERY = 10_000; // ms between two looks
 const left = shallowRef<Drawer[]>([]);
 /** What somebody else has made is not sent under the name of the one who has this device now. An admin decides about it. */
 const isOwn = ({ by }: Drawer) => isAdmin.value && isSame(by, bundle.value!.me.name);
@@ -26,14 +27,14 @@ async function look(): Promise<void> {
   const now = await leftBehind().catch(() => []);
   if (mine !== turn) return;
   left.value = now;
-  if (now.some(isOwn)) clock = setTimeout(look, EVERY);
+  if (isAdmin.value) clock = setTimeout(look, EVERY); // also when there is nothing, because no window hears that another one was closed
 }
 async function send(drawer: Drawer): Promise<void> {
   await sendDrawer(drawer);
   if (status.value) void load(); // Setup and the tabs of the editor count what is not published
 }
 /** The button that was pressed is gone after that, so the keyboard goes to the title of the screen. */
-const decide = (work: Promise<unknown>) => attempt(() => work.then(look)).then(() => rest());
+const decide = (work: Promise<unknown>) => attempt(() => work.then(look)).then(restHere());
 
 watch([isAdmin, online, path, () => bundle.value?.me.name], look, { immediate: true, flush: "post" });
 const listening = new AbortController(), { signal } = listening;
@@ -45,15 +46,19 @@ onUnmounted(() => {
   listening.abort();
 });
 
-const lines = computed(() => left.value.map(drawer => {
+/** On an open form the big buttons need the room, and nobody can do anything about it in the middle of a match. The next screen says it. */
+const named = computed(() => (path.value.startsWith("/fill/") ? [] : left.value));
+const lines = computed(() => named.value.map(drawer => {
   const { by, title, edits: { length } } = drawer, isOne = length === 1, what = count(length, "change") + " to " + title;
   const isTheirs = isAdmin.value && !isOwn(drawer), only = what + (isOne ? " is" : " are") + " only on ";
   const says = isTheirs ? by + " has left " + what + " on this device." : !isAdmin.value ? only + "it."
     : only + "this device." + (online.value ? "" : isOne ? " It is sent by itself." : " They are sent by themselves.");
   return { drawer, says, them: isOne ? "it" : "them", isTheirs };
 }));
-/** Whoever was in the editor when the rights have ended finds another screen in its place. */
-const isOver = computed(() => !isAdmin.value && (left.value.length > 0 || path.value.startsWith("/edit/")));
+/** Whoever was in the editor when the rights have ended finds another screen in its place. A scout with a link to it never had any. */
+const wasAdmin = ref(false);
+watch(() => bundle.value?.me.admin, now => { wasAdmin.value ||= !!now; }, { immediate: true });
+const isOver = computed(() => !isAdmin.value && (named.value.length > 0 || (wasAdmin.value && path.value.startsWith("/edit/"))));
 </script>
 
 <template>

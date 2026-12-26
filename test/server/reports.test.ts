@@ -12,7 +12,7 @@ import { onBoth, onServer } from "../help/db.ts";
 
 const aside = (db: Db) => db.query("select what, key, why, convert_from(raw, 'UTF8') as raw from app.set_aside order by id");
 const hello = (phone: Phone, more: Partial<Hello>) => phone.call("POST", "/api/hello", {
-  app: "build1", name: "Avery", store: null, draws: [], versions: [], reports: [], photos: [], ...more,
+  app: "build1", name: "Avery", versions: [], reports: [], photos: [], ...more,
 });
 
 onBoth("a report is stored as it was sent, and the receipt names id, revision and hash", async db => {

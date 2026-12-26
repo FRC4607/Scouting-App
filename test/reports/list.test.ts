@@ -34,7 +34,7 @@ test("every report of the active event has a line, the newest first, with what i
   const [pit, away, odd, first] = await lines(page);
   assert.match(pit!, new RegExp("^Pit 9971 Gear Grinders Mia " + WHEN + "$"));
   assert.match(away!, new RegExp("^Q10 Blue 1 9999 Mia " + WHEN + " Did not play$"));
-  assert.match(odd!, /^Q9 Red 2 9978 .* [AP]M 1 answer does not fit, Also reported by Avery$/);
+  assert.match(odd!, /^Q9 Red 2 9978 .* [AP]M 1 answer does not fit, also reported by Avery$/);
   assert.match(first!, / [AP]M Also reported by Mia$/);
   await page.context().close();
 });
@@ -102,8 +102,7 @@ test("a team, a scout and a match are found however they are typed, and two butt
 });
 
 test("Setup counts the reports that need a look and leads to exactly those, and to all of them from its tables", async () => {
-  const mia = await phoneOf(here, "Mia"), page = await here.admin();
-  await mia.save({ teleop_cycles: 2.5 });
+  const mia = await phoneOf(here, "Mia"), page = await here.admin(), report = await mia.save({ teleop_cycles: 2.5 });
   await lookAgain(page);
   await page.getByRole("link", { name: "1 report needs a look. Reports" }).click();
   await title(page, "Reports");
@@ -114,6 +113,12 @@ test("Setup counts the reports that need a look and leads to exactly those, and 
   await press(page, "Setup");
   await press(page, "All reports");
   await says(page, "37 reports");
+  await button(page, "Needs a look (1)").click();
+  await fixAs(page, report, "counted", false, true);
+  await lookAgain(page);
+  await says(page, "There is none any more.");
+  await button(page, "Needs a look (0)").click();
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Reports", "the button is gone, and the keyboard has a new place");
   await page.context().close();
 });
 
@@ -193,14 +198,32 @@ test("reports that went to Practice while the event was going on are moved, afte
   await page.context().close();
 });
 
+test("reports that are still being moved do not take the keyboard from somebody who is at work on another screen by then", async () => {
+  const page = await here.admin({ timezoneId: "UTC" }), slow = Promise.withResolvers<void>();
+  await (await phoneOf(here, "Mia")).save({}, { event: "practice", match: "qm1" });
+  await openReports(page, here.url);
+  await page.getByLabel("Event").selectOption({ label: "Practice" });
+  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
+  await button(page, "Move to Demo event").click();
+  await sayYes(page, "Move 1 report");
+  await press(page, "My reports");
+  await press(page, "Change name");
+  slow.resolve();
+  await shows(page, ".said", "1 report is in Demo event now.");
+  await page.waitForTimeout(700); // it would rest and go to the title now
+  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("name")), "name");
+  await page.context().close();
+});
+
 test("reports in the event before are named in Setup, which leads to the button that moves them", async () => {
   const [mia, noa] = [await phoneOf(here, "Mia"), await phoneOf(here, "Noa")], page = await here.admin(), moves = "[aria-label='In the wrong event']";
   await mia.save({}, { event: "practice" });
   await noa.save({}, { event: "practice", savedAt: minutesAgo(5 * 60) }); // before the first match of the demo event was near
+  await noa.save({}, { event: "practice", match: "qm1", savedAt: minutesAgo(90) }); // half an hour before it, so she has only tried the form
   await lookAgain(page);
   await page.getByRole("link", { name: "1 report from Demo event went to Practice, so it does not count here. Move it. Reports" }).click();
   await title(page, "Reports");
-  await says(page, "2 reports");
+  await says(page, "3 reports");
   await shows(page, moves, "1 of these reports was saved after Demo event had begun, but in Practice. Move to Demo event");
   await page.locator("select").selectOption({ label: "Demo event" });
   await says(page, "36 reports");
@@ -208,6 +231,22 @@ test("reports in the event before are named in Setup, which leads to the button 
   await title(page, /^Q6/);
   await page.goBack();
   await says(page, "36 reports"); // the address still names the other event, and somebody has picked this one since
+  await page.context().close();
+});
+
+test("before there is a schedule only what was seen in the pits is to be moved, because a match in Practice was only a try", async () => {
+  const demo = (await eventInfo(here.db, "2027demo"))!, mia = await phoneOf(here, "Mia"), page = await here.admin();
+  await saveTyped(here.db, { ...demo, key: "2027next", name: "Next event", matches: [] });
+  await saveSetting(here.db, "event", "2027next");
+  const tried = await mia.save({}, { event: "practice" }), pit = await mia.save({}, { event: "practice", match: null, seat: null }, "pit");
+  await openReports(page, here.url);
+  await page.getByLabel("Event").selectOption({ label: "Practice" });
+  await says(page, "2 reports");
+  await shows(page, "[aria-label='In the wrong event']", "1 of these reports was saved after Next event had begun, but in Practice. Move to Next event");
+  await button(page, "Move to Next event").click();
+  await sayYes(page, "Move 1 report");
+  await shows(page, ".said", "1 report is in Next event now.");
+  assert.deepEqual(await eventsOf([tried.id, pit.id]), ["practice", "2027next"]);
   await page.context().close();
 });
 

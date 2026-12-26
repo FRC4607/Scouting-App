@@ -4,7 +4,7 @@ import { computed, inject, nextTick, ref, shallowRef, useTemplateRef } from "vue
 import type { Made, Publish } from "../../shared/api.ts";
 import type { Reworded } from "../../shared/changes.ts";
 import { partIn, type Edit, type Sent } from "../../shared/draft.ts";
-import { matchName, playedNow } from "../../shared/schedule.ts";
+import { DAY, matchName, playedNow } from "../../shared/schedule.ts";
 import { canonical, count, hashOf, sentence } from "../../shared/text.ts";
 import type { Item, Version } from "../../shared/types.ts";
 import Outcome from "../common/Outcome.vue";
@@ -42,7 +42,11 @@ async function look() {
 void run(look);
 void loadStatus();
 /** What was pressed is gone after it. For a moment nothing can be pressed then, or a double tap would press what comes in its place. */
-const step = (what: () => Promise<void>) => run(what).then(() => rest());
+const step = (what: () => Promise<void>) => run(what).then(restIfOpen);
+/** Whoever has closed the sheet before the server has answered is at work in the editor again. */
+function restIfOpen() {
+  if (box.value) void rest();
+}
 
 const work = computed(() => workIn(seen.value, me));
 const number = computed(() => Math.max(0, ...seen.value.versions.map(version => version.number)) + 1);
@@ -92,22 +96,28 @@ const takeBack = () => step(() => {
 
 /* ---------- publishing ---------- */
 
-const DAY = 24 * 60 * 60 * 1000, LONGEST = 500; // letters of a note
+const LONGEST = 500; // letters of a note
 /** Scouts read the note of a new version for a day, see Scout.vue. A second version on the same day must not hide the first note. */
 const isRead = computed(() => filled.value && filled.value.number > 1 && now.value - Date.parse(filled.value.at) < DAY);
-/** What the box begins with. After somebody has gone back, the first note would say the opposite of what is true. */
+/** The version to which somebody has gone back here. The first note would say the opposite of what is true then. */
+const back = computed(() => {
+  const version = broughtBack.get(seen.value.id);
+  return version?.live === seen.value.base ? version : undefined;
+});
+const first = computed(() => (isRead.value && !back.value ? filled.value!.note : ""));
+/** What the box begins with. */
 const start = computed(() => {
-  const back = broughtBack.get(seen.value.id), first = isRead.value ? filled.value!.note : "";
-  if (back?.live === seen.value.base) return canonical(back.doc) === canonical(work.value.doc) ? "Version " + back.number + " is back." : "";
-  const both = first && sentence(first) + " " + noteFrom(work.value);
-  return both.length > LONGEST ? first : both;
+  if (back.value) return canonical(back.value.doc) === canonical(work.value.doc) ? "Version " + back.value.number + " is back." : "";
+  const both = first.value && sentence(first.value) + " " + noteFrom(work.value);
+  return both.length > LONGEST ? first.value : both;
 });
 const typed = ref<string | null>(null); // null: nobody has typed anything yet
 const note = computed({ get: () => typed.value ?? start.value, set: words => { typed.value = words; } });
 
 const publish = () => run(async () => {
   const { base, edits } = seen.value, wish: Publish = {
-    doc: work.value.doc, base, same: same.value, note: note.value.trim() || noteFrom(work.value), edits: edits.map(({ edit }) => edit.id),
+    doc: work.value.doc, base, design: seen.value.id, same: same.value, note: note.value.trim() || noteFrom(work.value),
+    edits: edits.map(({ edit }) => edit.id),
   };
   try {
     const { reply } = await call<Version>("POST", "/api/admin/designs/" + draft.slug + "/publish", wish);
@@ -116,7 +126,7 @@ const publish = () => run(async () => {
     emit("close");
     afterRest(() => say("Version " + reply.number + " is live."));
   } catch (e) {
-    if (e instanceof Failed && e.ours) await look().then(() => void rest()); // somebody has published meanwhile, so the list is a new one
+    if (e instanceof Failed && e.ours) await look().then(restIfOpen); // somebody has published meanwhile, so the list is a new one
     throw e;
   }
 });
@@ -155,7 +165,7 @@ const publish = () => run(async () => {
         </label>
         <small id="publish-note">
           {{ filled ? "Scouts read it on their first screen until they save a report on it, for a day at most." : "Admins read it under History." }}
-          {{ isRead ? "They still read what stands there from version " + filled!.number + "." : "" }}
+          {{ first ? "They still read the note of version " + filled!.number + "." : "" }}
         </small>
         <p v-if="playing" class="playing"><b>{{ matchName(playing.key) }} is being played now.</b> It is better to publish between two matches.</p>
         <p>

@@ -124,7 +124,7 @@ const comeBack = (item: Item) => make(bringBack(form.value!, item, page.value!.i
       <h3>Taken off</h3>
       <ul class="rows">
         <li v-for="item in gone" :key="item.id" class="gone">
-          {{ item.label }}, {{ count(file!.saved[item.id] ?? 0, "answer") }}
+          <span>{{ item.label }}<small class="under">{{ count(file!.saved[item.id] ?? 0, "answer") }}</small></span>
           <button type="button" class="link" :aria-label="'Bring back ' + item.label" @click="comeBack(item)">Bring back</button>
         </li>
       </ul>

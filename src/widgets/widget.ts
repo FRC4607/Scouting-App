@@ -43,6 +43,8 @@ export interface Widget<K extends Kind | null = Kind | null> {
   bare?: boolean; // it draws its own label, as a heading does; all others stand in a card below their label
   line?: boolean; // label and control share one line when there is room
   options?: boolean; // has a list of options
+  /** What a tile without words of its own is called. Without it that is the question it shows. */
+  title?(question: string): string;
   settings: Setting[];
   /** A typical answer. Every publish is tried with it first. item has all settings here, and in check too, also those nobody has changed. */
   sample?(item: Item): K extends Kind ? AnswerOf[K] : never;

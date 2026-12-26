@@ -32,5 +32,7 @@ const facts = computed(() => {
 
 <style scoped>
 .bumper { position: sticky; top: 0; z-index: 3; flex: none; } /* above the numbers of a table, which stay in sight too */
-.facts { width: 100%; max-width: var(--wide, 880px); margin-inline: auto; padding: 8px 12px; font-weight: 600; overflow-wrap: anywhere; }
+.facts {
+  width: 100%; max-width: var(--wide, var(--form)); margin-inline: auto; padding: 8px 12px; font-weight: 600; overflow-wrap: anywhere;
+}
 </style>

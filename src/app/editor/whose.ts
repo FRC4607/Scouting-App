@@ -29,7 +29,7 @@ export function workIn(file: DesignFile, me: string): Work {
 export function whoseWork({ changes: { length }, theirs, who, lastAt }: Work, isFirst: boolean, now: number): string {
   const when = ago(lastAt, now);
   if (!who || !length) return "";
-  if (!theirs || isFirst) return who + " worked on it too, last " + when + ".";
+  if (!theirs || isFirst) return who + " worked on it too, the last time " + when + ".";
   const which = theirs < length ? theirs + " of " + length + " changes " + (theirs > 1 ? "are" : "is") : "All of this is";
   return which + " by " + who + ", the last one " + when + ".";
 }

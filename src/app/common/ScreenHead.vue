@@ -31,7 +31,7 @@ const icons: Record<typeof chip.value.tone, IconName> = { ok: "check", wait: "cl
 
 <style scoped>
 header {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; max-width: 1060px; margin-inline: auto;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; max-width: var(--screen); margin-inline: auto;
   padding: 10px 12px 6px;
 }
 .words { flex: 1 1 110px; min-width: 0; }

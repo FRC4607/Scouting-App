@@ -159,7 +159,7 @@ test("a tap on a match shows its six robots with the first two numbers of the te
   await send(here, { teleop_cycles: 12, auto_cycles: 4 }, { match: "qm14", seat: "red1", team: red[0]! });
   await join(page, here.url, "Kim");
   await open(page, here.url + ADDRESS);
-  await until(page, COUNTS, ["84 in"]);
+  await until(page, COUNTS, ["1 with another number", "83 in"]); // the report above is about a robot that does not play in Q14
   await page.context().setOffline(true);
   await nameOf(page, "Q17").click();
   const titles = await lines(page, SAID + " thead th");
@@ -176,6 +176,20 @@ test("a tap on a match shows its six robots with the first two numbers of the te
   assert.deepEqual(await lines(page, SAID + " tbody tr"), robots, "whoever comes back from a robot goes on with the next one");
   await nameOf(page, "Q17").click();
   assert.equal(await said(page), "Tap a match for its six robots, or a square for one report. Swipe for other matches.");
+  await page.context().close();
+});
+
+test("the six robots stand right beside their seats, and with very large letters their table scrolls by itself", async () => {
+  await play(here, { over: 3, of: 6 });
+  const page = await openBoard();
+  await nameOf(page, "Q2").click();
+  const gaps = await page.locator(SAID + " tbody tr").evaluateAll(rows => rows.map(row =>
+    row.querySelector(".team")!.getBoundingClientRect().left - row.querySelector(".pill")!.getBoundingClientRect().right));
+  assert.ok(gaps.length === 6 && Math.max(...gaps) < 16, gaps.join());
+  for (const width of [320, 390]) {
+    await resize(page, width, 844, "200%");
+    assert.deepEqual((await faultsOn(page)).filter(({ what }) => /cut|sticks out|sideways/.test(what)), [], width + " px");
+  }
   await page.context().close();
 });
 
@@ -196,9 +210,10 @@ const difference = (page: Page, pictures: [string, string]): Promise<number> => 
 }, pictures);
 
 test("without any colors no two states look alike, and what somebody has to look for is as light as the rest is dark, in every look", async () => {
-  const { matches } = await afternoon();
-  for (const seat of ["red1", "red2"] as const) await report(here, { match: "qm15", seat, team: teamIn(matches[14]!, seat) }, 1);
   for (const [name, look] of Object.entries({ ...looks, "black buttons": { ...looks.dunes, accent: looks.dunes.ink } })) {
+    await here.fresh(); // a report counts as being written for minutes only, and a busy computer needs them for each look
+    const { matches } = await afternoon();
+    for (const seat of ["red1", "red2"] as const) await report(here, { match: "qm15", seat, team: teamIn(matches[14]!, seat) }, 1);
     await publishNow(here, "look", () => look);
     const page = await openBoard(), marks = new Map<string, string>();
     const places = ["Q8 Red 1", "Q9 Blue 3", "Q14 Red 3", "Q14 Blue 1", "Q12 Blue 2", "Q7 Red 2", "Q6 Red 1", "Q15 Blue 1", "Q16 Blue 1"];
@@ -430,7 +445,7 @@ test("before the first match, without a schedule and without anything the board 
 
   await play(here, { over: 3, of: 3, without: ["qm2 blue2"], change: () => ({ matches: [] }) });
   const typed = await openBoard();
-  await typed.locator(BOARD).getByText("There is no schedule yet. Load it or type it in Setup.").waitFor();
+  await typed.locator(BOARD).getByText("There is no schedule yet. Setup says when it comes, and there it can be typed too.").waitFor();
   await until(typed, COUNTS, ["1 missing", "17 in"]); // the matches that somebody has reported are there
   await typed.context().close();
 
@@ -514,10 +529,13 @@ for (const [name, look] of Object.entries(looks))
     await publishNow(here, "look", () => look);
     await afternoon();
     const page = await openBoard();
-    await square(page, "Q14 Red 3").click();
-    for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 800]] as const) for (const text of ["100%", "150%", "200%"]) {
-      await resize(page, width, height, text);
-      assert.deepEqual(await faultsOn(page), [], [name, width, text].join(" "));
+    for (const [what, picked] of [["a report", square(page, "Q14 Red 3")], ["the six robots", nameOf(page, "Q14")]] as const) {
+      await resize(page, 390, 844);
+      await picked.click();
+      for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1280, 800]] as const) for (const text of ["100%", "150%", "200%"]) {
+        await resize(page, width, height, text);
+        assert.deepEqual(await faultsOn(page), [], [name, what, width, text].join(" "));
+      }
     }
     await page.context().close();
   });

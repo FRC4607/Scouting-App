@@ -13,7 +13,7 @@ import { uuid } from "../../src/shared/text.ts";
 import type { FormDoc, PageDoc } from "../../src/shared/types.ts";
 import { publishNow, putAway, smallForm, withEvent } from "../help/screens/event.ts";
 import { correct, lines, send, until } from "../help/screens/results.ts";
-import { begin, chipSays, join, lookAtServer, open, press, TELEOP_ID } from "../help/screens/scout.ts";
+import { begin, chipSays, join, lookAtServer, open, press, storeApp, TELEOP_ID } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 
 const here = stage();
@@ -39,17 +39,12 @@ async function holdBack(page: Page): Promise<{ isHeld: Promise<void>; letGo(): v
   }, { times: 1 });
   return { isHeld: held.promise, letGo: () => free.resolve() };
 }
-/** The app itself is on the phone, so it opens without signal. */
-async function isStored(page: Page): Promise<void> {
-  await open(page, here.url + "/mine");
-  await page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
-}
 
 test("a phone that is opened again asks only for what is new, and without signal it shows what it has and from when", async () => {
   const { page, end } = await begin(here), asks = asksOf(page);
   await open(page, here.url + TEAM);
   await until(page, CYCLES, ["5, 6 2 matches"]);
-  await isStored(page);
+  await storeApp(page);
   asks.length = 0;
   await open(page, here.url + TEAM);
   await until(page, AGE, ["Updated just now."]);

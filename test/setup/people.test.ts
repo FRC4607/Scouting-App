@@ -1,18 +1,17 @@
 // Scouts, phones and admins. In real Chrome, against the real server.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import type { Page } from "playwright-core";
 import { SEATS } from "../../src/shared/schedule.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
 import { fingerprint } from "../../src/server/signin.ts";
 import { doubleTap } from "../help/hands.ts";
-import { join, press } from "../help/screens/scout.ts";
+import { faultsOn, resize } from "../help/measure.ts";
+import { join, lookAtServer, press } from "../help/screens/scout.ts";
 import { button, sayYes, setup, statusOf } from "../help/screens/setup.ts";
 
 const here = setup();
 beforeEach(() => here.fresh());
 after(() => assert.deepEqual(here.problems, []));
-const lookAgain = (page: Page) => page.evaluate(() => void dispatchEvent(new Event("online")));
 
 test("the team code stands there in large letters, and a new one is made only after a question", async () => {
   const page = await here.admin(), code = page.locator(".code");
@@ -100,13 +99,22 @@ test("a phone is removed only after a question, is out at once, and nobody can r
   await page.context().close();
 });
 
+test("two devices of one scout can be told apart before one of them becomes an admin, because the other may be lost", async () => {
+  await here.scout("Noor");
+  await here.db.query("update app.devices set seen_at = now() - interval '3 hours', id = 'd_lost' where name = 'Noor'");
+  for (const name of ["Noor", "Mia"]) await here.scout(name, 0, { sameName: true });
+  const page = await here.admin(), options = await page.getByLabel("Or make a shared tablet an admin").locator("option").allInnerTexts();
+  assert.deepEqual(options.toSorted(), ["Choose a device", "Mia", "Noor, seen 3 hours ago", "Noor, seen just now"]);
+  await page.context().close();
+});
+
 test("a shared tablet becomes an admin for two hours, but not over other admins, says so on every screen, and gives it back with one tap", async () => {
   await here.scout("Mia");
   const page = await here.admin({ viewport: { width: 1280, height: 800 } }), tablet = await here.phone();
   await join(tablet, here.url, "Tablet 4");
   assert.equal(await tablet.getByRole("link", { name: "Setup" }).count(), 0);
   const lend = async () => {
-    await lookAgain(page);
+    await lookAtServer(page);
     await page.getByLabel("Or make a shared tablet an admin").selectOption("Tablet 4");
     await button(page, "Make it an admin").click();
     await page.getByText("Tablet 4 is an admin for 2 hours.").waitFor();
@@ -115,6 +123,10 @@ test("a shared tablet becomes an admin for two hours, but not over other admins,
   await page.getByText("Choose a device first.").waitFor();
   await lend();
   await page.getByText(/^Admin until \d+:\d\d [AP]M$/).waitFor();
+  await resize(page, 1280, 800, "200%");
+  assert.deepEqual((await faultsOn(page)).filter(({ where }) => where.includes("Admin until")), [], "no button lies over large letters");
+  await resize(page, 1280, 800);
+  assert.equal(await page.getByText(/^Admin until/).evaluate(mark => mark.getClientRects().length), 1, "and it stays in one piece");
   await tablet.reload();
   await tablet.getByRole("link", { name: "Setup" }).click();
   await tablet.getByText(/^Admin until \d+:\d\d [AP]M/).first().waitFor();

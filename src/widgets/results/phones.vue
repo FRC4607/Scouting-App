@@ -5,7 +5,7 @@ import { ago } from "../../app/common/times.ts";
 import { timeOf } from "../../app/results/board.ts";
 import { ON_PAGE } from "../../app/results/onPage.ts";
 import { Icon } from "../../app/style/icons.ts";
-import { phonesToFind, type Phone } from "../../shared/coverage.ts";
+import { CURRENT, phonesToFind, type Phone } from "../../shared/coverage.ts";
 import { count } from "../../shared/text.ts";
 import type { Item } from "../../shared/types.ts";
 
@@ -13,7 +13,6 @@ defineProps<{ item: Item }>();
 const onPage = inject(ON_PAGE)!;
 const phones = computed(() => phonesToFind(onPage.phones, onPage.results.event, onPage.asOf, onPage.coverage?.notIn));
 
-const CURRENT = 15 * 60_000; // ms; an app that is open talks to the server every five minutes
 const isSilent = ({ seenAt }: Phone) => onPage.asOf - Date.parse(seenAt) > CURRENT;
 const holds = ({ waiting, likely, unfinished }: Phone) => [
   waiting && count(waiting, "report or photo", "reports and photos") + " not sent yet",

@@ -102,9 +102,28 @@ test("a phone the server does not know any more goes on saving, says Join again 
   assert.equal(await page.inputValue("[name=name]"), name);
   await page.fill("[name=code]", "DEMO-DEMO");
   await press(page, "Join again");
+  await shows(page, ".said", "This phone has joined again.");
+  await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await chipSays(page, "All sent");
   assert.deepEqual((await reportsBy(here, name)).map(r => r.answers.q_c7dba2f1fc3d), [1, 2, 3]);
   assert.equal(await page.locator("[aria-label='Join again']").count(), 0);
+  await end();
+});
+
+test("a phone that joins again after a while does not stop its scout, who is filling in a form by then", async () => {
+  const { page, name, end } = await begin(here), slow = Promise.withResolvers<void>(), asked = "**/api/join";
+  await signOut(name);
+  await lookAtServer(page);
+  await page.locator(".chip", { hasText: "Join again to send" }).click();
+  await title(page, "My reports");
+  await page.fill("[name=code]", "DEMO-DEMO");
+  await page.route(asked, async route => { await slow.promise; await route.continue(); });
+  await press(page, "Join again");
+  await press(page, "Scout");
+  await press(page, /^Q9 /);
+  await Promise.all([page.waitForResponse(asked), slow.resolve()]);
+  await page.waitForTimeout(700); // it would say so and rest now
+  assert.notEqual(await page.locator(".said").innerText(), "This phone has joined again.");
   await end();
 });
 
@@ -116,6 +135,10 @@ test("another scout takes over the phone under another name, and the reports sav
   await chipSays(page, "All sent");
   await page.context().setOffline(true); // in the stands, where the next scout comes
   await shows(page, "[aria-label='This phone']", new RegExp("Scout: " + name + " Change name"));
+  await press(page, "Change name");
+  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("name")), "name", "the next thing is to type it");
+  await press(page, "Keep " + name);
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Change name");
   await press(page, "Change name");
   await page.fill("[name=name]", " ");
   await press(page, "Change name");

@@ -2,13 +2,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
-import { chipSays, join, named, press, reportsBy, shows, title } from "../help/screens/scout.ts";
+import { chipSays, join, named, press, reportsBy, shows, storeApp, title } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 
 const here = stage();
 after(() => assert.deepEqual(here.problems, []));
 
-const isStored = (page: Page) => page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
 /** The scout looks at another app and comes back. That is when this one looks for updates. */
 const comeBack = (page: Page) => page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
 const release = (page: Page) => page.evaluate(() => document.querySelector<HTMLMetaElement>("meta[name=release]")?.content ?? "first");
@@ -17,8 +16,7 @@ const offer = (page: Page) => page.getByRole("heading", { name: "A new version o
 test("a new version waits while a form is open, is offered on the Scout screen, and starts with one tap", async () => {
   const page = await here.phone();
   await join(page, here.url, "Avery");
-  await press(page, /^My reports/);
-  await isStored(page);
+  await storeApp(page);
   await page.reload(); // from here on the page belongs to the service worker, as every day after the first
   await press(page, "Scout");
   await press(page, /^Q9 9978/);

@@ -94,7 +94,8 @@ export async function firstStart(db: Db): Promise<void> {
     const doc = JSON.parse(readFileSync(join(import.meta.dirname, "start", slug + ".json"), "utf8"));
     if (await hasFirst(db, slug, doc.kind)) continue;
     const work = publish(db, await freeSlug(db, slug), { doc, base: null, same: [], note: "First version" }, "First start");
-    await (isFirst ? work : work.catch(e => logProblem("The first version of " + slug + " could not be published", e))); // a newer release can bring more of them
+    // A newer release can bring more of them.
+    await (isFirst ? work : work.catch(e => logProblem("The first version of " + slug + " could not be published", e)));
   }
   if (!isFirst) return;
   await saveTyped(db, { ...madeUpEvent("practice", "Practice", new Date().toISOString().slice(0, 10), () => null), practice: true });
@@ -112,7 +113,8 @@ const EVENT = "2027demo", PLAYED = 8, MINUTES = 8; // matches that are over, and
  * Only for a database that --dev made: with this code, anybody could join the real server.
  */
 export async function startDemo(db: Db): Promise<void> {
-  const today = new Date().toISOString().slice(0, 10), now = Math.floor(Date.now() / 60_000) * 60; // in seconds, a full minute
+  const today = new Date().toLocaleDateString("en-CA"); // like "2027-03-14". In the evening it is tomorrow already in Greenwich
+  const now = Math.floor(Date.now() / 60_000) * 60; // in seconds, a full minute
   const timeOf = (match: number) => now + (match - PLAYED - 0.5) * MINUTES * 60;
   await saveTyped(db, { ...madeUpEvent(EVENT, "Demo event", today, timeOf), practice: false });
   await chooseEvent(db, EVENT);

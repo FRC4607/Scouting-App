@@ -7,7 +7,7 @@ import { teamIn } from "../../shared/schedule.ts";
 import type { Answer, FixField, Item } from "../../shared/types.ts";
 import { matchOf, nameWindow, placeName, teamName } from "../common/lookup.ts";
 import PlacePicker from "../common/PlacePicker.vue";
-import { rest } from "../common/rest.ts";
+import { rest, restHere } from "../common/rest.ts";
 import Sheet from "../common/Sheet.vue";
 import { keepFresh, now, status } from "../common/status.ts";
 import { moment } from "../common/times.ts";
@@ -28,7 +28,7 @@ const open = openFile(id), { file, doc, wishes, trouble, shown, problems, isCorr
 
 keepFresh();
 watch(status, load); // with every look at the setup, because the scout or another admin may have changed something
-void load().then(() => rest()); // from now on, because the form comes up later than the screen
+void load().then(restHere()); // from now on, because the form comes up later than the screen
 onBeforeUnmount(leave);
 
 const board = fromResults(); // empty when somebody comes from the list
@@ -48,8 +48,11 @@ const pages = computed(() => (doc.value?.pages ?? [])
 const readable = (item: Item): Item => (kindOf(item) === "photos" ? { ...item, width: "full" } : item);
 
 /** What is typed is stored when somebody leaves the box, see the template. */
-const changeAnswer = (question: string, value: Answer) =>
+function changeAnswer(question: string, value: Answer) {
   answer(question, value, !!document.activeElement?.matches("[data-question='" + question + "'] :is(input, textarea)"));
+  const isPhotos = pages.value.some(page => page.items.some(item => item.id === question && kindOf(item) === "photos"));
+  if (isPhotos) void goTo(`answers.${question}`); // one was taken out, and the button is gone together with it
+}
 
 const match = computed(() => matchOf(report.value?.match ?? null, report.value?.event));
 const planned = computed(() => (match.value && report.value!.seat ? teamIn(match.value, report.value!.seat) : null));
@@ -59,6 +62,7 @@ provide(AROUND, {
   teamName,
   keep: async () => {}, // the buttons for it are hidden, see the styles
   picture,
+  typesCounts: true,
 });
 
 /* ---------- match, robot, team and event ---------- */
@@ -103,7 +107,7 @@ function putBack(...fields: FixField[]) {
       :team="report.team" :name="teamName(report.team)" :match="report.match" :seat="report.seat" :title="doc?.title ?? 'Report'"
       :planned="planned"
     >
-      <a class="back" :href="board || '/reports'" :aria-label="board ? 'Back' : 'Back to all reports'"><Icon name="left" :size="26" /></a>
+      <a :href="board || '/reports'" :aria-label="board ? 'Back' : 'Back to all reports'"><Icon name="left" :size="26" /></a>
     </Bumper>
     <main class="screen-body" @focusout="settle()">
       <h1 class="hidden-text" tabindex="-1">{{ title }}</h1>
@@ -179,16 +183,15 @@ function putBack(...fields: FixField[]) {
 <style scoped>
 .asking { gap: 10px; padding: 16px 12px; }
 .asking .keys { align-items: center; }
-.parts, .trouble { width: 100%; max-width: 1060px; margin-inline: auto; padding-block: 10px; }
+.parts, .trouble { width: 100%; max-width: var(--screen); margin-inline: auto; padding-block: 10px; }
 .card { margin-inline: 10px; overflow-wrap: anywhere; }
-.back { position: relative; } /* with large letters the empty space above the number would lie over it and take the taps */
 .before { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; flex-basis: 100%; overflow-wrap: anywhere; }
 
 .form { min-width: 0; }
 .form h2 { padding: 8px 12px 0; }
 .form :deep(:is(.take, .choose, .to-do)) { display: none; } /* photos can only be looked at here, as large as they fit and all of them */
 .form :deep(.shots) { grid-template-columns: minmax(0, 1fr); }
-.form :deep(img) { aspect-ratio: auto; max-height: 80vh; object-fit: contain; }
+.form :deep(:is(img, .blank)) { aspect-ratio: auto var(--shape, 4/3); max-height: 80vh; object-fit: contain; }
 .form :deep(::placeholder) { opacity: 0; } /* the example in an empty box would look like an answer */
 
 .trouble { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-inline: 10px; }

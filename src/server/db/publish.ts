@@ -9,14 +9,14 @@ import type { Asked, Doc, Version } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import { sensibleTime } from "../read.ts";
 import { sameText, sealOf } from "../signin.ts";
-import { addDesign, allAsked, designBy, freeSlug, savedAnswers, takeQuestions, versionById, versionsOf, type DesignRow } from "./designs.ts";
+import { addDesign, allAsked, designBy, freeSlug, latestDoc, savedAnswers, takeQuestions, versionById, type DesignRow } from "./designs.ts";
 import { dropEdits } from "./drafts.ts";
 import { lock, type Db, type Sql } from "./open.ts";
 import { workOutReports } from "./reports.ts";
 import { setting, writeLog } from "./settings.ts";
 
 /** What publishing would do. */
-export interface Tried extends Omit<Preview, "stops"> {
+interface Tried extends Omit<Preview, "stops"> {
   stops: string[];
   number: number; // the version it would become
 }
@@ -26,10 +26,16 @@ interface Looked extends Tried {
   doc: Doc | null; // null when it cannot be read
 }
 
+/** Versions of one form in a day. Nobody can ever delete one, and the server reads all of them whenever it starts. */
+const MOST_A_DAY = 200;
+
 /** Looks at everything a publish depends on. Trying and publishing both go through here, so they cannot disagree. */
 async function look(tx: Sql, slug: string, wish: Publish): Promise<Looked> {
   const design = await designBy(tx, "slug", slug, true), live = design?.live ? await versionById(tx, design.live) : null;
-  const [last] = await tx.query("select max(number) as number from app.design_versions where design = $1", [design?.id ?? ""]);
+  if (design && wish.design && wish.design !== design.id) refuse(404, "This form or screen is not there any more. Another one has its place now.");
+  const [last] = await tx.query(`
+    select max(number) as number, count(*) filter (where at > now() - interval '1 day') as today from app.design_versions where design = $1`,
+    [design?.id ?? ""]);
   const out: Looked = { design, live, doc: null, number: (last!.number ?? 0) + 1, stops: [], asks: [], changes: [] };
 
   const read = readDoc(wish.doc);
@@ -38,15 +44,15 @@ async function look(tx: Sql, slug: string, wish: Publish): Promise<Looked> {
 
   if (!/^[a-z][a-z0-9_]{0,39}$/.test(slug))
     out.stops.push("The short name may only have small letters, digits and _, and it starts with a letter");
+  if (last!.today >= MOST_A_DAY) out.stops.push("This was published " + MOST_A_DAY + " times since yesterday, and more do not work. Go on tomorrow");
   if (live && wish.base !== live.id) out.stops.push("Version " + live.number + " was published in between, by " + live.by + ". Look at it first.");
-  const { stops, asks, changes } = previewOf(doc, await before(tx, design), live !== null, await askedFor(tx, design, doc.kind), await savedAnswers(tx, design));
+  const asked = await askedFor(tx, design, doc.kind), saved = await savedAnswers(tx, design);
+  const { stops, asks, changes } = previewOf(doc, await latestDoc(tx, design), live !== null, asked, saved);
   out.stops.push(...stops.map(({ says }) => says), ...(await clashes(tx, design, live, doc)));
   if (out.stops.length) return out;
   return { ...out, changes, asks: asks.filter(ask => !wish.same.some(({ key, now }) => key === ask.key && now === ask.now)) };
 }
 
-/** The version that a new one follows: the live one, or the newest when nothing is live. */
-const before = async (tx: Sql, design: DesignRow | null): Promise<Doc | null> => (design && (await versionsOf(tx, design)).at(-1)?.doc) ?? null;
 /** A form is compared with its own questions. A result screen shows those of all forms. */
 const askedFor = async (tx: Sql, design: DesignRow | null, kind: Doc["kind"]): Promise<Asked[]> =>
   (kind === "page" ? allAsked(tx) : design?.asked ?? []);
@@ -70,10 +76,7 @@ async function clashes(tx: Sql, design: DesignRow | null, live: Version | null, 
 }
 
 /** What publishing would do. Changes nothing. */
-export async function tryPublish(db: Db, slug: string, wish: Publish): Promise<Tried> {
-  const { stops, asks, changes, number } = await db.tx(tx => look(tx, slug, wish));
-  return { stops, asks, changes, number };
-}
+export const tryPublish = (db: Db, slug: string, wish: Publish): Promise<Tried> => db.tx(tx => look(tx, slug, wish));
 
 /** All or nothing, and everything is checked again here. The views for outside tools follow later, see views.ts. */
 export async function publish(db: Db, slug: string, wish: Publish, by: string): Promise<Version> {
@@ -120,7 +123,7 @@ export async function handBack(db: Db, version: Version, by: string): Promise<st
     if (!sameText(version.seal ?? "", sealOf((await setting(tx, "sealKey"))!, version))) return takeCopy(tx, version);
 
     const design = await designBy(tx, "id", version.design, true);
-    const [stop] = checkDoc(version.doc, await askedFor(tx, design, version.doc.kind), await before(tx, design));
+    const [stop] = checkDoc(version.doc, await askedFor(tx, design, version.doc.kind), await latestDoc(tx, design));
     if (stop) return "This server would not publish it. " + sentence(stop.says);
     if (!design) await addDesign(tx, version.design, await freeSlug(tx, titleOf(version.doc)), version.doc.kind);
     // A scout's phone does not know who has published a screen. And the clock of the server may have been wrong that day.
@@ -136,9 +139,9 @@ export async function handBack(db: Db, version: Version, by: string): Promise<st
  * A version from another server, which is gone without a backup. Every server begins with the same forms, so most of the time this one has
  * published exactly the same. Then it is known here under both ids, and the reports that name it count.
  */
-async function takeCopy(tx: Sql, { id, hash }: Version): Promise<string | null> {
+async function takeCopy(tx: Sql, { id, hash, number, doc }: Version): Promise<string | null> {
   const [ours, ...copies] = await tx.query("select id from app.design_versions where hash = $1 order by at limit 21", [hash]);
-  if (!ours) return "This server has not published it.";
+  if (!ours) return sentence("This server has not published version " + number + " of " + titleOf(doc)); // an admin has to do it with each of them
   if (copies.length >= 20) return "This server has too many copies of it already."; // nobody can ever delete one, and no team has lost so many servers
   await addVersion(tx, { ...(await versionById(tx, ours.id))!, id });
   await workOutReports(tx, id);

@@ -33,7 +33,7 @@ watch(picked, async () => {
   <div class="stack">
     <p v-if="!onPage.results.event?.matches.length">
       There is no schedule yet.
-      {{ onPage.isAdmin ? "Load it or type it in Setup." : "It comes by itself as soon as an admin has loaded it." }}
+      {{ onPage.isAdmin ? "Setup says when it comes, and there it can be typed too." : "It comes by itself, often only on the first morning." }}
     </p>
     <template v-if="all.length">
       <ul v-if="counts.length" class="counts" role="list">
@@ -44,7 +44,7 @@ watch(picked, async () => {
       <Squares v-model="picked" :coverage="onPage.coverage!" />
       <div ref="said" role="status">
         <Where v-if="shown" :cells="[shown]" />
-        <MatchRobots v-else-if="match" :match="match" />
+        <div v-else-if="match" class="sideways"><MatchRobots :match="match" /></div>
         <small v-else>Tap a match for its six robots, or a square for one report. {{ SWIPE }} for other matches.</small>
       </div>
     </template>
@@ -53,7 +53,7 @@ watch(picked, async () => {
 
 <style scoped>
 .stack { gap: 8px; margin-top: 0; }
-.counts { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 0; list-style: none; font-size: .92em; font-weight: 600; }
+.counts { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .92em; font-weight: 600; }
 .counts li { display: flex; align-items: center; gap: 5px; }
 .counts .mark { width: 24px; height: 24px; }
 </style>

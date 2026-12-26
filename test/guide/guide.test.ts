@@ -28,6 +28,12 @@ test("every button and every title in bold stands somewhere in the app exactly l
   assert.deepEqual(names.filter(name => !isThere(name)), []);
 });
 
+test("where a sentence says see, the guide has a part or a question with exactly this title", () => {
+  const titles = [...Object.keys(DAYS), ...Object.keys(TROUBLE)], named = marked(/\bsee ([A-Z].+?)\./g);
+  assert.ok(named.length > 1, named.join());
+  assert.deepEqual(named.filter(title => !titles.includes(title)), []);
+});
+
 test("every place leads to the part of Setup or to the screen with this name", async () => {
   assert.deepEqual(marked(/\[(.+?)\]/g).toSorted(), Object.keys(PLACES).toSorted());
   const page = await here.admin();

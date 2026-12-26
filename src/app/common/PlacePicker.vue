@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Says what a report is about: pick a match and one of its six robots, or type them.
 // A team number that is typed always counts, and the number from the schedule stands beside it.
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { matchName, seatOf, SEATS, teamIn } from "../../shared/schedule.ts";
 import type { About, Seat } from "../../shared/types.ts";
 import { bundle } from "../phone/bundle.ts";
@@ -9,6 +9,7 @@ import type { Place } from "../phone/queue.ts";
 import { matchesOf, matchOf, placeName, timeOf } from "./lookup.ts";
 import SixRobots from "./SixRobots.vue";
 import { matchKey, teamFrom } from "./typed.ts";
+import { focusOn } from "./work.ts";
 
 const { about, place, event, action, events } = defineProps<{
   about: About;
@@ -40,10 +41,9 @@ const typedMatch = ref(place.match && !isListed.value ? matchName(place.match, t
 const match = computed(() => (isListed.value ? listed.value : matchKey(typedMatch.value)));
 
 const matchField = ref<HTMLElement>();
-async function swap() {
+function swap() {
   isListed.value = !isListed.value;
-  await nextTick();
-  matchField.value?.focus();
+  void focusOn(() => matchField.value);
 }
 
 /* ---------- robot ---------- */

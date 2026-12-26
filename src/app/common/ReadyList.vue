@@ -19,7 +19,6 @@ defineProps<{ points: Point[] }>();
 </template>
 
 <style scoped>
-ul { margin: 0; padding: 0; list-style: none; }
 li { display: flex; gap: 10px; padding: 5px 0; }
 i {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: var(--edge) solid var(--line); border-radius: 99px;

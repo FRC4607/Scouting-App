@@ -87,7 +87,7 @@ export function drag(start: PointerEvent, cell: HTMLElement, canvas: HTMLElement
     listening.abort();
     cancelAnimationFrame(frame);
     if (!isMoving) return; // it was a tap
-    ignoreClicks(0); // the browser sends one to whatever lies under the mouse then
+    ignoreClicks(undefined, 0); // the browser sends one to whatever lies under the mouse then
     for (const one of all) one.style.order = "";
     cell.style.translate = "";
     delete cell.dataset.dragged;

@@ -12,5 +12,6 @@ export interface Around {
   keep(file: Blob, question: string): Promise<unknown>;
   /** An address for an <img>, or null when the picture is neither on this phone nor on the server. */
   picture(id: string): Promise<string | null>;
+  typesCounts?: true; // the number of every counter is a box: an admin puts a count right and does not count again
 }
 export const AROUND: InjectionKey<Around> = Symbol("around");
