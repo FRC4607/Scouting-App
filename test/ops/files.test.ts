@@ -1,7 +1,8 @@
-// Dockerfile, compose.yaml, .env.example and deploy.sh repeat a few things that stand in the code. They have to stay the same.
+// Dockerfile, compose.yaml, .env.example, deploy.sh and the README repeat a few things that stand in the code. They have to stay the same.
+// And one rule of the README says where something may stand.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { makeDump } from "../../src/server/backup/dumps.ts";
@@ -10,6 +11,24 @@ import { tempFolder } from "../help/app.ts";
 const read = (name: string) => readFileSync(name, "utf8");
 const compose = read("compose.yaml"), example = read(".env.example"), deploy = read("deploy.sh"), dockerfile = read("Dockerfile");
 const all = (text: string, pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map(found => found[1]!))].sort();
+
+test("only src/server/db has SQL, and only store.ts uses the storage of the phone, apart from the one exception in the README", () => {
+  const code = readdirSync("src", { recursive: true, encoding: "utf8" }).map(name => name.replaceAll("\\", "/")).filter(name => /\.(ts|vue)$/.test(name));
+  const having = (words: RegExp) => code.filter(name => words.test(read("src/" + name))).sort();
+  const sql = having(/\b(select [^;"]*\bfrom|insert into|update app\.|delete from|(create|alter|drop) (table|view|schema|role))\b/i);
+  assert.ok(sql.includes("server/db/reports.ts"));
+  assert.deepEqual(sql.filter(name => name.startsWith("server/") && !name.startsWith("server/db/")), []);
+  assert.deepEqual(having(/\b(indexedDB|localStorage|sessionStorage)\b/), ["app/phone/store.ts", "app/setup/event/Event.vue"]);
+  assert.match(read("README.md"), /One exception:[^.]*`Event\.vue`/);
+});
+
+test("the README calls every part of Setup and the way to the guide by the words on the screen", () => {
+  const readme = read("README.md"), setup = read("src/app/setup/Setup.vue");
+  const named = all(readme, /\bSetup(?:,| shows)? (?:under )?([A-Z]\w+(?: and \w+)?)/g), titles = all(setup, /title: "([^"]+)"/g);
+  assert.ok(named.length >= 4, named.join());
+  assert.deepEqual(named.filter(name => !titles.includes(name)), []);
+  assert.ok(readme.includes('open Setup and tap "' + /href="\/guide">([^<]+)</.exec(setup)![1] + '"'));
+});
 
 test("every setting the server reads gets into its container", () => {
   // DATA_DIR stands in the image, PORT stays as it is, and DEV_DATABASE_URL is for laptops.

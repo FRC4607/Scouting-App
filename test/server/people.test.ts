@@ -59,6 +59,24 @@ onBoth("no answer ever holds the fingerprint of a secret or the installation of 
   }
 });
 
+onBoth("every name can be read: signs that nobody sees or that turn words round are no part of it", async db => {
+  const { app, phone, admin } = await makeApp(db), code = await setting(db, "teamCode"), sign = String.fromCodePoint, nothing = sign(0x200b), turned = sign(0x202e);
+  const join = async (name: string) => { const next = new Phone(app); return next.call("POST", "/api/join", { code, name, installation: next.installation }); };
+  for (const name of [nothing, turned + "  ", sign(0x3164), sign(0xe0041), sign(7)]) assert.equal((await join(name)).body.error, "Type your first name.");
+  assert.equal((await join(turned + "A" + nothing + "very\nM")).body.name, "Avery M");
+  const mia = await phone("Mia"), boss = await admin("Sam"), named = async () => (await mia.call<Bundle>("GET", "/api/bundle")).body.me.name;
+  await mia.call("POST", "/api/hello", { name: nothing });
+  assert.equal(await named(), "Mia");
+  await mia.call("POST", "/api/hello", { name: turned + "Theo\n" });
+  assert.equal(await named(), "Theo");
+  await boss.call("PUT", "/api/admin/settings", { seats: { red1: turned + "Avery", red2: nothing } });
+  const day = "2027-03-06", team = { number: "9971", name: "Gear" + turned + " Grinders" };
+  await boss.call("PUT", "/api/admin/event", { key: "2027test", name: turned + "Test", starts: day, ends: day, teams: [team], matches: [] });
+  await boss.call("PUT", "/api/admin/settings", { event: "2027test" });
+  const { seats, event } = (await mia.call<Bundle>("GET", "/api/bundle")).body;
+  assert.deepEqual([seats, event!.name, event!.teams], [{ red1: "Avery" }, "Test", [{ number: "9971", name: "Gear Grinders" }]]);
+});
+
 onBoth("a first name that another phone has already is asked about once", async db => {
   const { app } = await makeApp(db), code = await setting(db, "teamCode"), first = new Phone(app), second = new Phone(app);
   const join = (phone: Phone, name: string, more = {}) =>
@@ -178,6 +196,16 @@ onBoth("a personal link works once, and only the phone that opened it may repeat
   ]) assert.equal((await open(other, wrong)).status, 403, wrong);
 });
 
+onBoth("an admin who has the name of somebody else is asked about it once, or nobody could tell their changes apart", async db => {
+  const { app, phone } = await makeApp(db), invite = await makeInvite(db, "Mia"), laptop = new Phone(app);
+  await phone("Mia");
+  const open = (more = {}) => laptop.call("POST", "/api/admin/open", { invite, name: "mia ", installation: laptop.installation, ...more });
+  const { status, body } = await open();
+  assert.deepEqual([status, body.error], [409, "Another device has the name mia already. If that is you as well, tap the button once more. "
+    + "If not, add a letter to your name, such as mia M, or nobody can tell your changes from theirs."]);
+  assert.equal((await open({ sameName: true })).status, 200, "the link was not used up by the question");
+});
+
 onBoth("the phone that opened a personal link is an admin again when it opens the link once more", async db => {
   const { app } = await makeApp(db), invite = await makeInvite(db, "Priya"), laptop = new Phone(app), { installation } = laptop;
   const open = () => laptop.call("POST", "/api/admin/open", { invite, name: "Priya", installation });
@@ -242,6 +270,21 @@ onBoth("a removed phone is out at once, and nobody removes the device in their o
   assert.equal((await boss.call("DELETE", "/api/admin/devices/" + id("Mia"))).status, 404);
 });
 
+onBoth("rights that end while a change is still on its way are gone when it has come", async db => {
+  const { app, phone, admin } = await makeApp(db), tablet = await phone("Tablet 4"), boss = await admin(), end = "update app.devices set admin_until = now() + $1::interval where name = 'Tablet 4'";
+  /** Nothing of the body comes before the server begins to read it. */
+  const slowly = async (meanwhile: () => Promise<unknown>) => {
+    const words = new TextEncoder().encode(JSON.stringify({ seats: { red1: "Mia" } })), headers = { "cookie": tablet.cookie, "content-length": String(words.length) };
+    const body = new ReadableStream({ async pull(sending) { await meanwhile(); sending.enqueue(words); sending.close(); } }, { highWaterMark: 0 });
+    return (await app.request("/api/admin/settings", { method: "PUT", body, duplex: "half", headers } as RequestInit)).status;
+  };
+  await db.query(end, ["1 hour"]);
+  assert.equal(await slowly(() => db.query(end, ["-1 second"])), 403);
+  assert.deepEqual((await boss.call<Status>("GET", "/api/admin/status")).body.seats, {});
+  await db.query(end, ["1 hour"]);
+  assert.equal(await slowly(async () => {}), 200);
+});
+
 onBoth("another web page cannot change anything, our own pages and programs can", async db => {
   const { phone } = await makeApp(db);
   const scout = await phone();
@@ -275,6 +318,10 @@ onBoth("a shared tablet can be an admin for two hours, cannot make others admins
   assert.equal((await tablet.call("GET", "/api/admin/status")).status, 200);
   assert.equal((await tablet.call("POST", "/api/admin/invites", { name: "Me" })).status, 403);
   assert.equal((await lend(tablet, true, await idOf("Mia"))).status, 403);
+  await boss.call("POST", "/api/admin/invites", { name: "Lena" });
+  const remove = async (name: string) => (await tablet.call("DELETE", "/api/admin/devices/" + await idOf(name))).status;
+  assert.deepEqual([await remove("Sam"), await remove("Lena"), await remove("Mia")], [403, 403, 200], "nobody loses the rights of an admin to a tablet that only has them for a while");
+  for (const exportKey of ["new", "off"]) assert.equal((await tablet.call("PUT", "/api/admin/settings", { exportKey })).status, 403, "and no link stays behind");
   await tablet.call("POST", "/api/join", { code: await setting(db, "teamCode"), name: "Tablet 4", installation: tablet.installation });
   assert.equal((await me()).admin, false, "whoever joins again begins as a scout, and not as an admin for good");
 

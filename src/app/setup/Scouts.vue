@@ -3,6 +3,7 @@
 import { computed, ref, useTemplateRef } from "vue";
 import type { ChangeSettings } from "../../shared/api.ts";
 import { seatName, SEATS, sideOf } from "../../shared/schedule.ts";
+import { isSame } from "../../shared/text.ts";
 import type { Seat } from "../../shared/types.ts";
 import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
@@ -25,10 +26,9 @@ const nameOf = (seat: Seat) => typed.value[seat] ?? status.value!.seats[seat] ??
 const isChanged = computed(() => SEATS.some(seat => nameOf(seat).trim() !== (status.value!.seats[seat] ?? "")));
 
 const joined = computed(() => status.value!.devices.filter(device => device.joinedAt).map(device => device.name));
-const plain = (name: string) => name.trim().toLowerCase();
 /** Phones compare the names, so a nickname would not work. */
 function hintFor(seat: Seat): string {
-  const name = plain(nameOf(seat)), isMine = (other: string) => plain(other) === name;
+  const name = nameOf(seat).trim(), isMine = (other: string) => isSame(other, name);
   if (!name) return "";
   if (SEATS.filter(other => isMine(nameOf(other))).length > 1) return "is there twice";
   const phones = joined.value.filter(isMine).length;
@@ -91,5 +91,4 @@ li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .field { flex: 1 1 min(8em, 100%); flex-wrap: wrap; min-width: 0; gap: 0 6px; }
 .field input { flex: 1 1 5em; }
 .field small:not(:empty) { flex: none; max-width: 100%; }
-.pill { min-width: 4.4em; text-align: center; }
 </style>

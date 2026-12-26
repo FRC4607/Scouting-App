@@ -3,7 +3,7 @@ import { computed, watchEffect } from "vue";
 import type { Design } from "../../shared/api.ts";
 import { matchName, seatName } from "../../shared/schedule.ts";
 import type { FormDoc, LookDoc, Match, Report } from "../../shared/types.ts";
-import { bundle, matchForm } from "../phone/bundle.ts";
+import { bundle, isAdmin, matchForm, online } from "../phone/bundle.ts";
 
 const designs = computed(() => bundle.value?.designs ?? []);
 
@@ -57,4 +57,7 @@ export const placeName = ({ match, seat, team }: Pick<Report, "match" | "seat" |
 
 /** Without an event nothing can be reported. An admin reads what to do, everybody else whom to ask. */
 export const noEvent = computed(() =>
-  "No event is active yet. " + (bundle.value?.me.admin ? "Choose one in Setup." : "Ask an admin to choose one."));
+  "No event is active yet. " + (isAdmin.value ? "Choose one in Setup." : "Ask an admin to choose one."));
+/** The schedule comes in the morning, when many tablets are in the hall already. Without signal none of them can know that it is there. */
+export const noSchedule = computed(() =>
+  (online.value ? "There is no schedule yet." : "This device has no schedule yet. Take it to a signal once."));

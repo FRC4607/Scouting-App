@@ -8,6 +8,7 @@ import Confirm from "../../common/Confirm.vue";
 import Outcome from "../../common/Outcome.vue";
 import { change, now, status } from "../../common/status.ts";
 import { ago, dayOf, daysInWords } from "../../common/times.ts";
+import { eventKeyIn } from "../../common/typed.ts";
 import { focusOn, useWork, type Feedback } from "../../common/work.ts";
 import { isMarked, sizeOf } from "../words.ts";
 import { draftOf, newDraft, type Draft } from "./draft.ts";
@@ -43,10 +44,12 @@ async function use(key: string) {
 const key = ref(""), isAsking = ref(false), loaded = ref<Feedback | null>(null);
 const input = useTemplateRef<HTMLInputElement>("input");
 
+/** Many paste the whole address. */
 function askToLoad() {
-  key.value = key.value.trim().toLowerCase();
-  isAsking.value = key.value !== "";
-  loaded.value = isAsking.value ? null : { good: false, text: "Type the key of the event first, for example 2027ilch." };
+  const found = eventKeyIn(key.value);
+  isAsking.value = found !== null;
+  key.value = found ?? key.value;
+  loaded.value = found ? null : { good: false, text: "Type the key of the event first, for example 2027ilch." };
 }
 async function load() {
   const { event } = await change("POST", "/api/admin/event", { key: key.value } satisfies LoadEvent, PATIENCE);
@@ -147,7 +150,7 @@ function stopTyping(said = "") {
       </div>
       <div v-if="!isAsking" class="keys">
         <span class="field"><input
-          id="event-key" ref="input" v-model="key" type="text" maxlength="30" placeholder="Event key" enterkeyhint="go"
+          id="event-key" ref="input" v-model="key" type="text" maxlength="200" placeholder="Event key" enterkeyhint="go"
           aria-describedby="event-key-help" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
         ></span>
         <button type="submit" class="key">Load</button>

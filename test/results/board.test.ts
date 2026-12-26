@@ -9,9 +9,9 @@ import { breathe } from "../help/hands.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
 import { phone, play, report } from "../help/screens/board.ts";
-import { publishNow } from "../help/screens/event.ts";
-import { lines, until } from "../help/screens/results.ts";
-import { bumper, join, lookAtServer, open } from "../help/screens/scout.ts";
+import { publishNow, putAway } from "../help/screens/event.ts";
+import { lines, send, until } from "../help/screens/results.ts";
+import { bumper, countAndSave, join, lookAtServer, open, press, title } from "../help/screens/scout.ts";
 import { setup } from "../help/screens/setup.ts";
 import { spokenOn } from "../help/speech.ts";
 
@@ -149,6 +149,38 @@ test("the numbers above the board say how many reports are in each state, and wh
   await page.context().close();
 });
 
+/* ---------- the six robots of a match ---------- */
+
+/** The name of a match above the squares, such as "Q17". */
+const nameOf = (page: Page, match: string): Locator => grid(page).getByRole("button", { name: match, exact: true });
+
+test("a tap on a match shows its six robots with the first two numbers of the team page, also before it is played and without signal", async () => {
+  const { matches } = await play(here, { over: 14, of: 20 }), { red, blue } = matches[16]!, page = await here.phone();
+  await send(here, { teleop_cycles: 12, auto_cycles: 4 }, { match: "qm14", seat: "red1", team: red[0]! });
+  await join(page, here.url, "Kim");
+  await open(page, here.url + ADDRESS);
+  await until(page, COUNTS, ["84 in"]);
+  await page.context().setOffline(true);
+  await nameOf(page, "Q17").click();
+  const titles = await lines(page, SAID + " thead th");
+  assert.deepEqual(titles.map(line => /^Q\d+|^\w+ cycles/.exec(line)![0]), ["Q17", "Teleop cycles", "Auto cycles"]);
+  const robots = await lines(page, SAID + " tbody tr");
+  assert.deepEqual(robots.map(line => /^\w+ \d \w+/.exec(line)![0]), [
+    ...red.map((team, n) => `Red ${n + 1} ${team}`), ...blue.map((team, n) => `Blue ${n + 1} ${team}`),
+  ]);
+  await page.locator(SAID).getByRole("link", { name: red[0]! }).click();
+  await page.locator(".stat b").first().waitFor();
+  const [teleop, auto] = await lines(page, ".stat b");
+  assert.ok(robots[0]!.endsWith([" matches", teleop, auto].join(" ")) && Number(teleop) > Number(auto), robots[0]);
+  await page.goBack();
+  assert.deepEqual(await lines(page, SAID + " tbody tr"), robots, "whoever comes back from a robot goes on with the next one");
+  await nameOf(page, "Q17").click();
+  assert.equal(await said(page), "Tap a match for its six robots, or a square for one report. Swipe for other matches.");
+  await page.context().close();
+});
+
+/* ---------- colors ---------- */
+
 /** The share of points in which these two pictures differ clearly, when nobody can see a color. */
 const difference = (page: Page, pictures: [string, string]): Promise<number> => page.evaluate(async pictures => {
   const [one, other] = await Promise.all(pictures.map(async picture => {
@@ -163,10 +195,10 @@ const difference = (page: Page, pictures: [string, string]): Promise<number> => 
   return one!.filter((grey, n) => Math.abs(grey - other![n]!) > 50).length / one!.length;
 }, pictures);
 
-test("without any colors no two states look alike, in every look", async () => {
+test("without any colors no two states look alike, and what somebody has to look for is as light as the rest is dark, in every look", async () => {
   const { matches } = await afternoon();
   for (const seat of ["red1", "red2"] as const) await report(here, { match: "qm15", seat, team: teamIn(matches[14]!, seat) }, 1);
-  for (const [name, look] of Object.entries(looks)) {
+  for (const [name, look] of Object.entries({ ...looks, "black buttons": { ...looks.dunes, accent: looks.dunes.ink } })) {
     await publishNow(here, "look", () => look);
     const page = await openBoard(), marks = new Map<string, string>();
     const places = ["Q8 Red 1", "Q9 Blue 3", "Q14 Red 3", "Q14 Blue 1", "Q12 Blue 2", "Q7 Red 2", "Q6 Red 1", "Q15 Blue 1", "Q16 Blue 1"];
@@ -177,6 +209,12 @@ test("without any colors no two states look alike, in every look", async () => {
     assert.equal(marks.size, 9);
     for (const [state, picture] of marks) for (const [other, another] of marks) if (state < other)
       assert.ok(await difference(page, [picture, another]) > 0.04, [name, state, other].join(": "));
+    for (const state of ["missing", "begun, not saved"])
+      assert.ok(await difference(page, [marks.get(state)!, marks.get("in")!]) > 0.4, name + ": " + state);
+    const one = square(page, "Q8 Red 1");
+    await one.click();
+    const picked = (await one.screenshot()).toString("base64");
+    assert.ok(await difference(page, [picked, marks.get("in")!]) > 0.04, name + ": the one that was tapped");
     await page.context().close();
   }
 });
@@ -208,7 +246,7 @@ test("a tap on a square says where the report is and what to do, and a second ta
   await square(page, "Q15 Blue 1").click();
   await breathe(page);
   await square(page, "Q15 Blue 1").click();
-  assert.equal(await said(page), "Tap a square to see who has the report, and swipe for other matches.");
+  assert.equal(await said(page), "Tap a match for its six robots, or a square for one report. Scroll for other matches.");
   await square(page, "Q9 Blue 3").click();
   await page.locator(SAID).getByRole("link").click();
   assert.equal(new URL(page.url()).pathname, "/results/team/" + teamAt(event, "qm9 blue3"));
@@ -225,7 +263,66 @@ test("an admin fills in what nobody has right from the board, and opens the repo
   await square(page, "Q7 Red 2").click();
   await page.locator(SAID).getByRole("link", { name: "Open Mia’s report" }).click();
   await page.getByText(/^Mia saved this Match report /).waitFor();
-  await bumper(page, new RegExp("^Back to all reports|^Team " + nameAt(event, "qm7 red2") + " Q7 Red 2$"));
+  await bumper(page, new RegExp("^Back|^Team " + nameAt(event, "qm7 red2") + " Q7 Red 2$"));
+  await page.context().close();
+});
+
+test("a button has room above it, and what only says something does not look like the chip at the top", async () => {
+  await afternoon();
+  const page = await openBoard(), key = page.getByRole("button", { name: "Fill it in" });
+  await square(page, "Q9 Blue 3").click();
+  const room = await key.first().evaluate(key => {
+    const words = key.closest(".words")!.querySelector(":scope > small")!;
+    return key.getBoundingClientRect().top - words.getBoundingClientRect().bottom;
+  });
+  assert.ok(room >= 7, room + " px");
+  const looks = (place: string) => page.locator(place).first().evaluate(one => {
+    const { backgroundColor, borderTopStyle } = getComputedStyle(one);
+    return [backgroundColor, borderTopStyle];
+  });
+  assert.deepEqual(await looks(PHONES + " .silent"), ["rgba(0, 0, 0, 0)", "none"]);
+  assert.notDeepEqual(await looks(".chip"), await looks(PHONES + " .silent"));
+  await page.context().close();
+});
+
+test("while the match form is off the phones the board offers nobody to fill it in, and says what helps", async () => {
+  await play(here, { over: 6, of: 12, without: ["qm5 blue2"] });
+  await putAway(here, "match");
+  const page = await openBoard();
+  await square(page, "Q5 Blue 2").click();
+  assert.match(await said(page), /and fill it in\. For that, put the match form back on the phones in Setup\.$/);
+  assert.equal(await page.getByRole("button", { name: "Fill it in" }).count(), 0);
+  await page.context().close();
+});
+
+test("a report that was filled in or opened on the board leads back to the same place there, and one from the list to the list", async () => {
+  await afternoon();
+  const page = await openBoard({ viewport: { width: 390, height: 640 } });
+  const place = () => page.locator(".screen-body").evaluate(body => body.scrollTop);
+  await square(page, "Q9 Blue 3").click();
+  await press(page, "Fill it in");
+  await countAndSave(page, 3);
+  await title(page, "Event board");
+  await square(page, "Q9 Blue 3").and(page.locator("[aria-label$=', in']")).waitFor();
+  assert.match(await said(page), /^The report is in Blue 3 Q9 /, "the square is still the one that was tapped");
+
+  await square(page, "Q7 Red 2").click();
+  await page.locator(SAID).getByRole("link", { name: "Open Mia’s report" }).scrollIntoViewIfNeeded();
+  const before = await place();
+  await press(page, "Open Mia’s report");
+  await page.getByText(/^Mia saved this Match report /).waitFor();
+  await press(page, "Back");
+  await title(page, "Event board");
+  assert.ok(before > 0 && await place() === before, before + " px");
+  await press(page, "Open Mia’s report");
+  await page.reload();
+  await press(page, "Back");
+  await title(page, "Event board");
+
+  await page.goto(here.url + "/reports");
+  await page.locator(".rows a").first().click();
+  await press(page, /^Back/);
+  assert.equal(new URL(page.url()).pathname, "/reports");
   await page.context().close();
 });
 
@@ -284,11 +381,13 @@ test("scouts see what is missing without any names, and what to do when it is th
   await open(page, here.url + ADDRESS);
   await until(page, COUNTS, ["5 missing", "1 begun, not saved", "2 on a phone", "1 with another number", "1 reported twice", "74 in"]);
   await page.locator(MISSING).getByText("Is one of them yours? Look under My reports on your phone.").waitFor();
-  assert.match(await page.locator(PHONES).innerText(), /Only admins see this\.$/);
+  assert.equal(await page.locator(PHONES).count(), 0);
   for (const place of ["Q9 Blue 3", "Q14 Red 3", "Q15 Blue 1", "Q7 Red 2"]) {
     await square(page, place).click();
     const [words] = await lines(page, "main");
     for (const name of ["Jonah", "Avery", "Priya", "Mia", "Theo", "Sam"]) assert.ok(!words!.includes(name), place + ": " + name);
+    const ways = page.getByRole("button", { name: "Fill it in" }).or(page.locator("main a[href^='/reports']"));
+    assert.equal(await ways.count(), 0, "the way into the reports is for admins");
   }
   await page.context().close();
 });
@@ -305,18 +404,18 @@ test("phones that hold something stand there with what it is, the longest silent
   await phone(here, "Old tablet", { ago: 9 * DAY, photos: 9 }); // from the event before
   const page = await openBoard(), phones = page.locator(PHONES);
   assert.deepEqual((await lines(page, PHONES + " li")).map(withoutTime), [
-    "Lena Silent since then 4 reports and photos not sent yet", "Theo Silent since then 2 reports most likely on it",
-    "Mia Seen 6 minutes ago 2 reports and photos not sent yet",
+    "Old tablet Silent since then 9 reports and photos not sent yet", "Lena Silent since then 4 reports and photos not sent yet",
+    "Theo Silent since then 2 reports most likely on it", "Mia Seen 6 minutes ago 2 reports and photos not sent yet",
   ]);
-  await phones.getByText("1 phone has been off since yesterday or longer, and nothing was waiting there.").waitFor();
+  await phones.getByText("1 phone was last heard of yesterday or before. What it has saved since then is not known.").waitFor();
   await page.context().close();
 });
 
-test("when every report is in and every phone has sent, the board says so", async () => {
+test("when every report is in and no phone holds anything, the board says what it knows", async () => {
   await play(here, { over: 6, of: 12 });
   const page = await openBoard();
   await page.locator(MISSING).getByText("Nothing is missing. Every report up to Q6 is in.").waitFor();
-  await page.locator(PHONES).getByText("Every phone has sent what it had.").waitFor();
+  await page.locator(PHONES).getByText("Every phone had sent what it had when it was last heard of.").waitFor();
   await page.context().close();
 });
 
@@ -354,6 +453,12 @@ test("in the playoffs a report counts although the schedule has no teams and no 
   await until(page, COUNTS, ["3 missing", "39 in"]);
   await square(page, "SF2 Red 1").click();
   assert.equal(await said(page), "The schedule has no robot here yet Red 1 SF2 Jonah watches it.");
+  await nameOf(page, "SF2").click();
+  assert.equal(await said(page), "The schedule has no robots for Semifinal 2 yet.");
+  await nameOf(page, "SF1").click();
+  assert.deepEqual((await lines(page, SAID + " tbody tr")).map(line => /^\w+ \d( \d+)?/.exec(line)![0]), [
+    "Red 1 9980", "Red 2 9981", "Red 3", "Blue 1 9983", "Blue 2", "Blue 3",
+  ], "scouts have typed three of them");
   await page.context().close();
 });
 
@@ -362,10 +467,10 @@ test("in the playoffs a report counts although the schedule has no teams and no 
 test("the Tab key stops once at the board, the arrow keys go through it, and what has the focus never lies below the names", async () => {
   await play(here, { over: 30, of: 60 });
   const page = await openBoard();
-  const focused = () => page.evaluate(() => document.activeElement!.getAttribute("aria-label"));
+  const focused = () => page.locator(":focus").evaluate(one => one.getAttribute("aria-label") ?? one.textContent!.trim());
   assert.equal(await grid(page).locator("[tabindex='0']").count(), 1);
   await page.locator("h1").focus();
-  for (let n = 0; n < 20 && !/^Q/.test((await focused()) ?? ""); n++) await page.keyboard.press("Tab");
+  for (let n = 0; n < 20 && !/^Q/.test(await focused()); n++) await page.keyboard.press("Tab");
   assert.equal(await focused(), "Q30 Red 1, in", "the last match that is over");
   for (const key of ["ArrowDown", "ArrowDown", "ArrowRight"]) await page.keyboard.press(key);
   assert.equal(await focused(), "Q31 Red 3, not played yet");
@@ -380,6 +485,12 @@ test("the Tab key stops once at the board, the arrow keys go through it, and wha
   assert.ok(isAtLink, "the way on leads out of the board");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await focused(), "Q19 Red 2, in", "and the way back to where it was");
+  for (const key of ["ArrowUp", "ArrowUp", "Enter"]) await page.keyboard.press(key);
+  assert.equal(await focused(), "Q19", "above the first robot stands the match itself");
+  assert.equal((await lines(page, SAID + " thead th"))[0], "Q19");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focused(), "Q19");
   await page.context().close();
 });
 

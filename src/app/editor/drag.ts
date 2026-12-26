@@ -1,6 +1,7 @@
 // Dragging an item to another place, with the mouse or with a finger. While it moves, the others make room for it. That is only style:
 // nothing is taken out of the page under the finger, and nothing has changed before the item is dropped.
 import { nextTick } from "vue";
+import { ignoreClicks } from "../common/rest.ts";
 import { GAP } from "../form/grid.ts";
 
 const SLACK = 8; // px the pointer moves until it is a drag and no tap
@@ -74,8 +75,9 @@ export function drag(start: PointerEvent, cell: HTMLElement, canvas: HTMLElement
     cells.forEach((one, n) => { one.style.order = String(n); });
     others.forEach((one, n) => slide(one, ...before[n]!));
   }
-  /** From there to the place where it stands now. */
+  /** From there to the place where it stands now. Without it for people who have asked for less motion. */
   function slide(one: HTMLElement, left: number, top: number): void {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const from = left - one.offsetLeft + "px " + (top - one.offsetTop) + "px";
     one.animate([{ translate: from }, { translate: "0px 0px" }], { duration: SLIDE, easing: "ease-out" });
   }
@@ -85,11 +87,11 @@ export function drag(start: PointerEvent, cell: HTMLElement, canvas: HTMLElement
     listening.abort();
     cancelAnimationFrame(frame);
     if (!isMoving) return; // it was a tap
-    ignoreClick();
+    ignoreClicks(0); // the browser sends one to whatever lies under the mouse then
     for (const one of all) one.style.order = "";
     cell.style.translate = "";
     delete cell.dataset.dragged;
-    if (isDropped) drop(cells[cells.indexOf(cell) - 1]?.dataset.question ?? null);
+    if (isDropped && cell.isConnected) drop(cells[cells.indexOf(cell) - 1]?.dataset.question ?? null);
     void nextTick(() => slide(cell, left, top));
   }
 
@@ -109,11 +111,4 @@ export function drag(start: PointerEvent, cell: HTMLElement, canvas: HTMLElement
     event.stopPropagation(); // it ends only the drag and does not close the panel
     end(false);
   }, { signal, capture: true });
-}
-
-/** The browser sends a click after a mouse was let go, to whatever lies under it then. */
-function ignoreClick(): void {
-  const over = new AbortController();
-  addEventListener("click", event => event.stopPropagation(), { signal: over.signal, capture: true });
-  setTimeout(() => over.abort());
 }

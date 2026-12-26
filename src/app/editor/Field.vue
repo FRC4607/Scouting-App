@@ -67,7 +67,8 @@ const keyboard = computed(() => (setting.is !== "number" || setting.min === unde
 <template>
   <div class="setting">
     <Either
-      v-if="control === 'segments'" :label="setting.label" :answers="answers" :model-value="shown" @update:model-value="put($event)"
+      v-if="control === 'segments'" :label="setting.label" :about="id + '-help'" :answers="answers" :model-value="shown"
+      @update:model-value="put($event)"
     />
     <template v-else>
       <label v-if="setting.is !== 'questions'" :for="id">{{ setting.label }}</label>
@@ -91,4 +92,5 @@ const keyboard = computed(() => (setting.is !== "number" || setting.min === unde
 <style scoped>
 .setting { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 label { font-weight: 650; }
+.setting :deep(:is(textarea, select)) { scroll-margin-top: calc(1.35em + 14px); } /* its name above it is in sight too */
 </style>

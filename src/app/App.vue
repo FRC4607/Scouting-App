@@ -1,18 +1,18 @@
 <script setup lang="ts">
 // The frame of the app: the screen that belongs to the address, in the look of the team, and the bar with all screens below it.
 import { computed, ref, watch, type Component } from "vue";
-import type { Me } from "../shared/api.ts";
 import { look } from "./common/lookup.ts";
 import { openAgain } from "./common/reports.ts";
 import { rest, resting } from "./common/rest.ts";
-import { attempt, hushOthers, said } from "./common/said.ts";
+import { hushOthers, said } from "./common/said.ts";
 import { clockOf } from "./common/times.ts";
 import Editor from "./editor/Editor.vue";
+import LeftBehind from "./editor/LeftBehind.vue";
 import Fill from "./fill/Fill.vue";
+import Guide from "./guide/Guide.vue";
 import Join from "./join/Join.vue";
 import Mine from "./mine/Mine.vue";
-import { call } from "./phone/api.ts";
-import { bundle, refresh, session } from "./phone/bundle.ts";
+import { bundle, giveBack, isAdmin, session } from "./phone/bundle.ts";
 import { waiting } from "./phone/queue.ts";
 import Pits from "./pits/Pits.vue";
 import Print from "./print/Print.vue";
@@ -27,15 +27,9 @@ import { wear } from "./style/look.ts";
 import Mark from "./style/Mark.vue";
 
 watch(look, now => { if (now) wear(now); }, { immediate: true });
-const isAdmin = computed(() => bundle.value?.me.admin ?? false);
 
 /** A shared tablet that is an admin for a while says so on every screen, because the next one who takes it is most likely none. */
-const lentUntil = computed(() => bundle.value?.me.adminUntil ?? null);
-const giveBack = () => attempt(async () => {
-  await call<Me>("POST", "/api/leave", {});
-  await refresh();
-  go("/");
-});
+const lentUntil = computed(() => (isAdmin.value ? bundle.value!.me.adminUntil : null));
 
 /* ---------- start ---------- */
 
@@ -73,6 +67,7 @@ const found = computed((): Found => {
   if (name === "pits") return { screen: Pits, props: { slug: which }, place: "bar" };
   if (name === "results") return { screen: Results, props: { slug: which, team: about }, place: "bar" };
   if (name === "mine") return { screen: Mine, place: "bar" };
+  if (name === "guide") return { screen: Guide, place: "bar" };
   if (name === "setup" && isAdmin.value) return { screen: Setup, place: "bar" };
   if (name === "reports" && isAdmin.value) return which ? { screen: Report, props: { id: which }, place: "bar" } : { screen: Reports, place: "bar" };
   if (name === "edit" && which && isAdmin.value) return { screen: Editor, props: { slug: which }, place: "whole" };
@@ -98,7 +93,8 @@ const items = computed(() => {
   if (isAdmin.value) all.push(["/setup", "Setup", "toggle"]);
   return all;
 });
-const isHere = (address: string) => (address === "/" ? path.value === "/" : path.value.startsWith(address));
+/** The reports of everybody are a part of Setup. */
+const isHere = (address: string) => (address === "/" ? path.value === "/" : path.value.replace(/^\/reports/, "/setup").startsWith(address));
 </script>
 
 <template>
@@ -121,8 +117,10 @@ const isHere = (address: string) => (address === "/" ? path.value === "/" : path
       <p role="status">{{ said?.isProblem ? "" : said?.text }}</p>
       <p role="alert">{{ said?.isProblem ? said.text : "" }}</p>
     </div>
+    <LeftBehind v-if="!isJoining" />
     <p v-if="lentUntil && !isJoining" class="lent" :inert="resting">
-      Admin until {{ clockOf(new Date(lentUntil)) }} <button type="button" class="link" @click="giveBack">End it now</button>
+      Admin until {{ clockOf(new Date(lentUntil)) }}
+      <button type="button" class="link" @click="giveBack().then(() => go('/'))">End it now</button>
     </p>
     <nav v-if="!isJoining && found.place === 'bar'" class="bar" aria-label="Screens" :inert="resting">
       <div class="items">
@@ -152,6 +150,8 @@ h1:focus, dialog h2:focus { outline: 0; }
 .said { flex: none; padding: 10px 14px; background: var(--ink); color: var(--panel); font-weight: 600; text-align: center; }
 .quiet { position: absolute; padding: 0; }
 .problem { background: var(--red); color: #fff; }
+/* Where the whole screen scrolls, see base.css, it stays in sight, because it is about what was pressed just now. */
+@media (max-height: 300px) and (max-width: 560px) { .said:not(.quiet) { position: sticky; bottom: 0; z-index: 4; } }
 
 .lent {
   flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 12px; padding: 0 12px;

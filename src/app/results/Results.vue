@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // The result screens: what all scouts have seen, in the tiles an admin has arranged. Each one is about all teams or about one.
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, useTemplateRef } from "vue";
-import type { PageDoc } from "../../shared/types.ts";
+import type { Item, PageDoc } from "../../shared/types.ts";
 import { nameWindow } from "../common/lookup.ts";
 import ScreenHead from "../common/ScreenHead.vue";
-import { bundle } from "../phone/bundle.ts";
+import { isAdmin } from "../phone/bundle.ts";
 import { go, path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
-import { addressOf, coverageFrom, held, phones, refreshResults, results, screensAbout } from "./data.ts";
+import { addressOf, coverageFrom, refreshResults, results, screensAbout } from "./data.ts";
 import { stays } from "./onPage.ts";
 import TeamHead from "./TeamHead.vue";
 import TilePage from "./TilePage.vue";
@@ -23,12 +23,10 @@ const screens = computed(() => screensAbout(team ? "team" : "event"));
 const shown = computed(() => screens.value.find(screen => screen.slug === slug) ?? screens.value[0]);
 const title = computed(() => shown.value?.doc.title ?? "Results");
 if (team) nameWindow(() => team + ", " + title.value);
-/** A tile whose question nobody asks any more would only stand in the way. The editor still shows it. */
-const doc = computed((): PageDoc | undefined => shown.value && {
-  ...shown.value.doc, items: shown.value.doc.items.filter(({ set }) => !set.question || results.value.question(set.question)),
-});
-const coverage = computed(() => coverageFrom(results.value, held.value, phones.value));
-const isAdmin = computed(() => bundle.value?.me.admin ?? false);
+/** A tile whose question nobody asks any more would only stand in the way, and so would the phones for a scout. The editor shows both. */
+const isOfUse = ({ type, set }: Item) => (type !== "phones" || isAdmin.value) && (!set.question || results.value.question(set.question));
+const doc = computed((): PageDoc | undefined => shown.value && { ...shown.value.doc, items: shown.value.doc.items.filter(isOfUse) });
+const coverage = computed(() => coverageFrom(results.value));
 
 function plain(part: string): string {
   try { return decodeURIComponent(part); } catch { return part; }
@@ -79,21 +77,22 @@ onBeforeUnmount(() => {
       </button>
     </nav>
     <div class="state">
-      <span>{{ stateOf(coverage) }}</span>
+      <span>{{ stateOf(coverage, team) }}</span>
       <a v-if="isAdmin && shown" class="link" :href="'/edit/' + shown.slug">Edit this screen</a>
     </div>
     <p v-if="nothing" class="card nothing">{{ nothing }}</p>
-    <TilePage v-else :doc="doc!" :results="results" :held="held" :phones="phones" :team="team || null" />
+    <TilePage v-else :doc="doc!" :results="results" :coverage="coverage" :team="team || null" />
   </main>
 </template>
 
 <style scoped>
+main { --wide: 1060px; } /* as wide as the header, see ScreenHead.vue */
 .team { scroll-padding-top: 5em; } /* what the keyboard reaches must not lie under the number of the team */
 .tabs { flex: none; }
 .state {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; width: 100%; max-width: 880px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; width: 100%; max-width: var(--wide);
   margin-inline: auto; padding: 6px 12px 0; color: var(--soft);
 }
 .state .link { color: var(--ink); }
-.nothing { width: min(860px, 100% - 20px); margin: 10px auto; }
+.nothing { width: calc(min(var(--wide), 100%) - 20px); margin: 10px auto; }
 </style>

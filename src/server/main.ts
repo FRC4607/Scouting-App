@@ -11,7 +11,7 @@ import type { Db } from "./db/open.ts";
 import { inviteLink } from "./db/people.ts";
 import { updateViews } from "./db/views.ts";
 import { isSentence, logProblem } from "./errors.ts";
-import { makePhotoFolder } from "./files.ts";
+import { makePhotoFolder, roomIn } from "./files.ts";
 import { developmentPages, readBuilt, servePages } from "./pages.ts";
 import { routes, type Deps } from "./routes.ts";
 import { showCode } from "./signin.ts";
@@ -48,6 +48,7 @@ export async function start(config: Config, parts: Partial<Parts> = {}): Promise
     tba: { base: parts.tba ?? BLUE_ALLIANCE, key: config.tbaKey },
     build: built?.build ?? "dev",
     version: JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version,
+    room: () => roomIn(config.data),
     published: () => void catchUp().catch(e => logProblem("The tables for outside tools", e)),
   };
 
@@ -55,7 +56,7 @@ export async function start(config: Config, parts: Partial<Parts> = {}): Promise
   let answer: RequestListener, closePages = async () => {};
   if (built) {
     const app = routes(deps);
-    servePages(app, built);
+    servePages(app, built, config.publicUrl);
     answer = getRequestListener(app.fetch);
   } else {
     ({ answer, close: closePages } = await developmentPages(server, deps));

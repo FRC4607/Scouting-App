@@ -58,6 +58,8 @@ function add(by: number) {
 <style scoped>
 .count { display: block; font: 700 min(2.9em, 14vw)/1 var(--display); font-variant-numeric: tabular-nums; }
 .count.none { color: var(--soft); }
+/* In contrast themes the browser paints a ground behind words, and here it would cover the title above. */
+@media (forced-colors: active) { .count { forced-color-adjust: none; color: CanvasText; } }
 .buttons { display: flex; gap: 6px; margin-top: 6px; }
 .key { flex: 1 1 44px; height: 58px; padding: 0; }
 .less { flex: 0 0 44px; }

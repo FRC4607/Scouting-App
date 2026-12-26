@@ -5,9 +5,15 @@ export const path = ref(location.pathname);
 
 export function go(to: string): void {
   const here = location.pathname + location.search + location.hash;
-  if (to !== here) history.pushState(null, "", to);
+  if (to !== here) history.pushState({ from: path.value }, "", to);
   path.value = location.pathname;
   scrollTo(0, 0);
+}
+
+/** The result screen on which somebody has tapped to come here, or an empty text. A screen asks when it opens, to lead back there later. */
+export function fromResults(): string {
+  const { from = "" }: { from?: string } = history.state ?? {}; // the browser keeps it with the address, also when the page is loaded again
+  return from.startsWith("/results") ? from : "";
 }
 
 addEventListener("popstate", () => { path.value = location.pathname; });

@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import type { Bundle, DesignFile, Status } from "../../src/shared/api.ts";
 import { hashOf } from "../../src/shared/text.ts";
-import type { FormDoc, Item, LookDoc, PageDoc } from "../../src/shared/types.ts";
+import type { FormDoc, Item, LookDoc, PageDoc, Version } from "../../src/shared/types.ts";
 import { designBy, versionsOf } from "../../src/server/db/designs.ts";
+import type { Db } from "../../src/server/db/open.ts";
 import { updateViews, viewProblem } from "../../src/server/db/views.ts";
-import { attempt, change, counter, itemByColumn, makeApp, publish, wish, type TestApp } from "../help/app.ts";
+import { firstStart } from "../../src/server/start.ts";
+import { attempt, change, counter, itemByColumn, makeApp, publish, wish, type Phone, type TestApp } from "../help/app.ts";
 import { onBoth, onServer } from "../help/db.ts";
 
 const versions = async ({ db }: TestApp, slug: string) => versionsOf(db, (await designBy(db, "slug", slug))!);
@@ -28,6 +30,35 @@ onBoth("the first start publishes the forms, the look and the result screens, an
   assert.equal((await db.query("select count(*) as n from app.design_versions"))[0]!.n, 7);
 });
 
+/** As if the release before had left this database. It had no result screens. */
+const withoutScreens = (db: Db) => db.query(`alter table app.design_versions disable trigger all;
+  delete from app.design_versions where design in (select id from app.designs where kind = 'page'); delete from app.designs where kind = 'page'`);
+
+onBoth("after an update all three result screens are there, also when a form has the short name of one of them", async db => {
+  const { admin, phone } = await makeApp(db), boss = await admin();
+  await withoutScreens(db);
+  const doc: FormDoc = { kind: "form", title: "Team interview", about: "team", pages: [{ id: "p_talk", title: "Talk", items: [counter("q_talk1", "Questions")] }] };
+  assert.equal((await publish(boss, "team", { doc, base: null, same: [], note: "" })).status, 200);
+  await firstStart(db);
+  await publish(boss, "team_2", await wish(boss, "team_2", page => { page.title = "One robot"; }));
+  await firstStart(db); // it stays with these three, whatever they are called by then
+  const { designs } = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
+  assert.deepEqual(designs.filter(({ kind }) => kind === "page").map(({ slug, live }) => [slug, (live.doc as PageDoc).about]), [["teams", "event"], ["board", "event"], ["team_2", "team"]]);
+});
+
+onBoth("after an update a table sorts the options as the form offers them now, before anybody publishes again", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), option = (id: string, label: string) => ({ id, label });
+  const climb: Item = { id: "q_climb1", type: "choice", label: "Climb", width: "full", set: {}, options: [option("o_none", "None"), option("o_low", "Low"), option("o_high", "High")] };
+  await change(boss, "match", doc => doc.pages[1].items.push(climb));
+  await change(boss, "match", doc => itemByColumn(doc, "climb").options!.splice(2, 0, option("o_mid", "Middle")));
+  const asked = async () => (await design("match")).asked, right = await asked(), old = structuredClone(right), stored = old.find(({ id }) => id === climb.id)!;
+  stored.options = [...stored.options.filter(({ id }) => id !== "o_mid"), option("o_mid", "Middle")]; // so the release before has kept them
+  await db.query("update app.designs set asked = $1 where slug = 'match'", [JSON.stringify(old)]);
+  await firstStart(db);
+  assert.deepEqual((await asked()).find(({ id }) => id === climb.id)!.options.map(({ label }) => label), ["None", "Low", "Middle", "High"]);
+  assert.deepEqual(await asked(), right, "and nothing else has changed");
+});
+
 onBoth("the bundle has a tag that changes with its content and spares a phone the download", async db => {
   const { phone, admin } = await makeApp(db);
   const scout = await phone();
@@ -42,6 +73,26 @@ onBoth("the bundle has a tag that changes with its content and spares a phone th
   const second = await scout.call<Bundle>("GET", "/api/bundle", undefined, { "if-none-match": etag });
   assert.deepEqual([second.status, second.body.seats], [200, { red1: "Avery" }]);
   assert.notEqual(second.body.tag, first.body.tag);
+});
+
+onBoth("only admins hear who has changed a screen and why, and the phone of a scout can still bring such a version back", async db => {
+  const { admin, phone, design } = await makeApp(db), boss = await admin("Samantha"), scout = await phone();
+  await publish(boss, "team", await wish(boss, "team", doc => { doc.items.pop(); }, { note: "Because of the trouble with Jonah" }));
+  await publish(boss, "board", await wish(boss, "board", doc => { doc.items.pop(); }, { note: "Too long" }));
+  await publish(boss, "match", await wish(boss, "match", doc => { doc.pages[0].items.push(counter("q_fouls1", "Fouls")); }, { note: "Fouls are new" }));
+  await boss.call("PUT", "/api/admin/designs/board", { isAway: true });
+  const versions = async (who: Phone) => {
+    const { designs, away } = (await who.call<Bundle>("GET", "/api/bundle")).body;
+    return Object.fromEntries([...designs, ...away].map(({ slug, live }) => [slug, live]));
+  };
+  const seen = await versions(scout), all = await versions(boss), words = ({ by, note }: Version) => [by, note];
+  assert.deepEqual([words(seen.team!), words(seen.board!), words(seen.match!)], [["", ""], ["", ""], ["Samantha", "Fouls are new"]]);
+  assert.deepEqual([words(all.team!), words(all.board!)], [["Samantha", "Because of the trouble with Jonah"], ["Samantha", "Too long"]]);
+
+  const { id } = await design("team");
+  await db.query("alter table app.design_versions disable trigger all; delete from app.design_versions where id = '" + seen.team!.id + "'; update app.designs set live = null where slug = 'team'");
+  assert.deepEqual((await scout.call("PUT", "/api/versions/" + seen.team!.id, { version: seen.team })).body, { id: seen.team!.id, hash: seen.team!.hash });
+  assert.equal((await db.query("select by from app.design_versions where design = $1 and number = 2", [id]))[0]!.by, "Unknown");
 });
 
 onBoth("trying changes nothing and says what a publish would do", async db => {
@@ -99,6 +150,18 @@ onBoth("a publish from an old state is refused, and pressing twice publishes onc
   assert.equal(late.status, 409);
   assert.match(late.body.error!, /Version 2 was published in between, by Priya\. Look at it first\./);
   assert.equal((await versions(app, "match")).length, 2);
+});
+
+onBoth("an older version is never called newer, also when the clock of the server was ahead on the day it was published", async db => {
+  const { admin } = await makeApp(db), boss = await admin(), isNewer = async () => (await boss.call<Status>("GET", "/api/admin/status")).body.designs[0]!.hasNewer;
+  const add = async (id: string) => change(boss, "match", doc => doc.pages[0].items.push(counter(id, id)));
+  await add("q_fouls1");
+  await db.query("alter table app.design_versions disable trigger all; update app.design_versions set at = now() + interval '5 hours' where number = 2");
+  await add("q_drops1");
+  assert.equal(await isNewer(), false);
+  await db.query("update app.designs set live = (select id from app.design_versions where number = 2) where slug = 'match'");
+  await db.query("update app.design_versions set at = now() + interval '6 hours' where number = 3");
+  assert.equal(await isNewer(), true);
 });
 
 onBoth("every version can be had again, and an earlier one that is published takes the place of the live one", async db => {
@@ -198,6 +261,33 @@ onBoth("everything that is wrong with a form is said in sentences, whatever the 
   assert.deepEqual(await design("match"), before);
 });
 
+onBoth("two forms that share their questions since an older release can both still be published, but neither takes new ones from the other", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), { live, asked } = await design("match");
+  // The older release let somebody begin a second form with the file of the first one.
+  await db.query("insert into app.designs (id, slug, kind, position, live, asked) values ('d_begin', 'beginners', 'form', 9, 'v_begin', $1)", [JSON.stringify(asked)]);
+  await db.query("insert into app.design_versions (id, design, number, doc, hash, needs, note, by) values ('v_begin', 'd_begin', 1, $1, $2, '[]', '', '')", [JSON.stringify(live.doc), live.hash]);
+  const fouls = counter("q_fouls1", "Fouls"), help = (doc: any) => { doc.pages[0].items[0].help = "Count every one"; };
+  for (const [slug, work] of [["match", help], ["beginners", (doc: any) => { help(doc); doc.pages[0].items.push(fouls); }]] as const)
+    assert.equal((await publish(boss, slug, await wish(boss, slug, work))).body.number, 2, slug);
+  const { status, body } = await publish(boss, "match", await wish(boss, "match", doc => { doc.pages[0].items.push(fouls); }));
+  assert.deepEqual([status, body.error], [409, "Fouls belongs to the form Match. Open Match in the editor, then History and Open a file, and publish it there. "
+    + "A second form like it begins as a copy, in Setup."]);
+});
+
+onBoth("no two forms and no two result screens on the phones get the same title, and one that has it since an older release can go on", async db => {
+  const { admin, design } = await makeApp(db), boss = await admin(), base = null;
+  const form = (title: string): FormDoc => ({ kind: "form", title, about: "team", pages: [{ id: "p_new", title: "New", items: [counter("q_new1", "Wheels")] }] });
+  const stops = async (slug: string, doc: unknown, base: string | null = null) => (await attempt(boss, slug, { doc, base })).stops;
+  assert.deepEqual(await stops("pit_2", form(" pit")), ["There is a form called pit already. Give this one another title"]);
+  assert.deepEqual(await stops("pit_2", form("Teams")), [], "a form and a screen are two things");
+  const { live } = await design("board");
+  assert.deepEqual(await stops("board", { ...live.doc, title: "Teams" }, live.id), ["There is a result screen called Teams already. Give this one another title"]);
+  await boss.call("PUT", "/api/admin/designs/pit", { isAway: true });
+  assert.equal((await publish(boss, "pit_2", { doc: form("Pit"), base, same: [], note: "" })).status, 200, "the other one is off the phones");
+  await boss.call("PUT", "/api/admin/designs/pit", { isAway: false });
+  assert.equal((await publish(boss, "pit", await wish(boss, "pit", doc => { doc.pages[0].title = "Drive train"; }))).status, 200, "during an event nobody has to look for a new title first");
+});
+
 onBoth("result screens and looks pass through the same publish, storage and bundle as forms", async db => {
   const { admin, phone, design } = await makeApp(db), boss = await admin(), form = (await design("match")).live.doc as FormDoc;
   const cycles = itemByColumn(form, "teleop_cycles"), words = itemByColumn(form, "comments");
@@ -226,12 +316,12 @@ onBoth("result screens and looks pass through the same publish, storage and bund
     tile({ id: "t_new", type: "rest", label: "Everything else", set: {} }), tile({ width: "full", set: { question: cycles.id, how: "Highest" } }),
   ] } });
   assert.deepEqual(changes.map(({ what, about, data }) => [what, about, data].join(" | ")), [
-    "Renamed the screen | Drivers is now Driving | Screens only.", "Added | Everything else | Screens only.",
-    "Resized | Teleop cycles | Screens only.", "Changed settings | Teleop cycles | Screens only.",
+    "Renamed the screen | Drivers is now Driving | Saved answers stay as they are.", "Added | Everything else | Saved answers stay as they are.",
+    "Resized | Teleop cycles | Saved answers stay as they are.", "Changed settings | Teleop cycles | Saved answers stay as they are.",
   ]);
   const look = (await design("look")).live.doc as LookDoc;
   const next = { doc: { ...look, accent: "#336699" }, base: (await design("look")).live.id, same: [], note: "" };
-  assert.deepEqual((await attempt(boss, "look", next)).changes, [{ what: "Changed", about: "Button color", data: "Screens only." }]);
+  assert.deepEqual((await attempt(boss, "look", next)).changes, [{ what: "Changed", about: "Button color", data: "Saved answers stay as they are." }]);
   assert.equal((await publish(boss, "look", next)).body.number, 2);
   assert.match(
     (await publish(boss, "look", { ...next, doc: { ...look, accent: "red", logo: "https://example.org/x.png" } })).body.error!,

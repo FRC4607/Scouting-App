@@ -57,8 +57,24 @@ export async function inSight(page: Page, place: string): Promise<void> {
   }, place, { timeout: 10_000 });
 }
 
+/** Words that stand on two lines. In the editor there is room for each of them. measure.ts only names short ones, because a tile can be narrow. */
+export const brokenIn = (page: Page, place: string): Promise<string[]> => page.locator(place).evaluate(place => {
+  const broken: string[] = [], texts = document.createTreeWalker(place, NodeFilter.SHOW_TEXT), range = document.createRange();
+  while (texts.nextNode()) {
+    const text = texts.currentNode, element = text.parentElement!;
+    if (!element.checkVisibility() || element.closest(".hidden-text, .note b")) continue; // the name of a column is one long word
+    for (const { 0: word, index } of text.textContent!.matchAll(/[\p{L}\d]+/gu)) {
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      const lines = new Set([...range.getClientRects()].filter(({ width }) => width > 1).map(({ top }) => Math.round(top)));
+      if (lines.size > 1) broken.push(word);
+    }
+  }
+  return broken;
+});
+
 /** As if the panel had many settings: then it takes half of a narrow screen. */
-export const fillPanel = (page: Page): Promise<void> => page.locator(".panel").evaluate(panel =>
+export const fillPanel = (page: Page): Promise<void> => page.locator(".panel .screen-body").evaluate(panel =>
   panel.insertAdjacentHTML("beforeend", "<div style='flex: none; height: 2000px'></div>"));
 
 /** The changes in the draft, as the server has them. */
@@ -69,7 +85,7 @@ export async function draftOf(here: Setup, slug: string): Promise<Edit[]> {
 }
 /** Somebody else changes something, or this admin did so before. */
 export const change = (here: Setup, slug: string, edits: Edit[], by = "Sam"): Promise<unknown> =>
-  addEdits(here.db, slug, edits.map(edit => ({ ...edit, id: newId("e") })), by);
+  addEdits(here.db, slug, { edits: edits.map(edit => ({ ...edit, id: newId("e") })) }, by);
 
 /* ---------- what an admin does ---------- */
 

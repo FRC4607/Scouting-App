@@ -1,7 +1,11 @@
-// Reads what people type or paste for a team, for a match and for a number.
+// Reads what people type or paste for a team, for an event, for a match and for a number.
 
 /** Off-season robots are called 9980B, and nobody types the space or the small letter on purpose. */
 export const teamFrom = (typed: string): string => typed.replace(/\s+/g, "").toUpperCase();
+
+const EVENT = /(?<![a-z0-9])\d{4}[a-z][a-z0-9]{1,15}(?![a-z0-9])/; // the server knows them by the same pattern, see tba.ts
+/** "2027ilch", also out of the whole address of an event. Null when there is none in it. */
+export const eventKeyIn = (typed: string): string | null => EVENT.exec(typed.toLowerCase())?.[0] ?? null;
 
 /* ---------- matches, the way back from matchName() in src/shared/schedule.ts ---------- */
 

@@ -57,6 +57,12 @@ let tapped = place.seat; // the robot somebody has said it is, before a number w
 const planned = computed(() => (seat.value ? scheduled.value[seat.value] : null));
 const typedTeam = ref(place.team && place.team !== planned.value ? place.team : "");
 const team = computed(() => teamFrom(typedTeam.value) || planned.value);
+// The schedule of another event is not on this device. Most likely only the event was wrong, so the match and the team stay as they were.
+watch([inEvent, match, team], ([event], [before, match, team]) => {
+  if (event === before || isListed.value) return;
+  typedMatch.value ||= match ? matchName(match, true) : "";
+  typedTeam.value ||= team ?? "";
+});
 
 /** Another robot has another number, so the typed one goes. */
 function pickSeat(next: Seat) {

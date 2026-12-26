@@ -2,7 +2,7 @@
 // The first screen: what comes next, what is not finished yet, and the ways to everything else.
 import { computed, ref } from "vue";
 import type { Design } from "../../shared/api.ts";
-import { isOver } from "../../shared/schedule.ts";
+import { beganAt, isOver } from "../../shared/schedule.ts";
 import { list } from "../../shared/text.ts";
 import { aboutOf, noEvent, titleOf } from "../common/lookup.ts";
 import PlacePicker from "../common/PlacePicker.vue";
@@ -13,7 +13,8 @@ import { startReport } from "../common/reports.ts";
 import { attempt } from "../common/said.ts";
 import ScreenHead from "../common/ScreenHead.vue";
 import Sheet from "../common/Sheet.vue";
-import { bundle, matchForm, online, outdated } from "../phone/bundle.ts";
+import { dateOf } from "../common/times.ts";
+import { bundle, gotAt, matchForm, online, outdated } from "../phone/bundle.ts";
 import { kept, type Place } from "../phone/queue.ts";
 import { updateNow, updateReady, updating } from "../phone/update.ts";
 import { nextDraft, now } from "./next.ts";
@@ -26,9 +27,17 @@ const unfinished = computed(() => kept.value.filter(k => k.draft && k !== nextDr
 const missing = computed(() => points.value.filter(point => point.matters && !point.isDone));
 
 const DAY = 24 * 60 * 60 * 1000;
-/** Whoever has filled in a form all day does not look for a new question, and would save its No without having seen it. */
+/** "Saturday, March 13", as long as the event has not begun. Without a schedule that is at midnight here, and not in Greenwich. */
+const begins = computed(() => {
+  const at = event.value ? Math.max(beganAt(event.value), dateOf(event.value.starts).getTime()) : 0;
+  return now.value < at && new Date(at).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+});
+/**
+ * Whoever has filled in a form all day does not look for a new question, and would save its No without having seen it. A tablet can get the
+ * form long after it was published, so the day begins when it is here. It ends with the first report on it.
+ */
 const changed = computed(() => (bundle.value?.designs ?? []).filter(({ kind, live }) =>
-  kind === "form" && live.number > 1 && now.value - Date.parse(live.at) < DAY));
+  kind === "form" && live.number > 1 && now.value - gotAt(live) < DAY && !kept.value.some(({ report }) => report?.version === live.id)));
 
 /* ---------- starting ---------- */
 
@@ -50,13 +59,14 @@ function startChosen(place: Place) {
 <template>
   <ScreenHead :title="'Hi, ' + bundle!.me.name" />
   <main class="screen-body">
-    <p class="event" :class="{ notice: !event || event.practice || isPast }">
+    <p class="event" :class="{ notice: !event || event.practice || isPast || begins }">
       <template v-if="!event">{{ noEvent }}</template>
       <template v-else-if="event.practice">Practice event. Nothing you save here counts.</template>
       <template v-else-if="isPast">
         {{ event.name }} is over.
         {{ online ? "Ask an admin to choose the next event." : "Open the app where there is signal, so that it gets the next event." }}
       </template>
+      <template v-else-if="begins">{{ event.name }} begins on {{ begins }}. What you save now counts already.</template>
       <template v-else>{{ event.name }}</template>
     </p>
 

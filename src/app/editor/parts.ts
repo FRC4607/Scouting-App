@@ -7,8 +7,8 @@ import type { About, Asked, Doc, FormDoc, FormPage, Item, Option, PageDoc } from
 import { widgets } from "../../widgets/index.ts";
 import type { Setting } from "../../widgets/widget.ts";
 
-/** Changes that belong together, and the part that is picked after them. */
-export interface Made {
+/** What one button does: changes that belong together, and the part that is picked after them. */
+export interface Action {
   edits: Edit[];
   id: string;
 }
@@ -69,7 +69,7 @@ export function placeFor(doc: Doc, below: string | null, page: string): Place {
 
 /* ---------- changes ---------- */
 
-export const add = (value: Item | FormPage | Option, place: Place): Made => ({ edits: [{ do: "add", value, ...place }], id: value.id });
+export const add = (value: Item | FormPage | Option, place: Place): Action => ({ edits: [{ do: "add", value, ...place }], id: value.id });
 
 /** One place up or down in its list. Nothing when it stands at the end already. */
 export function moveBy(doc: Doc, id: string, by: 1 | -1): Edit[] {
@@ -80,11 +80,11 @@ export function moveBy(doc: Doc, id: string, by: 1 | -1): Edit[] {
 export const toPage = (page: FormPage, id: string): Edit[] => [{ do: "move", part: id, home: page.id, after: page.items.at(-1)?.id ?? null }];
 
 /** Puts value in the place of a part, and takes the part itself off. */
-function instead(doc: Doc, id: string, value: Item | Option): Made {
+function instead(doc: Doc, id: string, value: Item | Option): Action {
   const { home } = partIn(doc, id)!;
   return { edits: [{ do: "add", value, home, after: id }, { do: "remove", part: id }], id: value.id };
 }
-export function copy(doc: Doc, id: string): Made {
+export function copy(doc: Doc, id: string): Action {
   const { part, home } = partIn(doc, id)!, value = anew(part as Item);
   return add(value.label ? { ...value, label: value.label + " copy" } : value, { home, after: id });
 }
@@ -92,9 +92,9 @@ export function copy(doc: Doc, id: string): Made {
  * The same words as a new question. The old one is retired with its answers. For a setting that is locked, and for new words that mean
  * something else now. It does the same for an option.
  */
-export const startAnew = (doc: Doc, id: string): Made => instead(doc, id, anew(partIn(doc, id)!.part as Item | Option));
+export const startAnew = (doc: Doc, id: string): Action => instead(doc, id, anew(partIn(doc, id)!.part as Item | Option));
 /** The answers of the old type cannot turn into another one, so this is a new question as well. What both widgets can be told stays. */
-export function changeType(doc: Doc, id: string, type: string, questions: Question[]): Made {
+export function changeType(doc: Doc, id: string, type: string, questions: Question[]): Action {
   const old = partIn(doc, id)!.part as Item, { width, help, required } = old;
   const fresh = newItem(type, doc, questions), { bare, settings } = widgets.get(type)!;
   const isKnown = ({ id, is }: Setting) => widgets.get(old.type)!.settings.some(setting => setting.id === id && setting.is === is);
@@ -113,8 +113,12 @@ export const showQuestion = ({ id, type }: Item, setting: string, question: stri
   { do: "set", part: id, key: "label", to: question ? "" : widgets.get(type)!.name },
 ];
 
-/** The end of the list of options. */
-export const endOf = ({ id, options }: Item): Place => ({ home: id, after: options?.at(-1)?.id ?? null });
+/** Where an option goes: one that was offered before back to its place, because tables sort by this list, and a new one to the end. */
+export function placeIn({ id, options = [] }: Item, option: Option, asked: Asked[]): Place {
+  const all = asked.find(q => q.id === id)?.options ?? [], at = all.findIndex(old => old.id === option.id);
+  const before = at < 0 ? options.at(-1) : all.slice(0, at).findLast(old => options.some(one => one.id === old.id));
+  return { home: id, after: before?.id ?? null };
+}
 /** Options that reports may still hold and the question does not offer any more. */
 export const optionsGone = ({ id, options = [] }: Item, asked: Asked[]): Option[] =>
   (asked.find(q => q.id === id)?.options ?? []).filter(old => !options.some(option => option.id === old.id));
@@ -137,7 +141,7 @@ export function removePage(doc: FormDoc, id: string, heir: FormPage | null): Edi
 /** Questions that the form once had and the draft has not. They come back with their old id, so their answers line up again. */
 export const missingFrom = (doc: FormDoc, known: Item[]): Item[] => known.filter(({ id }) => !partIn(doc, id));
 /** Onto the open page, or onto the first one that can take it. */
-export function bringBack(doc: FormDoc, item: Item, page: string): Made {
+export function bringBack(doc: FormDoc, item: Item, page: string): Action {
   const open = pageOf(doc, page)!, home = canTake(open, [item.type]) ? open : doc.pages.find(one => canTake(one, [item.type])) ?? open;
   return add(item, { home: home.id, after: home.items.at(-1)?.id ?? null });
 }

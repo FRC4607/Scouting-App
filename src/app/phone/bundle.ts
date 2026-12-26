@@ -20,6 +20,16 @@ export const session = ref<"loading" | "join" | "ready">("loading");
 export const joinAgain = ref(false);
 /** Titles of forms that use something this app cannot draw yet. The phone goes on with the last version it can draw. */
 export const outdated = ref<string[]>([]);
+const clock = ref(Date.now());
+setInterval(() => { clock.value = Date.now(); }, 15_000);
+/**
+ * Whether this device may do what admins do. Rights that were lent end by themselves, also without signal, and a device that the server does
+ * not know any more has none. The server decides for itself: this is only about what stands on the screen.
+ */
+export const isAdmin = computed(() => {
+  const { admin = false, adminUntil = null } = bundle.value?.me ?? {};
+  return admin && !joinAgain.value && (!adminUntil || Date.parse(adminUntil) > clock.value);
+});
 /** The first form about one robot in a match. The Scout screen offers it for the next match. */
 export const matchForm = computed(() => bundle.value?.designs.find(({ live: { doc } }) => doc.kind === "form" && doc.about === "robot"));
 
@@ -30,6 +40,8 @@ interface Stored {
   bundle: Bundle;
   drawable: Record<string, Version>; // by design
   name?: string; // of a scout who took over this phone, until the server has heard of it
+  left?: string; // rights that were lent until then were given back here, perhaps before the server has heard of it
+  since?: Record<string, number>; // by version: when it took the place of an older one here, in ms by the clock of this phone
 }
 let stored: Stored | null = null;
 let onDisk = false;
@@ -41,6 +53,8 @@ const drawableOf = (...versions: Version[]) => Object.fromEntries(versions.filte
 /** Ids of the versions that are in use now, also of those this app cannot draw. */
 export const liveVersions = (): string[] => [...liveOf(stored?.bundle), ...liveOf(bundle.value)].map(v => v.id);
 const titleOf = ({ live }: Design) => (live.doc.kind === "look" ? live.doc.app : live.doc.title);
+/** When this phone got a version, by its own clock. For what came with its first download that is when it was published. */
+export const gotAt = ({ id, at }: Version): number => stored?.since?.[id] ?? Date.parse(at);
 
 function show(next: Stored): void {
   stored = next;
@@ -68,20 +82,26 @@ export async function refresh(): Promise<void> {
     if (!isBundle || mine < taken) return; // a download that began later was faster, and it is newer
     taken = mine;
     await take(reply);
+    if (isGivenBack(stored, reply.me)) await call("POST", "/api/leave", {});
   } catch (e) {
     if (mustJoin(e)) joinAgain.value = session.value === "ready";
   }
 }
 
 async function take(fresh: Bundle): Promise<void> {
-  const after = (now: Stored | null | undefined): Stored => ({
-    bundle: fresh,
-    drawable: drawableOf(...Object.values(now?.drawable ?? {}), ...liveOf(now?.bundle), ...liveOf(fresh)),
-    name: now?.name === fresh.me.name ? undefined : now?.name,
-  });
+  const after = (now: Stored | null | undefined): Stored => {
+    const before = liveOf(now?.bundle), news = liveOf(fresh).filter(v => before.some(old => old.design === v.design && old.id !== v.id));
+    return {
+      bundle: isGivenBack(now, fresh.me) ? withoutRights(fresh) : fresh,
+      drawable: drawableOf(...Object.values(now?.drawable ?? {}), ...before, ...liveOf(fresh)),
+      name: now?.name === fresh.me.name ? undefined : now?.name,
+      left: now?.left,
+      since: { ...now?.since, ...Object.fromEntries(news.map(({ id }) => [id, Date.now()])) },
+    };
+  };
   let next: Stored;
   try {
-    // Read and written in one step, as in rename(): somebody may change the name at this very moment.
+    // Read and written in one step, as in change(): somebody may take over the phone at this very moment.
     next = await write(async d => {
       const next = after(await d.get<Stored>("kv", "bundle"));
       d.put("kv", "bundle", next);
@@ -120,9 +140,9 @@ export async function join(code: string, name: string, sameName = false): Promis
   const body: Join = { code: code.trim(), name: firstName(name), installation: await installation(), sameName };
   await enter("/api/join", body);
 }
-/** A personal link for admins. Throws an Error with a sentence. */
-export async function openInvite(invite: string, name: string): Promise<void> {
-  const body: OpenInvite = { invite, name: firstName(name), installation: await installation() };
+/** A personal link for admins. The same rules. */
+export async function openInvite(invite: string, name: string, sameName = false): Promise<void> {
+  const body: OpenInvite = { invite, name: firstName(name), installation: await installation(), sameName };
   await enter("/api/admin/open", body);
 }
 
@@ -141,11 +161,15 @@ async function enter(path: string, body: Join | OpenInvite): Promise<void> {
   if (!bundle.value) throw new Error("You are in, but the forms did not come through. Check the signal and try again.");
 }
 
-/** Another scout takes over this phone. That needs no signal: the server hears of it at the next contact. */
+/** Another scout takes over this phone. */
 export async function rename(typed: string): Promise<void> {
   const name = firstName(typed);
+  await change(now => ({ ...now, name }));
+}
+/** What changes here needs no signal: the server hears of it at the next contact. */
+async function change(work: (now: Stored) => Stored): Promise<void> {
   const next = await write(async d => {
-    const now = onDisk ? await d.get<Stored>("kv", "bundle") : null, next: Stored = { ...(now ?? stored!), name };
+    const next = work((onDisk ? await d.get<Stored>("kv", "bundle") : null) ?? stored!);
     d.put("kv", "bundle", next);
     return next;
   }, "strict");
@@ -167,6 +191,25 @@ async function installation(): Promise<string> {
     throw new Error(why, { cause: e });
   }
 }
+
+/* ---------- the rights of an admin ---------- */
+
+/** The server has not heard yet that the rights it speaks of were given back here. */
+const isGivenBack = (now: Stored | null | undefined, { adminUntil }: Me): boolean => !!adminUntil && adminUntil === now?.left;
+/** As long as the tag is empty, the next contact brings everything anew. */
+const withoutRights = (b: Bundle): Bundle => ({ ...b, tag: "", me: { ...b.me, admin: false, adminUntil: null } });
+
+/** They end here at once, also without signal and on a full phone. */
+async function endRights(left = stored?.left): Promise<void> {
+  const work = (now: Stored): Stored => ({ ...now, left, bundle: withoutRights(now.bundle) });
+  await change(work).catch(() => show(work(stored!)));
+}
+/** Somebody is done with a tablet that was lent the rights for a while. */
+export async function giveBack(): Promise<void> {
+  await endRights(bundle.value?.me.adminUntil ?? undefined);
+  void refresh();
+}
+watch(joinAgain, now => { if (now && bundle.value?.me.admin) void endRights(); }); // an admin has removed this device
 
 /* ---------- ready for no signal ---------- */
 

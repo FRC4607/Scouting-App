@@ -4,15 +4,19 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
 import { designFile } from "../../src/server/db/designs.ts";
+import { makeDesign, throwAway } from "../../src/server/db/drafts.ts";
+import { lendRights } from "../../src/server/db/people.ts";
 import { publish } from "../../src/server/db/publish.ts";
+import { AT_ONCE } from "../../src/shared/api.ts";
 import { editsTo, type Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
-import type { Doc, FormDoc } from "../../src/shared/types.ts";
+import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
 import { counter } from "../help/app.ts";
-import { draftOn, lookNow, make, onServer, openEditor, saved, storedOn, until, type Draft } from "../help/screens/draft.ts";
+import { resize } from "../help/measure.ts";
+import { draftOn, faultsIn, lookNow, make, onServer, openEditor, saved, storedOn, until, type Draft } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
-import { AUTO_ID, DRIVER_ID, TELEOP_ID } from "../help/screens/scout.ts";
-import { setup } from "../help/screens/setup.ts";
+import { AUTO_ID, BROKE_ID, DRIVER_ID, join, TELEOP_ID } from "../help/screens/scout.ts";
+import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
 beforeEach(() => here.fresh());
@@ -30,6 +34,8 @@ const arrives = (...wanted: string[]) => until(async () => { const all = await o
 /** For all windows of this admin. The page itself still loads, as it does from the phone. */
 const loseSignal = (page: Page) => page.context().route("**/api/**", route => route.abort());
 const findSignal = (page: Page) => page.context().unroute("**/api/**");
+/** Another screen of the app, without loading it anew. */
+const goTo = (page: Page, path: string) => page.evaluate(path => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
 /** The server takes every change, and nobody hears of it. */
 const loseAnswers = (page: Page) => page.route("**/edits", async route => { await route.fetch(); await route.abort(); });
 
@@ -57,14 +63,161 @@ test("what was changed without signal lies on this device: it is there when the 
   await again.context().close();
 });
 
-test("whoever leaves the editor without signal has nothing more to do: it goes on trying behind all other screens", async () => {
-  const page = await here.admin(), draft = await openEditor(page, here.url);
+test("whoever leaves the editor without signal has nothing more to do: it goes on trying behind all other screens, in portions", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url), sent: number[] = [];
+  await saved(page, draft);
   await loseSignal(page);
-  await make(draft, add("Fouls"));
-  await page.evaluate(() => { history.pushState(null, "", "/mine"); dispatchEvent(new PopStateEvent("popstate")); });
-  await page.getByRole("heading", { name: "My reports" }).waitFor();
+  await make(draft, ...Array.from({ length: AT_ONCE }, (_, n) => rename(AUTO_ID, "Auto " + n)), add("Fouls"));
+  await goTo(page, "/mine");
+  await page.getByText(AT_ONCE + 1 + " changes to Match are only on this device. They are sent by themselves.").waitFor();
+  page.on("request", request => { if (request.url().endsWith("/edits")) sent.push(request.postDataJSON().edits.length); });
   await findSignal(page);
   await arrives("Fouls");
+  await until(async () => sent.includes(1), "the last portion");
+  assert.equal(Math.max(...sent), AT_ONCE);
+  await page.getByText("only on this device").waitFor({ state: "detached" });
+  await page.context().close();
+});
+
+test("when the app is opened again without the editor, every screen says what is only on this device, and it goes out as soon as there is signal", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url);
+  await saved(page, draft);
+  await loseSignal(page);
+  await make(draft, add("Fouls"), rename(AUTO_ID, "Auto fuel"));
+  await until(async () => (await storedOn(page)).length === 2, "both changes in the storage");
+  await page.close();
+  const evening = await page.context().newPage(), says = evening.getByText("2 changes to Match are only on this device. They are sent by themselves.");
+  await evening.goto(here.url);
+  await says.waitFor();
+  await here.db.query("delete from app.draft_edits"); // a window that is closed sends what it still can
+  for (const [path, title] of [["/results", "Teams"], ["/mine", "My reports"], ["/setup", "Setup"]] as const) {
+    await goTo(evening, path);
+    await evening.getByRole("heading", { name: title, exact: true }).waitFor();
+    await says.waitFor();
+  }
+  await findSignal(evening);
+  await arrives("Fouls", "Auto fuel");
+  await evening.getByText("only on this device").waitFor({ state: "detached" });
+  assert.deepEqual(await storedOn(evening), []);
+  await evening.context().close();
+});
+
+test("a device that cannot store says that the window has to stay open, and stores as soon as it can", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url), state = page.locator(".state span");
+  await saved(page, draft);
+  const real = await page.evaluateHandle(() => IDBObjectStore.prototype.put);
+  const fill = () => page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await fill();
+  await loseSignal(page);
+  await make(draft, add("Fouls"));
+  await state.getByText("No signal. 1 change is only in this window. This device cannot store it, so keep the window open.").waitFor();
+  assert.deepEqual(await storedOn(page), []);
+  await page.evaluate(real => { IDBObjectStore.prototype.put = real; }, real);
+  await lookNow(page);
+  await state.getByText("No signal. 1 change is only on this device. It is sent by itself.").waitFor();
+  assert.equal((await storedOn(page)).length, 1);
+
+  await fill();
+  await make(draft, add("Drops"));
+  await goTo(page, "/mine"); // the editor is closed and the window is not, so nothing is lost
+  await page.getByText("2 changes to Match are only on this device.").waitFor();
+  assert.equal((await storedOn(page)).length, 1);
+  await findSignal(page);
+  await lookNow(page);
+  await arrives("Fouls", "Drops");
+  await page.context().close();
+});
+
+/* ---------- somebody else, and forms that are gone ---------- */
+
+for (const isSent of [true, false])
+  test("what is left when borrowed rights end is named, and the next admin decides about it: " + (isSent ? "it is sent" : "it is thrown away"), async () => {
+    const page = await here.phone({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+    await join(page, here.url, "Mia");
+    const [device] = await here.db.query("select id from app.devices where name = 'Mia'");
+    const lend = async (hours: number) => { await lendRights(here.db, device!.id, hours); await lookNow(page); };
+    await lend(2);
+    await page.getByRole("link", { name: "Setup" }).waitFor();
+    const draft = await openEditor(page, here.url);
+    await saved(page, draft);
+    await loseSignal(page);
+    await make(draft, rename(AUTO_ID, "Auto fuel"));
+    await findSignal(page);
+    await lend(0); // the two hours are over
+    await page.getByText("This device is no admin any more. 1 change to Match is only on it.").waitFor();
+    await page.getByRole("heading", { name: "Hi, Mia" }).waitFor(); // the editor is gone
+
+    await goTo(page, "/mine");
+    await button(page, "Change name").click();
+    await page.locator(".phone [name=name]").fill("Theo");
+    await page.locator(".phone").getByRole("button", { name: "Change name" }).click();
+    await page.getByText("Scout: Theo").waitFor();
+    await lend(2);
+    await page.getByText("Mia has left 1 change to Match on this device.").waitFor();
+    for (const width of [320, 1280]) {
+      await resize(page, width, 640);
+      assert.deepEqual(await faultsIn(page, ".left"), [], width + " px");
+    }
+    await goTo(page, "/edit/match");
+    const theirs = await draftOn(page);
+    await page.waitForFunction(({ doc }) => doc.value, theirs);
+    await saved(page, theirs);
+    assert.deepEqual([(await onServer(here)).edits, (await shown(theirs))[0]], [[], "Auto cycles"], "nothing of it is sent without a word");
+    assert.equal(await theirs.evaluate(({ canUndo }) => canUndo.value), false, "nobody takes back the steps of somebody else");
+    await button(page, isSent ? "Send it" : "Throw it away").click();
+    if (!isSent) await sayYes(page, "Throw it away");
+    await page.getByText("Mia has left").waitFor({ state: "detached" });
+    assert.deepEqual([(await onTheServer())[0], await storedOn(page)], [isSent ? "Auto fuel" : "Auto cycles", []]);
+    await page.waitForFunction(() => document.activeElement!.tagName === "H1"); // the button is gone
+    await page.context().close();
+  });
+
+test("whoever is in the editor when borrowed rights end reads so, also when nothing is left", async () => {
+  const page = await here.phone({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  await join(page, here.url, "Mia");
+  const lend = async (hours: number) => {
+    await here.db.query("update app.devices set admin_until = now() + $1 * interval '1 hour' where name = 'Mia'", [hours]);
+    await lookNow(page);
+  };
+  await lend(2);
+  await page.getByRole("link", { name: "Setup" }).waitFor();
+  await saved(page, await openEditor(page, here.url));
+  const words = page.getByText("This device is no admin any more.");
+  assert.equal(await words.count(), 0);
+  await lend(0);
+  await words.waitFor();
+  await page.getByRole("link", { name: "Results" }).click();
+  await words.waitFor({ state: "detached" });
+  await page.context().close();
+});
+
+test("what waits for a form that somebody has thrown away goes with it, the person reads so once, and the next form of that name gets nothing", async () => {
+  const climb = () => makeDesign(here.db, { doc: { kind: "form", title: "Climb", about: "robot", pages: [{ id: "p_climb001", title: "Climb", items: [] }] } }, "Priya");
+  const page = await here.admin(), slug = await climb(), draft = await openEditor(page, here.url, slug);
+  const isUntouched = async () => assert.deepEqual([labels((await onServer(here, slug)).doc), await storedOn(page, slug)], [[], []]);
+  await saved(page, draft);
+  await loseSignal(page);
+  await make(draft, add("Falls", "p_climb001"), add("Climbs", "p_climb001"));
+  await goTo(page, "/mine");
+  await page.getByText("2 changes to Climb are only on this device.").waitFor();
+  await throwAway(here.db, slug);
+  assert.equal(await climb(), slug);
+  await findSignal(page);
+  await lookNow(page);
+  await page.getByRole("alert").getByText("Somebody has thrown Climb away, and with it 2 changes that were only on this device.").waitFor();
+  await isUntouched();
+
+  const next = await openEditor(page, here.url, slug); // now the same with the editor open
+  await saved(page, next);
+  await loseSignal(page);
+  await make(next, add("Falls", "p_climb001"));
+  await throwAway(here.db, slug);
+  await climb();
+  await findSignal(page);
+  await lookNow(page);
+  await page.getByText("This form or screen is not there any more. Somebody has thrown it away.").waitFor();
+  await page.getByRole("alert").getByText("Somebody has thrown Climb away, and with it 1 change that was only on this device.").waitFor();
+  await isUntouched();
   await page.context().close();
 });
 
@@ -114,11 +267,11 @@ test("a window sends at once when somebody leaves it, and asks for nothing while
 
 /* ---------- the server says no, or its answer gets lost ---------- */
 
-test("a change that the server refuses is taken back alone, and those before and after it are saved", async () => {
+for (const status of [400, 413]) test("a change that the server refuses with " + status + " is taken back alone, and those before and after it are saved", async () => {
   const page = await here.admin(), draft = await openEditor(page, here.url);
   await saved(page, draft);
   await page.route("**/edits", route => (route.request().postData()!.includes("Strange")
-    ? route.fulfill({ status: 400, contentType: "application/json", body: '{"error":"The server could not read this change."}' }) : route.continue()));
+    ? route.fulfill({ status, json: { error: "The server could not read this change." } }) : route.continue()));
   await draft.evaluate((draft, changes) => { for (const edit of changes) draft.make([edit]); }, [add("One"), add("Strange"), add("Three")]);
   await saved(page, draft);
   assert.deepEqual([(await onTheServer()).slice(0, 3), (await shown(draft)).slice(0, 3)], [["Three", "One", "Auto cycles"], ["Three", "One", "Auto cycles"]]);
@@ -176,6 +329,40 @@ test("what is changed while an answer is on its way follows it, also when everyt
   await page.context().close();
 });
 
+test("a letter takes only the place of the letter before, and not that of a change which a closed window has left behind meanwhile", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url), other = await page.context().newPage(), left = await openEditor(other, here.url);
+  const type = (words: string) => draft.evaluate((draft, [part, words]) => { draft.make([{ do: "set", part: part!, key: "label", to: words }], true); }, [AUTO_ID, words]);
+  await saved(page, draft);
+  const gate = Promise.withResolvers<void>();
+  let isBad = true;
+  await page.route("**/edits", async route => { // the first letters are answered slowly, and what comes after them does not get through
+    if (!isBad) return route.continue();
+    if (route.request().postData()!.includes("Left behind")) return route.abort();
+    const answer = await route.fetch();
+    await gate.promise;
+    await route.fulfill({ response: answer });
+  });
+  const isOnItsWay = page.waitForRequest(request => !!request.postData()?.includes("Auto f"));
+  await type("Auto f");
+  await isOnItsWay;
+  await other.route("**/api/**", route => route.abort());
+  await make(left, add("Left behind"));
+  await until(async () => JSON.stringify(await storedOn(other)).includes("Left behind"), "the change in the storage");
+  await other.close();
+  await until(async () => { // Chrome needs a moment until it knows that the other window is gone
+    await lookNow(page);
+    return draft.evaluate(({ waiting }) => waiting.value.length === 2);
+  }, "the change of the closed window, while the letters are on their way");
+  await here.db.query("delete from app.draft_edits where edit->>'do' = 'add'"); // a window that is closed sends what it still can
+  gate.resolve();
+  await page.waitForFunction(({ trouble }) => trouble.value, draft);
+  await type("Auto fu");
+  isBad = false;
+  await lookNow(page);
+  await arrives("Left behind", "Auto fu");
+  await page.context().close();
+});
+
 /* ---------- one step ---------- */
 
 test("letters typed into one box are one step and few changes, and the next box is a step of its own", async () => {
@@ -223,6 +410,8 @@ async function together() {
   return { his, hers, both, end: () => Promise.all([sam, priya].map(page => page.context().close())) };
 }
 const undo = (draft: Draft) => draft.evaluate(draft => { draft.undo(); });
+const redo = (draft: Draft) => draft.evaluate(draft => { draft.redo(); });
+const itemCalled = (doc: Doc | null, label: string): Item | undefined => itemsOf(doc as FormDoc).find(item => item.label === label);
 
 test("Undo leaves alone what somebody else has set or moved since", async () => {
   const { his, hers, both, end } = await together();
@@ -233,13 +422,82 @@ test("Undo leaves alone what somebody else has set or moved since", async () => 
   await undo(his);
   assert.equal((await both())[0], "Fuel in auto");
 
-  await make(his, { do: "move", part: AUTO_ID, home: FINISH, after: null });
+  for (const [home, after, there, words] of [[FINISH, null, TELEOP_ID, "from another page"], [BIG, BROKE_ID, null, "on the same page"]] as const) {
+    await make(his, { do: "move", part: AUTO_ID, home, after });
+    await both();
+    await make(hers, { do: "move", part: AUTO_ID, home: BIG, after: there });
+    const before = await both();
+    await undo(his);
+    assert.deepEqual(await both(), before, words);
+  }
+  await end();
+});
+
+test("when Undo has nothing to take back, because somebody else has the last word, the Redo after it brings back nothing older", async () => {
+  const { his, hers, both, end } = await together();
+  await make(his, rename(AUTO_ID, "Auto fuel"));
+  await make(his, rename(TELEOP_ID, "Fuel"));
+  await undo(his);
   await both();
-  await make(hers, { do: "move", part: AUTO_ID, home: BIG, after: TELEOP_ID });
+  await make(hers, rename(AUTO_ID, "Fuel in auto"));
+  const before = (await both()).join();
+  await undo(his);
+  await redo(his);
+  assert.equal((await both()).join(), before);
+  await redo(his);
+  assert.deepEqual((await both()).slice(0, 2), ["Fuel in auto", "Fuel"]);
+  await end();
+});
+
+test("Undo and then Redo of a new question brings back what somebody else has filled in since", async () => {
+  const { his, hers, both, end } = await together();
+  await make(his, { do: "add", value: { id: "q_climb0001", type: "choice", label: "", width: "full", set: {}, options: [] }, home: FINISH, after: null });
+  await both();
+  await make(hers, rename("q_climb0001", "Climb"), { do: "add", value: { id: "o_level0001", label: "Level 1" }, home: "q_climb0001", after: null });
   await both();
   await undo(his);
-  assert.deepEqual((await both()).slice(0, 2), ["Teleop cycles", "Fuel in auto"]);
+  assert.ok(!(await both()).includes("Climb"));
+  await redo(his);
+  assert.ok((await both()).includes("Climb"));
+  assert.deepEqual(itemCalled((await onServer(here)).doc, "Climb")!.options!.map(({ label }) => label), ["Level 1"]);
   await end();
+});
+
+test("whoever types on after somebody else has changed the box goes back to the words of the other one, and not past them", async () => {
+  const { his, hers, both, end } = await together();
+  const type = (words: string) => his.evaluate((draft, [part, words]) => { draft.make([{ do: "set", part: part!, key: "label", to: words }], true); }, [AUTO_ID, words]);
+  await type("Auto f");
+  await both();
+  await make(hers, rename(AUTO_ID, "Fuel in auto"));
+  await both();
+  await type("Fuel in auto?");
+  await undo(his);
+  assert.equal((await both())[0], "Fuel in auto");
+  await undo(his);
+  assert.equal((await both())[0], "Fuel in auto", "what he has typed before is not what stands there");
+  await end();
+});
+
+test("Undo works on after somebody else has published and after a look at another form", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url);
+  await make(draft, add("Fouls"));
+  await make(draft, { do: "move", part: AUTO_ID, home: BIG, after: BROKE_ID });
+  await make(draft, { do: "remove", part: "q_fouls_00" }); // by mistake
+  await saved(page, draft);
+  const { doc, edits } = await onServer(here), { base } = (await openFile())!;
+  await publish(here.db, "match", { doc, base, same: [], note: "", edits: edits.map(({ id }) => id) }, "Priya");
+  await lookNow(page);
+  await page.waitForFunction(({ file }) => file.value!.versions.length === 2, draft);
+  await goTo(page, "/edit/pit");
+  await page.waitForFunction(() => document.title.startsWith("Edit Pit"));
+  await goTo(page, "/edit/match");
+  await page.waitForFunction(() => document.title.startsWith("Edit Match"));
+  const again = await draftOn(page);
+  await undo(again);
+  assert.deepEqual((await shown(again)).slice(0, 4), ["Fouls", "Teleop cycles", "Broke down?", "Auto cycles"]);
+  await undo(again);
+  assert.deepEqual((await shown(again)).slice(0, 2), ["Fouls", "Auto cycles"], "the place it had before is known too");
+  await page.context().close();
 });
 
 test("somebody goes back to an earlier version and thinks again: what the other one has added meanwhile stays, both ways", async () => {
@@ -256,7 +514,7 @@ test("somebody goes back to an earlier version and thinks again: what the other 
   await end();
 });
 
-test("a version that somebody publishes in the terminal comes in, with the changes of this editor on top and nothing left to undo", async () => {
+test("a version that somebody publishes in the terminal comes in, with the changes of this editor on top", async () => {
   const page = await here.admin(), draft = await openEditor(page, here.url);
   await make(draft, add("Mine"));
   await saved(page, draft);
@@ -266,6 +524,29 @@ test("a version that somebody publishes in the terminal comes in, with the chang
   assert.deepEqual(await shown(draft), [
     "Later", "Mine", "Auto cycles", "Teleop cycles", "Broke down?", "Driver rank", "Defense rank", "Comments", "From the terminal",
   ]);
-  assert.equal(await draft.evaluate(({ canUndo }) => canUndo.value), false, "a step back would lead into the version before");
   await page.context().close();
 });
+
+for (const isOlder of [false, true])
+  test("what an open editor has saved is there again after a backup from before was put back, in the same order and once"
+    + (isOlder ? ", also when a version is lost together with it" : ""), async () => {
+    const { base: first } = (await openFile())!;
+    if (isOlder) await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+    const page = await here.admin(), draft = await openEditor(page, here.url);
+    await make(draft, add("Fouls"));
+    await saved(page, draft);
+    const [morning] = await here.db.query("select max(id) as last from app.draft_edits");
+    await make(draft, rename("q_fouls_00", "Fouls called"), add("Drops"));
+    await saved(page, draft);
+    await here.db.query("delete from app.draft_edits where id > $1", [isOlder ? 0 : morning!.last]); // as the backup had it
+    if (isOlder) await here.db.query("alter table app.design_versions disable trigger all");
+    if (isOlder) await here.db.query("update app.designs set live = $1 where slug = 'match'", [first]);
+    if (isOlder) await here.db.query("delete from app.design_versions where number = 2");
+    await lookNow(page);
+    await arrives("Drops", "Fouls called");
+    await saved(page, draft);
+    const both = [await shown(draft), await onTheServer()].map(all => all.slice(0, 3));
+    assert.deepEqual(both, [["Drops", "Fouls called", "Auto cycles"], ["Drops", "Fouls called", "Auto cycles"]]);
+    assert.equal((await onServer(here)).edits.length, 3);
+    await page.context().close();
+  });

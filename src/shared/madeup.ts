@@ -1,6 +1,7 @@
 // Made-up reports. Development starts with some, and the editor shows them on a result screen while there are no real ones.
+import { widgets } from "../widgets/index.ts";
 import type { Design, Row } from "./api.ts";
-import { questionsOf, startAnswers } from "./form.ts";
+import { complete, questionsOf, startAnswers } from "./form.ts";
 import { SEATS, teamIn } from "./schedule.ts";
 import { NA, type Answer, type Answers, type EventInfo, type FormDoc, type Item, type Match, type Seat } from "./types.ts";
 
@@ -9,7 +10,7 @@ const COMMENTS = [
   "Fast cycles, clean driving", "Jammed once, cleared it", "Plays strong defense", "Slow to line up", "Great in auto", "Smooth all match",
 ];
 
-/** Looks random and is the same every time. null: nothing can be made up here, such as a photo. */
+/** Looks random and is the same every time. null: nothing can be made up here, such as a photo. item has all of its settings. */
 function madeUpAnswer(item: Item, mix: number, match?: Match): Answer {
   if (item.type === "counter") return mix % 9;
   if (item.type === "yesno") return mix % 11 === 0;
@@ -20,14 +21,19 @@ function madeUpAnswer(item: Item, mix: number, match?: Match): Answer {
     const { id } = item.options![mix % item.options!.length]!;
     return item.set.many ? [id] : id;
   }
-  if (item.type !== "ranking" || !match) return null;
-  return Object.fromEntries(match[item.set.side as "red" | "blue"].map((team, n) => [team, { place: (((mix + n) % 3) + 1) as 1 | 2 | 3 }]));
+  if (item.type === "ranking" && match) {
+    const teams = match[item.set.side as "red" | "blue"];
+    return Object.fromEntries(teams.map((team, n) => [team, { place: (((mix + n) % 3) + 1) as 1 | 2 | 3 }]));
+  }
+  const { kind, sample } = widgets.get(item.type)!;
+  return kind === "photos" || kind === "ranking" ? null : sample!(item); // a new widget needs no line here
 }
 
 /** What a scout could have answered. Every number for mix gives other answers. */
 export function madeUpAnswers(doc: FormDoc, mix: number, match?: Match): Answers {
   const answers = startAnswers(doc);
-  for (const [n, item] of questionsOf(doc).entries()) answers[item.id] = madeUpAnswer(item, mix + n * 3, match) ?? answers[item.id]!;
+  const items = questionsOf(doc).map(complete);
+  for (const [n, item] of items.entries()) answers[item.id] = madeUpAnswer(item, mix + n * 3, match) ?? answers[item.id]!;
   return answers;
 }
 

@@ -14,6 +14,10 @@ export async function photosById(db: Sql, ids: string[]): Promise<PhotoRow[]> {
   return db.query<PhotoRow>("select " + PHOTO + " from app.photos where id = any($1::text[])", [ids]);
 }
 
+export async function countPhotos(db: Sql, installation: string): Promise<number> {
+  return (await db.query("select count(*) as n from app.photos where installation = $1", [installation]))[0]!.n;
+}
+
 /** Call it only when the file is safe on disk. A new file has to be copied to the second machine again. */
 export async function keepPhoto(db: Sql, photo: Omit<PhotoRow, "received_at"> & { report: string; question: string }): Promise<void> {
   await db.query(`insert into app.photos (id, report, question, installation, sha256, bytes) values ($1, $2, $3, $4, $5, $6)

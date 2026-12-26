@@ -67,8 +67,8 @@ test("tables that wait are said on top and beside the explanation, in the words 
   await updateViews(here.db);
   const page = await here.admin(), sentence = "The table match_reports could not be updated. The log of the server says why.";
   assert.equal(await page.getByText(sentence).count(), 2);
-  await page.locator(".right-now").getByRole("link", { name: /Tables$/ }).click();
-  assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Tables");
+  await page.locator(".right-now").getByRole("link", { name: /Reports and tables$/ }).click();
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Reports and tables");
   await page.context().close();
 });
 
@@ -82,6 +82,21 @@ test("the last backup, the last copy and what went wrong stand there", async () 
   await page.getByText(problem).first().waitFor();
   assert.equal(await page.getByText(problem).count(), 2);
   assert.match(await page.locator("#safety dl").innerText(), /Last backup\s+\w+ \d+ at \d+:\d\d [AP]M\s+Last copy on the second machine\s+none yet/);
+  await page.context().close();
+});
+
+test("how much room the server has stands beside the backup, and when there is little of it, who can help", async () => {
+  const page = await here.admin(), room = page.locator("#safety dl > div", { hasText: "Room left on the server" }), help = page.getByText("Whoever runs the server finds in its README what can be deleted");
+  assert.match(await room.innerText(), /\d+(\.\d)? GB$/);
+  assert.equal(await help.count(), 0);
+  await page.route("**/api/admin/status", async route => {
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), room: 1.4e9 } });
+  });
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await page.locator(".right-now").getByRole("link", { name: "The disk of the server is almost full. Only 1.4 GB are left. Safety" }).waitFor();
+  assert.match(await room.innerText(), /1\.4 GB$/);
+  await help.waitFor();
   await page.context().close();
 });
 

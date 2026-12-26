@@ -1,5 +1,5 @@
 // Matches, seats, the days of an event, the match on the field, and what a scout should do next.
-import type { EventInfo, Match, Seat } from "./types.ts";
+import type { EventInfo, Match, Seat, Team } from "./types.ts";
 
 export const SEATS: Seat[] = ["red1", "red2", "red3", "blue1", "blue2", "blue3"];
 /** "red2" is shown as "Red 2". The word is always there, because color alone does not work for everyone. */
@@ -22,11 +22,18 @@ export function matchName(key: string, short = false): string {
   return name[short ? 0 : 1] + set! + (game && game !== "1" ? (short ? "-" : ", game ") + game : "");
 }
 
-/** Sorts keys of matches in the order they are played. What has no match, such as a report from the pits, comes first. */
+/**
+ * Sorts keys of matches in the order they are played. In a best of three the second games come after the first games of all pairs.
+ * What has no match, such as a report from the pits, comes first.
+ */
 export function byPlay(a: string | null, b: string | null): number {
   const [, la, sa, ga] = KEY.exec(a ?? "") ?? [], [, lb, sb, gb] = KEY.exec(b ?? "") ?? [];
-  return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(sa) - Number(sb) || Number(ga ?? 0) - Number(gb ?? 0);
+  return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(ga ?? 1) - Number(gb ?? 1) || Number(sa) - Number(sb);
 }
+
+/** Sorts teams by their numbers, and 9980B behind 9980. */
+export const byNumber = (a: Team, b: Team): number =>
+  (Number.parseInt(a.number) || 0) - (Number.parseInt(b.number) || 0) || a.number.localeCompare(b.number);
 
 /* ---------- days ---------- */
 
@@ -34,6 +41,11 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** The last day of an event ends everywhere on earth within two days after it began in Greenwich. now is in milliseconds. */
 export const isOver = ({ ends }: Pick<EventInfo, "ends">, now: number): boolean => now >= Date.parse(ends) + 2 * DAY;
+/** When it begins, in ms: two hours before its first match, or with its first day as long as no match has a time. */
+export function beganAt({ starts, matches }: Pick<EventInfo, "starts" | "matches">): number {
+  const times = matches.flatMap(({ time }) => time ?? []);
+  return times.length ? (Math.min(...times) - 2 * 60 * 60) * 1000 : Date.parse(starts);
+}
 /** From the day before to the day after, because the dates are those of the place where the event is. */
 export const isOn = ({ starts, ends }: Pick<EventInfo, "starts" | "ends">, now: number): boolean =>
   now > Date.parse(starts) - DAY && now < Date.parse(ends) + 2 * DAY;

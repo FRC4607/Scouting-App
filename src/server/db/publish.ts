@@ -1,10 +1,10 @@
 // Trying and publishing a form, a result screen or the look, and taking back versions that got lost with a restored backup.
 import type { Publish } from "../../shared/api.ts";
-import { checkDoc } from "../../shared/check.ts";
+import { checkDoc, NAMES } from "../../shared/check.ts";
 import { readDoc, titleOf } from "../../shared/doc.ts";
 import { nameColumns, needs, questionsOf } from "../../shared/form.ts";
 import { previewOf, type Preview } from "../../shared/preview.ts";
-import { clean, hashOf, newId } from "../../shared/text.ts";
+import { clean, count, hashOf, isSame, newId, sentence } from "../../shared/text.ts";
 import type { Asked, Doc, Version } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import { sensibleTime } from "../read.ts";
@@ -40,7 +40,7 @@ async function look(tx: Sql, slug: string, wish: Publish): Promise<Looked> {
     out.stops.push("The short name may only have small letters, digits and _, and it starts with a letter");
   if (live && wish.base !== live.id) out.stops.push("Version " + live.number + " was published in between, by " + live.by + ". Look at it first.");
   const { stops, asks, changes } = previewOf(doc, await before(tx, design), live !== null, await askedFor(tx, design, doc.kind), await savedAnswers(tx, design));
-  out.stops.push(...stops.map(({ says }) => says), ...(await stolen(tx, design, doc)));
+  out.stops.push(...stops.map(({ says }) => says), ...(await clashes(tx, design, live, doc)));
   if (out.stops.length) return out;
   return { ...out, changes, asks: asks.filter(ask => !wish.same.some(({ key, now }) => key === ask.key && now === ask.now)) };
 }
@@ -51,17 +51,23 @@ const before = async (tx: Sql, design: DesignRow | null): Promise<Doc | null> =>
 const askedFor = async (tx: Sql, design: DesignRow | null, kind: Doc["kind"]): Promise<Asked[]> =>
   (kind === "page" ? allAsked(tx) : design?.asked ?? []);
 
-/** Result screens know a question only by its id. If two forms had the same one, the numbers of the first would be gone from every screen. */
-async function stolen(tx: Sql, design: DesignRow | null, doc: Doc): Promise<string[]> {
-  if (doc.kind !== "form") return [];
-  const others = await tx.query<{ id: string }>(`
-    select q->>'id' as id from app.designs d, json_array_elements(d.asked) q where d.kind = 'form' and d.id <> $1`, [design?.id ?? ""]);
-  const theirs = new Set(others.map(({ id }) => id));
-  return questionsOf(doc).filter(({ id }) => theirs.has(id)).map(({ label }) => label + " has the id of a question of another form. A copy needs new ids");
+/** What belongs to another form or screen already. Only what is new here is looked at, because an older release has let two of them share it. */
+async function clashes(tx: Sql, design: DesignRow | null, live: Version | null, doc: Doc): Promise<string[]> {
+  if (doc.kind === "look") return [];
+  const others = await tx.query<{ title: string; asked: Asked[]; isOffered: boolean }>(`
+    select d.asked, d.live is not null and not d.put_away as "isOffered", v.doc->>'title' as title from app.designs d
+    cross join lateral (select doc from app.design_versions where design = d.id order by id is not distinct from d.live desc, at desc limit 1) v
+    where d.kind = $1 and d.id <> $2 order by d.position`, [doc.kind, design?.id ?? ""]);
+  // Result screens know a question only by its id. If two forms had the same one, the numbers of the first would be gone from every screen.
+  const own = new Set(design?.asked.map(({ id }) => id)), fresh = doc.kind === "form" ? questionsOf(doc).filter(({ id }) => !own.has(id)) : [];
+  for (const { title, asked } of others) {
+    const [first, ...more] = fresh.filter(({ id }) => asked.some(q => q.id === id));
+    if (first) return [first.label + (more.length ? " and " + count(more.length, "more question") + " belong" : " belongs") + " to the form " + title
+      + ". Open " + title + " in the editor, then History and Open a file, and publish it there. A second form like it begins as a copy, in Setup"];
+  }
+  const isNew = !live || !isSame(titleOf(live.doc), doc.title), isTaken = others.some(({ isOffered, title }) => isOffered && isSame(title, doc.title));
+  return isNew && isTaken ? ["There is a " + NAMES[doc.kind] + " called " + doc.title.trim() + " already. Give this one another title"] : [];
 }
-
-/** In a list on the screen they stand without a period at the end, in a text they need one. */
-const sentence = (stop: string) => stop.replace(/\.?$/, ".");
 
 /** What publishing would do. Changes nothing. */
 export async function tryPublish(db: Db, slug: string, wish: Publish): Promise<Tried> {
@@ -117,7 +123,8 @@ export async function handBack(db: Db, version: Version, by: string): Promise<st
     const [stop] = checkDoc(version.doc, await askedFor(tx, design, version.doc.kind), await before(tx, design));
     if (stop) return "This server would not publish it. " + sentence(stop.says);
     if (!design) await addDesign(tx, version.design, await freeSlug(tx, titleOf(version.doc)), version.doc.kind);
-    await addVersion(tx, { ...version, at: sensibleTime(version.at) ?? undefined }); // the clock of the server may have been wrong that day
+    // A scout's phone does not know who has published a screen. And the clock of the server may have been wrong that day.
+    await addVersion(tx, { ...version, by: version.by || "Unknown", at: sensibleTime(version.at) ?? undefined });
     if (version.doc.kind === "form") await takeQuestions(tx, version.design, version.doc);
     await workOutReports(tx, version.id); // reports that came before it could not be checked until now
     await writeLog(tx, by, "Handed back " + titleOf(version.doc) + " version " + version.number + ", which this server had lost");
@@ -130,8 +137,9 @@ export async function handBack(db: Db, version: Version, by: string): Promise<st
  * published exactly the same. Then it is known here under both ids, and the reports that name it count.
  */
 async function takeCopy(tx: Sql, { id, hash }: Version): Promise<string | null> {
-  const [ours] = await tx.query("select id from app.design_versions where hash = $1 limit 1", [hash]);
+  const [ours, ...copies] = await tx.query("select id from app.design_versions where hash = $1 order by at limit 21", [hash]);
   if (!ours) return "This server has not published it.";
+  if (copies.length >= 20) return "This server has too many copies of it already."; // nobody can ever delete one, and no team has lost so many servers
   await addVersion(tx, { ...(await versionById(tx, ours.id))!, id });
   await workOutReports(tx, id);
   return null;

@@ -9,8 +9,8 @@ export default defineWidget({
   on: ["form"],
   minWidth: 260,
   settings: [
-    { id: "low", label: "Word at 1", is: "text", start: "Weak", effect: "words" },
-    { id: "high", label: "Word at 5", is: "text", start: "Strong", effect: "words" },
+    { id: "low", label: "Word at 1", is: "text", start: "Weak", effect: "words", says: word => "1 is " + word },
+    { id: "high", label: "Word at 5", is: "text", start: "Strong", effect: "words", says: word => "5 is " + word },
     {
       id: "extra", label: "Extra button", help: "For example No defense or Can’t tell. It is never counted as a number.",
       is: "text", start: "", effect: "words",

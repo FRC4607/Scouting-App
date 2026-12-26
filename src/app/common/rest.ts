@@ -3,6 +3,20 @@
 import { nextTick, ref } from "vue";
 import { waits } from "../phone/waits.ts";
 
+/**
+ * For a moment no finger and no mouse can click. For a place where something else comes up under the finger while the keyboard has to stay
+ * where it is, and for the click that a browser still sends after a mouse was let go.
+ */
+export function ignoreClicks(ms = waits.rest): void {
+  const over = new AbortController();
+  addEventListener("click", event => {
+    if (event.detail === 0) return; // it comes from a key, and those are pressed on purpose
+    event.stopPropagation();
+    event.preventDefault();
+  }, { signal: over.signal, capture: true });
+  setTimeout(() => over.abort(), ms);
+}
+
 /** Whatever can be pressed is inert while this is true. */
 export const resting = ref(false);
 let latest = 0;
@@ -21,3 +35,6 @@ export async function rest(focusOn: () => HTMLElement | null = title): Promise<v
   if (place && place.tabIndex < 0) place.tabIndex = -1; // a title takes the focus only when it has this
   place?.focus();
 }
+
+/** For words about something that has closed a sheet. What is said while the sheet still lies over the screen, no screen reader hears. */
+export const afterRest = (work: () => void): void => void setTimeout(work, waits.rest + 100);

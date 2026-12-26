@@ -5,13 +5,12 @@ The app works without signal. Every answer is stored on the phone first and is s
 Admins change the forms, the result screens and the look in the app itself. They load events and correct reports. The results stand on
 screens that every scout can read, also without signal, and in tables for other programs.
 
-It is one project: a web app for phones, tablets and laptops, and one server that hands it out and collects the reports.
-This page is the only document. It has four parts:
+How to use it at an event stands in the app itself: open Setup and tap "Guide: an event, day by day". This page is for people who change the app or
+run its server. It is one project: a web app for phones, tablets and laptops, and one server that hands it out and collects the reports.
 
 1. [Work on the app](#work-on-the-app): start it on a laptop, how the code is organized, add a widget
-2. [Run the server](#run-the-server): first setup, releases, admins, backup, tables for other programs
-3. [Use it at an event](#use-it-at-an-event): what to check before, printed sheets, what to do when something is wrong
-4. [Credits and license](#credits-and-license)
+2. [Run the server](#run-the-server): first setup, releases, admins, backup, before and at an event, tables for other programs
+3. [Credits and license](#credits-and-license)
 
 ## Work on the app
 
@@ -62,7 +61,7 @@ address of one, such as `postgres://postgres:password@localhost:5432/postgres`. 
 | `src/widgets` | the parts of a form, and in the folder `results` the tiles of result screens. Each one is two files with the same name: the `.ts` file says what it is and what can be set, the `.vue` file draws it. `index.ts` lists them |
 | `src/app` | what runs on the phone. `App.vue` says which screen belongs to which address |
 | `src/app/scout`, `fill`, `join`, `pits`, `results`, `mine`, `print` | the screens, one folder for each. `scout` is the first one, `fill` the open form |
-| `src/app/setup`, `editor`, `reports` | the screens for admins: everything about an event, the editor for forms, result screens and the look, and corrections |
+| `src/app/setup`, `editor`, `reports`, `guide` | the screens for admins: everything about an event, the editor for forms, result screens and the look, corrections, and the guide for an event |
 | `src/app/common` | what at least two screens use |
 | `src/app/form` | how a form is drawn: a page of it, the bumper on top, the last look at the counts, and Undo. `PageView.vue` draws result screens and the canvas of the editor too |
 | `src/app/phone` | what works behind the screens. `store.ts` stores, `queue.ts` keeps and saves reports, `sending.ts` sends them |
@@ -106,26 +105,13 @@ Most of them come from faults that showed up in trials. The tests watch them.
    begun and not saved is named, on the phone and in Setup.
 6. **The database only grows.** Add a new step at the end of `src/server/db/steps.ts`, and never edit an old one. The release before has to work on the
    new database, or there is no way back. The same holds for the storage of the phone in `src/app/phone/store.ts`.
-7. **Only `src/server/db` has SQL, and only `src/app/phone/store.ts` uses the storage of the phone.**
+7. **Only `src/server/db` has SQL, and only `src/app/phone/store.ts` uses the storage of the phone.** One exception: while somebody types an
+   event in Setup, `Event.vue` keeps it in `sessionStorage` until the tab is closed.
 8. **Secrets stand only in `.env` on the server.** Never in git, in the app or in a log. A new setting goes into `src/server/config.ts`,
    `compose.yaml` and `.env.example`. A test compares them.
 9. **Everything can be read and hit.** Text has at least 13 px and buttons at least 44 px, in every look. Everything works with the keyboard and at a
    width of 320 px. `test/help/measure.ts` measures a page.
 10. **A new rule comes with a test that fails without it.**
-
-### Change a form
-
-This needs no code and no release. On the Setup screen, under Forms and screens, tap Edit. What you see is the form as scouts will see it.
-
-- Tap a question to change it. The panel has everything that can be set. Add, move, copy and remove questions and pages.
-- Every change is saved at once as a draft. Scouts see nothing of it. Undo takes back one step, and Try it fills in the form without saving.
-- Publish lists what the change does to answers that are saved already, and asks whether new words still mean the same. What you write there as
-  "What did you change?" stands on the first screen of every phone for a day.
-- History has all versions. Go back to one of them, and publish that. A form can also be saved as a file there, and a file can be opened.
-- A form that nobody needs is taken off the phones in Setup, and can be put back. Its reports and its table stay.
-
-Result screens and the look are changed in the same way. A question that is new on a form shows up under Everything else on the screen about a
-team by itself. Give it a tile of its own when it matters.
 
 ### Add a widget
 
@@ -207,6 +193,12 @@ question("scale", "Scale", { most: 7 }),
 `kind` decides what is stored, which column the tables get and how it is printed. The kinds stand in `src/shared/types.ts`.
 `effect` says what changing a setting does to reports that are saved already. `fixed` means that nobody can change it after the first publish.
 `src/widgets/widget.ts` explains all of it.
+
+**A new kind of answer**, such as a time, begins with `Kind` and `AnswerOf` in `src/shared/types.ts`. The compiler then names
+`src/shared/answers.ts` and `src/server/db/views.ts`. It is silent about these: `inWords` and `wordsAbove` in `src/shared/results.ts` put it into
+words, the lists `kinds` in `src/widgets/results` say which tiles can show it, and `src/app/print/PaperQuestion.vue` gives it a place to write.
+
+**A new kind of setting** goes into `Setting` in `src/widgets/widget.ts`. The compiler names both files that have to know it.
 
 A tile of a result screen is a widget too. Its two files lie in `src/widgets/results`, `kind` is `null`, and `on` says where it can stand: `"team"` for
 screens about one team, `"event"` for those about all. Its drawing gets everything from `inject(ON_PAGE)`, see `src/app/results/onPage.ts`, and
@@ -363,6 +355,7 @@ To return to the release before:
 ```
 
 The data stays as it is, also what came in since. Any other release works too: `git checkout` and `./deploy.sh` with its name.
+Phones may say then that the app needs an update. They go on with what they have, and nobody has to do anything.
 
 | Command | What it does |
 | --- | --- |
@@ -392,7 +385,8 @@ On an iPhone, put the app on the home screen first. Copy the link, open the app 
 When a phone is lost or somebody leaves the team, remove the device in the same place. It is signed out at once. Whoever knows the team code
 can join again, so make a new code when that must not happen.
 
-The server writes down who has changed what. This shows the last 50 changes:
+The server writes down who has changed what, and this shows the last 50 changes. Corrections are not among them: they stand in the history of
+each report.
 
 ```sh
 docker compose exec db psql --username=scouting --command="select at, who, what from app.log order by id desc limit 50"
@@ -422,7 +416,10 @@ docker compose exec app ls /data/backups
 docker compose exec app node src/server/cli.ts restore /data/backups/scouting-2027-03-13-1a2b3c4d.dump
 ```
 
-The server saves what is there now into a file of its own first, and says its name. To undo the restore, restore that file.
+The server saves what is there now into a file of its own first, and says its name. To undo the restore, restore that file. Only there is what
+admins have done since the backup: corrections, the plan of who watches which robot, and changes in the editor that were not published. No phone
+brings that back, so it has to be done again.
+
 Phones notice the change. They send again what the backup does not have, as long as it is still on them. Admins and joined phones stay as
 they are. A form that was published after the backup comes back from the phones too, but it does not go live by itself. Some minutes later look
 at Forms and screens in Setup: it says where a newer version is, and lists a whole form as one that is not on the phones.
@@ -440,7 +437,9 @@ devices in Setup: a device that was removed after that backup is there again.
 
 **When there is no backup at all**, begin with the first setup, and load or type the event again under the same key. Phones that join again
 bring their reports. Those on the first forms are in the tables at once. A form that your team has changed since stands in Setup under Safety.
-Download it there, begin a new form with that file in the editor and publish it. Then its reports are in the tables too.
+Download it there. Its title stands at the beginning of the file. Open the form with this title in the editor, choose History and then Open a
+file, and publish it. For a form that this server does not have, first add an empty one under Forms and screens. Then its reports are in the
+tables too.
 
 **Rehearse this once before every season.** A backup that nobody has ever put back is only a hope.
 
@@ -449,7 +448,7 @@ Download it there, begin a new form with that file in the editor and publish it.
 2. Run `git checkout` and `./deploy.sh` with the release of the real server.
 3. Put the newest file from the second machine back. The command says how many reports it has, from when the last one is, and whether a photo
    is missing.
-4. Make an admin link for yourself and open it on that computer. In Setup, under Tables, save the table of the last event and look at it.
+4. Make an admin link for yourself and open it on that computer. In Setup, under Reports and tables, save the table of the last event and look at it.
 5. Clean up. This is the one place where the volumes may go:
 
    ```sh
@@ -460,12 +459,29 @@ Download it there, begin a new form with that file in the editor and publish it.
 The rehearsal cannot harm the real server. It leaves a small file of its own on the second machine. Its name ends with other letters than those
 of the real server. Delete it.
 
+### Before and at an event
+
+What admins and scouts have to do stands in the app. This is for whoever has the login of the server:
+
+- A week before, the last copy on the second machine is from last night, see Setup, Safety. `df -h` shows at least 5 GB free. Two people have the
+  login with them.
+- From the day before on there is no new release. Only forms may still change.
+- When something is wrong since a new release, go back with `./deploy.sh --back`.
+- Do not restore a backup because something looks odd. Every report is still on the phone that made it.
+
+When the server does not answer, phones go on without it for the whole event. Sign in to it and go to the folder `scouting`:
+
+1. `docker compose ps` shows what is running. `docker compose up --detach` starts what is not.
+2. `docker compose logs --tail 50 app` says in a sentence what is wrong. The same with `db` for the database and `proxy` for the proxy.
+3. `df -h` shows whether the [disk is full](#the-disk-is-full).
+4. When the app runs and only the address does not answer, it is the [proxy](#proxy).
+
 ### A password got out
 
 | What | What to do |
 | --- | --- |
 | Team code | Setup, Scouts, Make a new code. Phones that joined stay joined. Remove devices nobody knows |
-| Link to a table | Setup, Tables, Switch all links off |
+| Link to a table | Setup, Reports and tables, Switch all links off |
 | `TBA_KEY` | delete the key on thebluealliance.com, make a new one |
 | `BACKUP_PASSWORD` | delete the app password in Nextcloud, make a new one |
 | `TOOLS_PASSWORD` | choose a new one |
@@ -475,7 +491,8 @@ The last four stand in `.env`. Put the new one in there and right after that run
 
 ### The disk is full
 
-`df -h` shows how full it is, and `docker system df` what Docker needs. These two make room and delete nothing that is needed:
+Setup says when less than 2 GB are left. Below 1 GB photos wait on the phones, and only reports still come in. `df -h` shows how full it is, and
+`docker system df` what Docker needs. These two make room and delete nothing that is needed:
 
 ```sh
 docker builder prune
@@ -490,9 +507,9 @@ Every form has a table with one row for each report: `match_reports`, `pit_repor
 are reports that were taken back. A robot that did not play has no answers, only what the scout wrote about it.
 New questions get new columns at the end, and no column ever goes away, so what you build on a table keeps working.
 
-**A file.** Setup, Tables, Match as CSV. Tableau Public can only read files.
+**A file.** Setup, Reports and tables, Match as CSV. Tableau Public can only read files.
 
-**A link.** In Setup, under Tables, make links for a spreadsheet. They need no sign-in and leave out the names of the scouts.
+**A link.** In Setup, under Reports and tables, make links for a spreadsheet. They need no sign-in and leave out the names of the scouts.
 In Google Sheets write `=IMPORTDATA("the link")` into a cell. In Excel choose Data, From Web. In Python:
 
 ```python
@@ -518,84 +535,6 @@ In Tableau choose Connect, To a Server, PostgreSQL. In Excel choose Data, Get Da
 Without a tunnel it works only when `TOOLS_PORT` opens the port. Read what `.env.example` says about that first.
 
 A program that keeps a table open can hold up a new column, or a new release. Setup and `deploy.sh` say so. Close the program then.
-
-## Use it at an event
-
-Scouts open the address on their phone, then type the team code and their first name. The code stands in Setup, under Scouts.
-Phones know a scout only by this name, so two scouts called Avery need a letter more.
-A new server begins with a practice event. Nothing that is saved in it counts, so everybody can try everything. Setup can switch back to it.
-The real event is another one. Load it, or type it as a new event.
-
-### Before the event
-
-A week before:
-
-- [ ] Setup says "Everything is in order", and the last copy on the second machine is from last night.
-- [ ] The real event is active, with all teams and matches. Compare some matches with the official schedule. If The Blue Alliance does not know
-      the event, type it by hand.
-- [ ] The forms are published. Every scout has filled in one of each with the practice event.
-- [ ] A backup was put back once this season, see [above](#put-a-backup-back).
-- [ ] `df -h` on the server shows at least 5 GB free.
-- [ ] Two people have the login of the server with them, and there are two admins.
-
-The day before:
-
-- [ ] From now on no new release. Only forms may still change.
-- [ ] Every phone has opened the app with signal. Under My reports, This phone, everything in "Ready for no signal" has a check. On iPhones the
-      app is on the home screen.
-- [ ] Setup, Scouts says who watches which robot.
-- [ ] The [printed sheets](#printed-sheets) are in the bag, with pens.
-- [ ] Chargers and power banks are in the bag too.
-
-Event rules forbid Wi-Fi and hotspots of your own. Phones use mobile data, or they wait until there is signal.
-
-During the day, look at the event board under Results now and then. It says which reports are not in, and whose phone they are on.
-
-In the evening of every day, open the app on every phone and wait for "All sent". When it says "1 not finished", somebody has begun a report on
-that phone and never saved it. It stands under My reports. After that, look at Phones and admins in Setup. Every phone must have been seen this
-evening, and nothing may wait on it. What a phone without signal holds, Setup cannot know.
-
-### Printed sheets
-
-They are for the day when phones do not work. On the Setup screen, under Forms and screens, choose Print sheets. They can be blank, or with match, team
-and seat from the schedule on them. The sheets come from the live form, so print them again after you have published a change.
-
-Write the name of the scout on every sheet. Later, somebody types them into the app. Sort them by scout first, and then by match. Before the
-sheets of each scout, choose Change name under My reports, This phone, because every report gets the name the phone has at that moment. For one
-sheet alone, change the scout below the last page of the form. Then choose Different match or robot on the Scout screen for each sheet, and go
-to the last page. The counts can be typed there.
-
-### When something is wrong
-
-| What you see | What to do |
-| --- | --- |
-| No signal, or reports are waiting | Go on scouting. Later open the app where there is signal, and leave it open until it says "All sent" |
-| Join again to send | Open My reports and type the team code. Nothing is lost |
-| Needs attention | Open My reports. It says what to do, for example take a photo again |
-| 1 not finished | Open My reports. Continue the report and save it, or throw it away |
-| Wrong robot, scout or answer in a report | Open it under My reports, correct it and save. It is sent again |
-| A robot did not come to its match | Go to the last page of the form. Below it stands It did not play |
-| A report should not count, for example because it was only a try | Open it under My reports and tap Take it back |
-| Reports went to the event before, because a phone had missed the new one | Open the app where there is signal. Then correct each report: tap the match on top and choose the event |
-| The app looks broken on one phone | Close it and open it again. Never delete the app or its data: that also deletes what is not sent |
-| Somebody else takes over a phone | Tap Change beside the robot, and then the robot with the new name on it. Or My reports, This phone, Change name. That needs no signal and no team code |
-| A phone is lost or broken | What it has sent is safe. Remove it in Setup. Use the printed sheet or another phone |
-| A form has a mistake | [Correct it](#change-a-form) and publish it again, or go back to the version before under History. Reports on all versions count |
-| A report is wrong, and its scout is not there | An admin opens Reports and corrects it. What the scout has entered is kept |
-| Two scouts have watched the same robot | An admin opens Reports and leaves one of the two out. The event board under Results names them |
-| Somebody has to change something on a shared tablet | Setup, Phones and admins: make it an admin for two hours |
-| Matches are missing or wrong | Setup, Event, Refresh now. Or Change by hand |
-| Something is wrong since a new release | On the server: `./deploy.sh --back` |
-| The server does not answer | Phones go on without it for the whole event. See below |
-
-When the server does not answer, sign in to it and go to the folder `scouting`:
-
-1. `docker compose ps` shows what is running. `docker compose up --detach` starts what is not.
-2. `docker compose logs --tail 50 app` says in a sentence what is wrong. The same with `db` for the database and `proxy` for the proxy.
-3. `df -h` shows whether the [disk is full](#the-disk-is-full).
-4. When the app runs and only the address does not answer, it is the [proxy](#proxy).
-
-Do not restore a backup at an event because something looks odd. Every report is still on the phone that made it.
 
 ## Credits and license
 

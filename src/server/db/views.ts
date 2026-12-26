@@ -6,6 +6,7 @@ import type { Asked } from "../../shared/types.ts";
 import { logProblem } from "../errors.ts";
 import { fingerprint } from "../signin.ts";
 import { isBusy, lock, type Db, type Sql } from "./open.ts";
+import { TIME } from "./reports.ts";
 import { saveSetting, setting } from "./settings.ts";
 
 const name = (s: string) => '"' + s.replaceAll('"', '""') + '"';
@@ -61,7 +62,7 @@ function viewSql(slug: string, design: string, asked: Asked[], columns: ColumnRo
       r.scout,
       case r.outcome when 'played' then 'played' else 'did not play' end as outcome,
       v.number as form_version,
-      r.saved_at,
+      ${TIME} as saved_at,
       r.received_at,
       (
         select string_agg(c.name, ' ' order by c.place) from app.columns c
@@ -116,12 +117,15 @@ export async function viewProblem(db: Sql): Promise<string | null> {
 
 /** The role can be there already: made by hand, or by another database on the same server at this very moment. */
 export async function prepareTools(db: Db): Promise<void> {
-  await db.query(`
-    do $$ begin
-      if not exists (select from pg_roles where rolname = 'tools') then create role tools nologin; end if;
-    exception when duplicate_object or unique_violation then null;
-    end $$;
-    grant usage on schema public to tools`);
+  await db.tx(async tx => {
+    await lock(tx, "views"); // PostgreSQL gives an error when two servers that start together grant the same right at once
+    await tx.query(`
+      do $$ begin
+        if not exists (select from pg_roles where rolname = 'tools') then create role tools nologin; end if;
+      exception when duplicate_object or unique_violation then null;
+      end $$;
+      grant usage on schema public to tools`);
+  });
 }
 
 /**
@@ -130,12 +134,15 @@ export async function prepareTools(db: Db): Promise<void> {
  * Connections that stay open would take all the server has, so there are ten at most.
  */
 export async function letToolsIn(db: Db, password: string | null): Promise<void> {
-  if (password === null && !(await setting(db, "toolsMayEnter"))) return; // the role may belong to another database on the same server
-  if (password === null) await db.query("alter role tools nologin password null");
-  else await db.query(`
-    alter role tools login password '${verifier(password)}' connection limit 10;
-    alter role tools set idle_in_transaction_session_timeout = '15min'`);
-  await saveSetting(db, "toolsMayEnter", password !== null);
+  await db.tx(async tx => {
+    await lock(tx, "views"); // as above
+    if (password === null && !(await setting(tx, "toolsMayEnter"))) return; // the role may belong to another database on the same server
+    if (password === null) await tx.query("alter role tools nologin password null");
+    else await tx.query(`
+      alter role tools login password '${verifier(password)}' connection limit 10;
+      alter role tools set idle_in_transaction_session_timeout = '15min'`);
+    await saveSetting(tx, "toolsMayEnter", password !== null);
+  });
 }
 
 /** What PostgreSQL itself stores for a password. If the password were sent as it is, it could end up in the log of the database. */

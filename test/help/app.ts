@@ -16,7 +16,7 @@ import { makeInvite } from "../../src/server/db/people.ts";
 import { tryPublish } from "../../src/server/db/publish.ts";
 import { setting } from "../../src/server/db/settings.ts";
 import { prepareTools, updateViews } from "../../src/server/db/views.ts";
-import { makePhotoFolder } from "../../src/server/files.ts";
+import { makePhotoFolder, roomIn } from "../../src/server/files.ts";
 import { readPublish } from "../../src/server/read.ts";
 import { routes } from "../../src/server/routes.ts";
 import { sealOf } from "../../src/server/signin.ts";
@@ -74,13 +74,13 @@ export interface TestApp {
   report(columns?: Record<string, Answer>, more?: Partial<Report>, slug?: string): Promise<Report>;
 }
 
-export async function makeApp(db: Db, tba = { base: "http://127.0.0.1:1", key: null as string | null }): Promise<TestApp> {
+export async function makeApp(db: Db, tba = { base: "http://127.0.0.1:1", key: null as string | null }, room?: () => Promise<number>): Promise<TestApp> {
   await prepareTools(db);
   await firstStart(db);
   await updateViews(db);
   const data = tempFolder();
   makePhotoFolder(data);
-  const app = routes({ db, data, tba, publicUrl: "https://scouting.test", build: "build1", version: "1.0.0", published: () => {} });
+  const app = routes({ db, data, tba, publicUrl: "https://scouting.test", build: "build1", version: "1.0.0", room: room ?? (() => roomIn(data)), published: () => {} });
   const design = async (slug: string) => (await liveDesigns(db)).find(d => d.slug === slug)!;
   return {
     db, app, data, design,

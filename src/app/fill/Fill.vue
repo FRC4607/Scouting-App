@@ -19,12 +19,14 @@ import Undo from "../form/Undo.vue";
 import { online } from "../phone/bundle.ts";
 import { making, picture } from "../phone/photos.ts";
 import { change, kept } from "../phone/queue.ts";
-import { go, path } from "../route.ts";
+import { fromResults, go, path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 import { playedAfterAll, writtenIn } from "./askFirst.ts";
+import { correctedIn, lookForCorrections } from "./corrected.ts";
 import LastLinks from "./LastLinks.vue";
 import Move from "./Move.vue";
 import { openReport, saving } from "./openReport.ts";
+import { stayOn } from "./stayOn.ts";
 import TakeBack from "./TakeBack.vue";
 
 const { id } = defineProps<{ id: string }>();
@@ -46,11 +48,14 @@ provide(AROUND, {
 async function load() {
   await open.load();
   void rememberOpen(isDraft.value ? id : null);
+  if (!isDraft.value) void lookForCorrections();
   void rest(); // from now on, because on a slow phone the form comes up later than the screen
 }
 void load();
+stayOn(() => isDraft.value);
 
 const isLost = computed(() => !!entry.value && hasLost(entry.value)); // one of its photos
+const corrected = computed(() => (report.value && !isDraft.value ? correctedIn(report.value, doc.value!) : ""));
 /** Opens a saved report again to change it. */
 const correct = () => attempt(async () => {
   if (isLost.value) await takeAgain(entry.value!);
@@ -58,7 +63,8 @@ const correct = () => attempt(async () => {
   await load();
 });
 
-const wayBack = computed(() => (wasSaved.value ? "/mine" : doc.value?.about === "team" ? "/pits" : "/"));
+const board = fromResults(); // an admin fills in there what nobody has, and most of the time it is not the only one
+const wayBack = computed(() => board || (wasSaved.value ? "/mine" : doc.value?.about === "team" ? "/pits" : "/"));
 function leave(words: string) {
   go(wayBack.value);
   say(words);
@@ -139,6 +145,7 @@ function played(part: Partial<Report>) {
       <span v-if="report.takenBack">Taken back. It does not count until somebody corrects and saves it.</span>
       <span v-else>{{ entry.trouble || "Saved by " + report.scout }}</span>
     </p>
+    <p v-if="corrected" class="how-far">{{ corrected }}</p>
 
     <main :key="shown.id" class="screen-body" :inert="isSaving">
       <h1 class="hidden-text" tabindex="-1">{{ title }}</h1>

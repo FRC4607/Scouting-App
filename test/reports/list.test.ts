@@ -2,15 +2,18 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
+import { eventInfo, saveTyped } from "../../src/server/db/events.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
 import { fixAs, lookAgain, minutesAgo, openReports, phoneOf } from "../help/screens/reports.ts";
-import { press, settled, shows, title } from "../help/screens/scout.ts";
+import { press, settled, shows, TELEOP_ID, title } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
 beforeEach(() => here.fresh());
 after(() => assert.deepEqual(here.problems, []));
 
+/** Three minutes ago can be yesterday. */
+const WHEN = "(today|\\w+ \\d+) at \\d+:\\d\\d [AP]M";
 const lines = async (page: Page): Promise<string[]> => (await page.locator("li a").allInnerTexts()).map(text => text.replace(/\s+/g, " ").trim());
 const find = (page: Page, text: string) => page.getByRole("searchbox", { name: "Find" }).fill(text);
 const says = (page: Page, what: string | RegExp) => shows(page, ".parts > [role=status]", what);
@@ -22,18 +25,57 @@ test("every report of the active event has a line, the newest first, with what i
   await avery.save({}, { savedAt: minutesAgo(3) });
   await openReports(page, here.url);
   await says(page, "37 reports");
-  assert.match((await lines(page))[0]!, /^Q9 Red 2 9978 Static Shock Avery today at \d+:\d\d [AP]M$/);
+  assert.match((await lines(page))[0]!, new RegExp("^Q9 Red 2 9978 Static Shock Avery " + WHEN + "$"));
   await mia.save({ teleop_cycles: 2.5 }, { savedAt: minutesAgo(2) });
   await mia.save({}, { match: "qm10", seat: "blue1", team: "9999", outcome: "no_show", savedAt: minutesAgo(1) });
   await mia.save({}, { match: null, seat: null, team: "9971" }, "pit");
   await lookAgain(page);
   await says(page, "40 reports");
   const [pit, away, odd, first] = await lines(page);
-  assert.match(pit!, /^Pit 9971 Gear Grinders Mia today at .* [AP]M$/);
-  assert.match(away!, /^Q10 Blue 1 9999 Mia today at .* [AP]M Did not play$/);
+  assert.match(pit!, new RegExp("^Pit 9971 Gear Grinders Mia " + WHEN + "$"));
+  assert.match(away!, new RegExp("^Q10 Blue 1 9999 Mia " + WHEN + " Did not play$"));
   assert.match(odd!, /^Q9 Red 2 9978 .* [AP]M 1 answer does not fit, Also reported by Avery$/);
   assert.match(first!, / [AP]M Also reported by Mia$/);
   await page.context().close();
+});
+
+test("where there is room a line has the first answers of its report, so that a wrong number is seen at once", async () => {
+  const mia = await phoneOf(here, "Mia"), page = await here.admin({ viewport: { width: 1280, height: 800 } });
+  const wrong = await mia.save({ auto_cycles: 2, teleop_cycles: 90 });
+  await mia.save({ teleop_cycles: 3 }, { match: "qm10", outcome: "no_show" });
+  await openReports(page, here.url);
+  await shows(page, "li:nth-child(2) .answers", "Auto cycles 2 Teleop cycles 90 Broke down? No");
+  assert.equal(await page.locator("li:nth-child(1) .answers").innerText(), "", "a robot that did not play has none");
+  await page.locator("li:nth-child(2) a").click();
+  await title(page, /^Q9/);
+  await fixAs(page, wrong, `answers.${TELEOP_ID}`, 9, 90);
+  await press(page, "Back to all reports");
+  await shows(page, "li:nth-child(2) .answers", "Auto cycles 2 Teleop cycles 9 Broke down? No");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator(".answers:visible").count(), 0);
+  await page.context().close();
+});
+
+test("the teams stand below each other, whatever the robot before them is called", async () => {
+  const page = await here.admin(), starts = new Set<number>();
+  await openReports(page, here.url);
+  await says(page, "36 reports");
+  for (const seat of ["Red 1", "Red 2", "Blue 1", "Blue 3"])
+    starts.add(await page.locator("li", { hasText: seat }).first().locator(".pill + span").evaluate(team => team.getBoundingClientRect().left));
+  assert.equal(starts.size, 1, [...starts].join());
+  await page.context().close();
+});
+
+test("the key for searching closes the keyboard of a phone, and on a laptop the box keeps the focus", async () => {
+  for (const [options, isOpen] of [[{ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, false], [{ viewport: { width: 1280, height: 800 } }, true]] as const) {
+    const page = await here.admin(options);
+    await openReports(page, here.url);
+    await find(page, "avery");
+    await page.keyboard.press("Enter");
+    await says(page, "6 of 36 reports");
+    assert.equal(await page.evaluate(() => document.activeElement!.matches("input")), isOpen);
+    await page.context().close();
+  }
 });
 
 test("a team, a scout and a match are found however they are typed, and two buttons show what is odd", async () => {
@@ -138,7 +180,7 @@ test("reports that went to Practice while the event was going on are moved, afte
   await says(page, "4 reports");
   await shows(page, "[aria-label='In the wrong event']", "3 of these reports were saved after Demo event had begun, but in Practice. Move to Demo event");
   await button(page, "Move to Demo event").click();
-  await shows(page, ".confirm p", /^Move 3 reports to Demo event, to count there\? Saved by Mia and Theo, the first one today at \d+:\d\d [AP]M\.$/);
+  await shows(page, ".confirm p", new RegExp("^Move 3 reports to Demo event, to count there\\? Saved by Mia and Theo, the first one " + WHEN + "\\.$"));
   await button(page, "Leave it so").click();
   await find(page, "mia");
   await says(page, "3 of 4 reports");
@@ -148,6 +190,43 @@ test("reports that went to Practice while the event was going on are moved, afte
   await find(page, "");
   await shows(page, "[aria-label='In the wrong event']", "1 of these reports was saved after Demo event had begun, but in Practice. Move to Demo event");
   assert.deepEqual(await eventsOf([old.id, ...late]), ["practice", "2027demo", "practice", "2027demo"]);
+  await page.context().close();
+});
+
+test("reports in the event before are named in Setup, which leads to the button that moves them", async () => {
+  const [mia, noa] = [await phoneOf(here, "Mia"), await phoneOf(here, "Noa")], page = await here.admin(), moves = "[aria-label='In the wrong event']";
+  await mia.save({}, { event: "practice" });
+  await noa.save({}, { event: "practice", savedAt: minutesAgo(5 * 60) }); // before the first match of the demo event was near
+  await lookAgain(page);
+  await page.getByRole("link", { name: "1 report from Demo event went to Practice, so it does not count here. Move it. Reports" }).click();
+  await title(page, "Reports");
+  await says(page, "2 reports");
+  await shows(page, moves, "1 of these reports was saved after Demo event had begun, but in Practice. Move to Demo event");
+  await page.locator("select").selectOption({ label: "Demo event" });
+  await says(page, "36 reports");
+  await page.locator("li a").first().click();
+  await title(page, /^Q6/);
+  await page.goBack();
+  await says(page, "36 reports"); // the address still names the other event, and somebody has picked this one since
+  await page.context().close();
+});
+
+test("a report that is moved a second time needs no look, because its scout has said nothing new", async () => {
+  const mia = await phoneOf(here, "Mia"), page = await here.admin(), demo = (await eventInfo(here.db, "2027demo"))!;
+  await mia.save({}, { event: "practice" });
+  await saveTyped(here.db, { ...demo, key: "2027next", name: "Next event" });
+  for (const [active, from, to] of [["2027next", "Practice", "Next event"], ["2027demo", "Next event", "Demo event"]] as const) {
+    await saveSetting(here.db, "event", active);
+    await openReports(page, here.url);
+    await page.getByLabel("Event").selectOption({ label: from });
+    await button(page, "Move to " + to).click();
+    await sayYes(page, "Move 1 report");
+    await shows(page, ".said", "1 report is in " + to + " now.");
+  }
+  await page.getByLabel("Event").selectOption({ label: "Demo event" });
+  await says(page, "37 reports");
+  await shows(page, "li:nth-child(1)", /^Q9 Red 2 9978 .* 1 correction$/);
+  assert.equal(await page.getByRole("button", { name: /^Needs a look/ }).count(), 0);
   await page.context().close();
 });
 

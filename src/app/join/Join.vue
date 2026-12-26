@@ -6,7 +6,7 @@ import { isApple, points } from "../common/readiness.ts";
 import ReadyList from "../common/ReadyList.vue";
 import { rest } from "../common/rest.ts";
 import ScreenHead from "../common/ScreenHead.vue";
-import { bundle, ready, session } from "../phone/bundle.ts";
+import { bundle, isAdmin, ready, session } from "../phone/bundle.ts";
 import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 
@@ -42,6 +42,7 @@ const titles = computed(() => ({
 
 function joined() {
   hasJoined.value = true;
+  history.replaceState(null, "", "/"); // or Back would lead to the secret of the link, and to its form once more
   void rest();
 }
 </script>
@@ -52,7 +53,7 @@ function joined() {
     <section v-if="step === 'ready'" class="card" aria-label="Ready for no signal">
       <h2>Ready for no signal</h2>
       <ReadyList :points="points" />
-      <button type="button" class="main" @click="emit('done')">{{ bundle?.me.admin ? "Go to Setup" : "Start scouting" }}</button>
+      <button type="button" class="main" @click="emit('done')">{{ isAdmin ? "Go to Setup" : "Start scouting" }}</button>
     </section>
 
     <section v-else-if="step === 'home screen'" class="card">

@@ -51,6 +51,13 @@ onBoth("bytes that do not fit their fingerprint are never confirmed and leave no
   assert.deepEqual(await db.query("select id from app.photos"), []);
 });
 
+onBoth("a phone hears of every photo that is not here, however many it has, because it takes all others for stored", async db => {
+  const { phone } = await makeApp(db), scout = await phone(), photos = Array.from({ length: 1600 }, () => ({ id: uuid(), report: place.report, sha256: "x" }));
+  assert.equal((await scout.call("POST", "/api/hello", { photos })).body.lacks.photos.length, 1600);
+  const { status, body } = await scout.call("POST", "/api/hello", { photos: [...photos, ...photos, ...photos, ...photos] });
+  assert.deepEqual([status, Object.keys(body)], [413, ["error"]], "a list that nobody can have gets no answer from which a phone could learn something false");
+});
+
 onBoth("when the file is gone or cut later, the server asks for the photo again and takes it", async db => {
   const { phone, data } = await makeApp(db), scout = await phone(), id = uuid(), bytes = jpeg(), file = photoFile(data, id);
   await put(scout, id, bytes);
@@ -92,6 +99,29 @@ onBoth("a photo that comes before its report is welcome", async db => {
   const { phone, report } = await makeApp(db), scout = await phone(), later = await report({}, { id: place.report });
   assert.equal((await put(scout, uuid(), jpeg())).status, 200);
   assert.equal((await scout.send(later)).status, 200);
+});
+
+onBoth("when the disk is nearly full, photos and odd uploads wait on the phone, and reports still come in", async db => {
+  let free = 0.9e9;
+  const { phone, report } = await makeApp(db, undefined, async () => free), scout = await phone(), id = uuid(), bytes = jpeg(), sentence = "The server has no room for this right now. It stays on the phone and is sent later.";
+  assert.deepEqual(await put(scout, id, bytes), { status: 507, body: { error: sentence } });
+  const odd = async () => (await scout.raw("PUT", "/api/reports/" + uuid(), "no report")).status;
+  assert.deepEqual([await odd(), await db.query("select id from app.set_aside")], [507, []]);
+  const { status, body } = await scout.send(await report());
+  assert.deepEqual([status, body.aside], [200, undefined]);
+  free = 1.1e9;
+  assert.deepEqual([(await put(scout, id, bytes)).status, await odd()], [200, 200]);
+  free = 0;
+  assert.equal((await put(scout, id, bytes)).status, 200, "what is here already gets its receipt all the same");
+});
+
+onBoth("one phone alone cannot fill the disk", async db => {
+  const { phone } = await makeApp(db), scout = await phone("Mia"), other = await phone("Theo");
+  await db.query("insert into app.photos (id, report, question, installation, sha256, bytes) select 'p_' || n, '', '', $1, '', 1 from generate_series(1, 1999) n", [scout.installation]);
+  await db.query("insert into app.set_aside (what, key, hash, raw, why, installation) select 'report', 'k_' || n, '', convert_to(repeat('x', 21000000), 'UTF8'), '', $1 from generate_series(1, 10) n", [scout.installation]);
+  const last = uuid(), bytes = jpeg(), odd = async (who: Phone) => (await who.raw("PUT", "/api/versions/v_" + uuid(), "nothing")).status;
+  assert.deepEqual([(await put(scout, last, bytes)).status, (await put(scout, uuid(), jpeg())).status, (await put(scout, last, bytes)).status], [200, 507, 200]);
+  assert.deepEqual([(await put(other, uuid(), jpeg())).status, await odd(scout), await odd(other)], [200, 507, 200]);
 });
 
 onBoth("a photo that is far too large is refused with a sentence", async db => {

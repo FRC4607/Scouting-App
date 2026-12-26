@@ -32,8 +32,8 @@ const drawings = new Map(Object.entries(files).map(([path, drawing]) => [path.sl
 
 const questions = computed(() =>
   page.items.map(item => {
-    const widget = widgets.get(item.type)!;
-    return { item: complete(item), widget, drawing: drawings.get(item.type) };
+    const widget = widgets.get(item.type), isTile = !!widget && !widget.on.includes("form");
+    return { item: complete(item), widget, drawing: drawings.get(item.type), title: isTile ? { "role": "heading", "aria-level": 2 } : {} };
   }),
 );
 const start = useId();
@@ -83,11 +83,15 @@ onUnmounted(() => observer.disconnect());
   >
     <div ref="grid" class="grid">
       <div
-        v-for="({ item, widget, drawing }, n) in questions" :key="item.id" class="cell" :class="{ flagged: noticeOf(item) }"
+        v-for="({ item, widget, drawing, title }, n) in questions" :key="item.id" class="cell" :class="{ flagged: noticeOf(item) }"
         :data-question="item.id" :style="{ gridColumn: 'span ' + spans[n] }"
       >
         <div class="below" :inert="!!$slots.over">
-          <Guard v-if="page.big || widget.bare" :item="item" :answer="answers[item.id]" alone>
+          <!-- Only a draft can have one, from a newer app or from a file. All others stay on the version before. -->
+          <p v-if="!widget" class="question">
+            <b class="label">{{ item.label }}</b> This app does not know the type {{ item.type }}. Update the app, or remove this part.
+          </p>
+          <Guard v-else-if="page.big || widget.bare" :item="item" :answer="answers[item.id]" alone>
             <component
               :is="drawing" :item="withNotice(item)" :big="page.big" :model-value="answers[item.id] ?? null"
               @update:model-value="set(item.id, $event)"
@@ -98,7 +102,7 @@ onUnmounted(() => observer.disconnect());
             :aria-labelledby="idOf(item, 'label')" :aria-describedby="idOf(item, 'about') + ' ' + idOf(item, 'notice')"
           >
             <div class="words">
-              <span :id="idOf(item, 'label')" class="label">{{ item.label }}</span>
+              <span :id="idOf(item, 'label')" class="label" v-bind="title">{{ item.label }}</span>
               <span :id="idOf(item, 'about')" class="about">
                 <small v-if="item.required">Required</small>
                 <small v-if="item.help" class="help">{{ item.help }}</small>
@@ -176,7 +180,7 @@ fieldset:disabled .big-key-hint { display: none; }
 </style>
 
 <style scoped>
-.page { width: 100%; min-width: 0; max-width: 880px; margin: 0 auto; padding: 10px; border: 0; }
+.page { width: 100%; min-width: 0; max-width: var(--wide, 880px); margin: 0 auto; padding: 10px; border: 0; } /* results are wider */
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; } /* COLUMNS and GAP in grid.ts */
 .cell { position: relative; min-width: 0; }
 .below { display: contents; } /* it only holds what can be pressed, and takes no part in the layout */
@@ -207,4 +211,9 @@ fieldset:disabled .big-key-hint { display: none; }
 /* In the editor a finger scrolls it, the tool bar of the first row has 28 px above it, and what sticks out is not cut. */
 .big.covered { overflow: visible; touch-action: auto; }
 .big.covered .grid { top: 28px; }
+/* In a very low window the whole screen scrolls, see base.css, so the buttons are as high as they have to be. */
+@media (max-height: 300px) and (max-width: 560px) {
+  .big:not(.covered) { flex: none; touch-action: pan-y; }
+  .big:not(.covered) .grid { position: static; grid-auto-rows: 5em; }
+}
 </style>

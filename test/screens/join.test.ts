@@ -132,9 +132,12 @@ test("a personal link makes a new device an admin device, and works only once", 
   await type(laptop, null, "Sam");
   await press(laptop, "Join");
   await laptop.getByRole("heading", { name: "Ready for no signal" }).waitFor();
+  assert.equal(laptop.url(), here.url + "/", "the secret is gone from the address");
   await press(laptop, "Go to Setup");
   await named(laptop, "Setup").waitFor();
-  assert.ok(!laptop.url().includes("#"), "the secret is gone from the address");
+  await laptop.goBack();
+  await title(laptop, "Hi, Sam");
+  assert.equal(laptop.url(), here.url + "/", "and from the way back");
 
   await open(other, link);
   await type(other, null, "Somebody");
@@ -182,6 +185,8 @@ test("another link in the same window counts, although only the part after the #
   await press(page, "Join");
   await page.getByRole("alert").getByText("This link was used before").waitFor();
   await page.evaluate(link => { location.href = link; }, fresh);
+  await press(page, "Join");
+  await page.getByRole("alert").getByText("Another device has the name Mia already.").waitFor();
   await press(page, "Join");
   await page.getByRole("heading", { name: "Ready for no signal" }).waitFor();
   for (const one of [page, other]) await one.context().close();

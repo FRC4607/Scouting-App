@@ -8,11 +8,15 @@ import { itemsOf, questionsOf } from "../../src/shared/form.ts";
 import { previewOf } from "../../src/shared/preview.ts";
 import type { FormDoc, Item, PageDoc } from "../../src/shared/types.ts";
 import { designFile } from "../../src/server/db/designs.ts";
-import { begin, change, draftOf, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, turnTo } from "../help/screens/canvas.ts";
+import { widgets } from "../../src/widgets/index.ts";
+import { doubleTap } from "../help/hands.ts";
+import { begin, brokenIn, change, draftOf, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, turnTo } from "../help/screens/canvas.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { LONG, looks } from "../help/samples.ts";
 import { publishNow } from "../help/screens/event.ts";
+import { TELEOP_ID } from "../help/screens/scout.ts";
 import { button, setup } from "../help/screens/setup.ts";
+import { spokenOn } from "../help/speech.ts";
 
 const here = setup();
 after(() => assert.deepEqual(here.problems, []));
@@ -22,8 +26,8 @@ const box = (page: Page, label: string) => page.locator(".panel").getByLabel(lab
 const inPanel = (page: Page, name: string | RegExp) => page.locator(".panel").getByRole("button", { name, exact: typeof name === "string" });
 /** What the keyboard stands on. */
 const focused = (page: Page) => page.evaluate(() => {
-  const { activeElement: at } = document;
-  return at!.getAttribute("aria-label") ?? (at as HTMLInputElement).labels?.[0]?.textContent ?? (at === document.body ? "nothing" : at!.textContent!.trim());
+  const { activeElement: at } = document, words = at === document.body ? "nothing" : at!.textContent!.trim();
+  return at!.getAttribute("aria-label") ?? (at as HTMLInputElement).labels?.[0]?.textContent ?? (words || (at as HTMLElement).title);
 });
 
 /** The editor looks every ten seconds what others have changed, and at once when the signal comes back. */
@@ -39,6 +43,9 @@ async function draftOn(slug: string, isThere: (doc: FormDoc) => boolean): Promis
   throw new Error("The server never got the last change");
 }
 const outline = (doc: FormDoc) => doc.pages.map(page => page.title + ": " + page.items.map(({ type, label }) => type + " " + label).join(", "));
+
+/** What a form can ask, by the names in the menu. A new widget is in it by itself. */
+const QUESTIONS = [...widgets.values()].filter(({ kind, on }) => kind && on.includes("form")).map(({ name }) => name);
 
 /* ---------- a form for a new game ---------- */
 
@@ -150,7 +157,7 @@ test("a question is added below the picked one, waits for its words, and Undo ta
   await turnTo(page, "Finish");
   await pick(page, "Driver rank");
   await button(page, "Add below Driver rank").click();
-  assert.deepEqual(await inPanel(page, /./).allTextContents().then(all => all.map(words => words.trim().split(/ {2,}|(?<=[a-z])(?=[A-Z0-9])/)[0])).then(all => all.slice(0, 3)), ["Counter", "Rating", "Yes or no"]);
+  assert.deepEqual(await page.locator(".panel li b").allTextContents(), [...QUESTIONS, "Heading", "Note"]);
   await inPanel(page, /^Rating/).click();
   assert.equal(await focused(page), "Label");
   assert.equal(await box(page, "Label").getAttribute("placeholder"), "New rating");
@@ -223,6 +230,8 @@ test("a question and an option that were taken off come back with their old answ
   await pick(page, "Programming language");
   await button(page, "Remove Python").click();
   assert.equal(await focused(page), "Options", "the button is gone, so the keyboard stands on the title of the list");
+  const [remove, close] = await Promise.all(["Remove C++", "Close"].map(name => inPanel(page, name).locator("path").getAttribute("d")));
+  assert.notEqual(remove, close, "nobody takes one for the other");
   await page.getByText("No longer offered: Python").waitFor();
   await box(page, "Add an option").fill("python ");
   await page.keyboard.press("Enter");
@@ -251,9 +260,18 @@ test("a screen reader hears what a list has done, and every button in the panel 
   assert.equal(await said.textContent(), "Rust is added");
   await button(page, "Move C++ up").click();
   assert.equal(await said.textContent(), "C++ is now 1 of 5");
+  await button(page, "Remove Java").click();
+  await said.getByText("Java is removed").waitFor({ state: "attached" });
   const names = await page.locator(".panel").getByRole("button").evaluateAll(all => all.map(one => one.getAttribute("aria-label") ?? one.textContent!.trim()));
   assert.ok(names.length > 15 && names.every(Boolean), names.join(" | "));
   assert.deepEqual(names.filter((name, n) => names.indexOf(name) < n), []);
+});
+
+test("what keeps it from going live ends with one period, whoever has written the sentence", async () => {
+  const page = await begin(here, "match", [{ do: "set", part: TELEOP_ID, key: "label", to: LONG + " " + LONG }]);
+  await page.locator(".hit").nth(1).click();
+  const [note] = await page.locator(".panel .note", { hasText: "too long" }).allInnerTexts();
+  assert.match(note!, /[^.]\.$/);
 });
 
 test("new words on something that was asked before say what Publish will ask", async () => {
@@ -291,17 +309,78 @@ test("another type says what happens to the answers, and a page with big buttons
   await pick(page, "Auto cycles");
   await button(page, "Change type").click();
   await page.getByText("This page has big buttons, so it takes counters and yes or no.").waitFor();
-  assert.deepEqual(await offers(), ["Yes or no"]);
+  assert.deepEqual(await offers(), [...widgets.values()].filter(({ big, name }) => big && name !== "Counter").map(({ name }) => name));
+  assert.equal(await page.getByText("Everything else goes on another page").count(), 0, "the question stays on this one");
   await button(page, "Close").click();
   await button(page, "Change type").waitFor();
   await turnTo(page, "Finish");
   await pick(page, "Driver rank");
   await button(page, "Change type").click();
   await page.getByText(/^Driver rank has 36 saved answers, and they cannot turn into another type\./).waitFor();
-  assert.deepEqual(await offers(), ["Counter", "Yes or no", "Choice", "Number", "Text", "Photo", "Team ranking"]);
+  assert.deepEqual(await offers(), QUESTIONS.filter(name => name !== "Rating"));
+  const group = (await spokenOn(page)).find(({ role, name }) => role === "group" && name === "Other types")!;
+  assert.match(group.description, /^Driver rank has 36 saved answers/, "a screen reader reads it before the first of them");
   await inPanel(page, /^Choice/).click();
   assert.deepEqual([await box(page, "Label").inputValue(), await box(page, "Extra button").inputValue()], ["Driver rank", "Can’t tell"]);
   assert.deepEqual(await itemsOn(page), ["Driver rank", "Defense rank", "Comments"]);
+});
+
+test("a page with big buttons says where everything else goes, and leads there", async () => {
+  const page = await begin(here, "match", [], PHONE);
+  await button(page, "Add a question").tap();
+  await page.getByText("Everything else goes on another page, such as Finish.").waitFor();
+  await inPanel(page, "Go to Finish").tap();
+  assert.match(await focused(page), /^Counter/, "the button is gone, so the keyboard stands on the first of the others");
+  await inPanel(page, /^Choice/).tap();
+  assert.deepEqual(await itemsOn(page), ["Driver rank", "Defense rank", "Comments", "New choice"]);
+});
+
+test("Remove stands in the panel in words too, and does the same as the picture among the tools", async () => {
+  const page = await begin(here, "match", [], PHONE);
+  await turnTo(page, "Finish");
+  await itemOn(page, "Driver rank").tap();
+  const remove = inPanel(page, "Remove Driver rank"), drawn = (place: Locator) => place.locator("path").getAttribute("d");
+  assert.equal((await remove.innerText()).trim(), "Remove");
+  assert.equal(await drawn(remove), await drawn(button(page, "Remove")), "one action has one picture");
+  await remove.tap();
+  assert.deepEqual([await itemsOn(page), await page.locator(".panel").isVisible()], [["Defense rank", "Comments"], false]);
+  assert.equal(await page.locator(".editor > [role=status]").textContent(), "Driver rank is taken off. Undo brings it back.");
+  assert.equal(await focused(page), "Edit Defense rank, Rating", "the one beside it, and it is not picked");
+});
+
+test("a question of a type that this app does not know can only be removed", async () => {
+  const { id: home } = ((await designFile(here.db, "match"))!.doc as FormDoc).pages[1]!;
+  const strange: Item = { id: "q_tank", type: "slider", label: "Fuel in the tank", width: "full", set: {} };
+  const page = await begin(here, "match", [{ do: "add", value: strange, home, after: null }]);
+  await inPanel(page, /^Fuel in the tank/).click(); // it is what keeps the form from going live
+  await page.locator(".panel").getByText("This app does not know the type slider. Update the app, or remove this part.").waitFor();
+  assert.equal(await inPanel(page, /./).count(), 2, "the other one closes the panel");
+  assert.deepEqual(await itemsOn(page), ["Fuel in the tank", "Driver rank", "Defense rank", "Comments"]);
+  await inPanel(page, "Remove Fuel in the tank").click();
+  assert.deepEqual(await itemsOn(page), ["Driver rank", "Defense rank", "Comments"]);
+});
+
+/** The pages of admins do not wait for half a second in a test, see stage.ts. Here they do. */
+const withRests = (page: Page): Promise<void> => page.evaluate(() => {
+  const short = window.setTimeout;
+  window.setTimeout = ((work: () => void, ms?: number) => short(work, ms === 500 ? 501 : ms)) as typeof setTimeout;
+});
+
+test("a double tap takes out one option, adds one question, and never presses what comes up under the finger", async () => {
+  for (const options of [PHONE, LAPTOP]) {
+    const page = await begin(here, "pit", [], options);
+    await withRests(page);
+    await itemOn(page, "Programming language").click();
+    await doubleTap(button(page, "Remove C++"));
+    const names = page.locator(".panel .names textarea").evaluateAll(all => all.map(one => (one as HTMLTextAreaElement).value));
+    assert.deepEqual(await names, ["Java", "Python", "LabVIEW"]);
+    await page.waitForTimeout(550);
+    await button(page, "Add below Programming language").click();
+    await page.waitForTimeout(550);
+    await doubleTap(inPanel(page, /^Team ranking/));
+    const { doc } = await draftOn("pit", doc => itemsOf(doc).some(({ type }) => type === "ranking")), [, fresh] = itemsOf(doc);
+    assert.deepEqual([fresh!.type, fresh!.width, fresh!.set], ["ranking", "full", {}]);
+  }
 });
 
 test("a full page with big buttons takes no more, and says so", async () => {
@@ -345,6 +424,18 @@ test("pages are typed, sorted and removed, and their questions move or go along"
   assert.deepEqual(await taken.allTextContents().then(all => all.map(words => words.trim().replace(/\s+/g, " "))), ["Driver rank, 36 answers Bring back", "Defense rank, 36 answers Bring back", "Comments, 36 answers Bring back"]);
   await button(page, "Undo").click();
   assert.deepEqual(await pages(), ["Match", "Endgame"]);
+});
+
+test("with the Tab key somebody gets past the names of all pages to the switch of the open one", async () => {
+  const page = await begin(here, "match");
+  await page.locator(".canvas .tabs button").first().focus();
+  for (let n = 0; n < 40 && await focused(page) !== "Yes, Big buttons"; n++) await page.keyboard.press("Tab");
+  assert.equal(await focused(page), "Yes, Big buttons");
+  await page.getByRole("heading", { name: "This page: Match" }).waitFor();
+  const big = (await spokenOn(page)).find(({ role, name }) => role === "group" && name === "Big buttons")!;
+  assert.match(big.description, /^Every question is one large button/);
+  await box(page, "Page 2").click();
+  await page.getByRole("heading", { name: "This page: Finish" }).waitFor();
 });
 
 test("big buttons are switched on where they fit, and else it says why not", async () => {
@@ -442,8 +533,8 @@ test("a button is hit although leaving a box makes the panel longer", async () =
     const page = await begin(here, "pit", [], options), press = (place: Locator) => (options === SMALL ? place.tap() : place.click({ delay: 80 }));
     await press(itemOn(page, "Programming language"));
     await box(page, "Add an option").fill("Rust");
-    await press(button(page, "½, Width"));
-    assert.deepEqual([await box(page, "Option 5").inputValue(), await button(page, "½, Width").getAttribute("aria-pressed")], ["Rust", "true"]);
+    await press(button(page, "1/2, Width"));
+    assert.deepEqual([await box(page, "Option 5").inputValue(), await button(page, "1/2, Width").getAttribute("aria-pressed")], ["Rust", "true"]);
     await turnTo(page, "Photos");
     await press(itemOn(page, "Drivetrain"));
     await box(page, "Most photos").fill("0");
@@ -525,7 +616,7 @@ for (const [look, doc] of Object.entries(looks))
       for (const [width, height] of [[1280, 800], [390, 844], [360, 640]] as const) for (const letters of ["100%", "150%", "200%"]) {
         await resize(page, width, height, letters);
         assert.ok(await panel.isVisible());
-        assert.deepEqual(await faultsOn(page), [], [name, width, letters].join(", "));
+        assert.deepEqual([...await faultsOn(page), ...await brokenIn(page, ".panel")], [], [name, width, letters].join(", "));
       }
       await resize(page, PHONE.viewport.width, PHONE.viewport.height);
     }

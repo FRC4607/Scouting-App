@@ -28,7 +28,8 @@ export async function moveBack(db: Db): Promise<void> {
   });
 }
 
-const PEOPLE = "id, name, admin, installation, token, invite, invite_ends, joined_at, seen_at, app, waiting, holds";
+/** Every column of app.devices. */
+export const PEOPLE = "id, name, admin, admin_until, installation, token, invite, invite_ends, joined_at, seen_at, app, waiting, unfinished, holds";
 const DOORS = "('teamCode', 'exportKey', 'toolsMayEnter')";
 
 /**
@@ -48,6 +49,17 @@ export async function keepPeople(db: Db): Promise<boolean> {
       insert into app.settings (key, value) select key, value from ${BEFORE}.settings where key in ${DOORS}`);
     else await tx.query("delete from app.devices where joined_at is null");
     return isSame;
+  });
+}
+
+/** How much of what people have done since the backup is not in it, and no phone can bring it back. Nothing on a new machine. */
+export async function countLost(db: Db): Promise<{ fixes: number; edits: number }> {
+  return db.tx(async tx => {
+    if (!(await exists(tx, BEFORE))) return { fixes: 0, edits: 0 };
+    const [lost] = await tx.query<{ fixes: number; edits: number }>(`select
+      (select count(*) from ${BEFORE}.fixes b where not exists (select from app.fixes a where a.id = b.id and (a.undone or not b.undone))) as fixes,
+      (select count(*) from ${BEFORE}.draft_edits b where not published and not exists (select from app.draft_edits a where a.edit->>'id' = b.edit->>'id')) as edits`, []);
+    return lost!;
   });
 }
 

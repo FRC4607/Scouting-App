@@ -47,6 +47,13 @@ export async function doubleTap(place: Locator, then = ""): Promise<void> {
   await second.evaluate(({ done }) => done);
 }
 
+/** What Chrome sends when a screen reader or voice control presses a button, as recorded on Windows: a mouse that is not there. */
+export const pressByVoice = (place: Locator): Promise<void> => place.evaluate(button => {
+  const how = { bubbles: true, cancelable: true, isPrimary: true, pointerType: "mouse", pointerId: 1 };
+  for (const [type, detail] of [["pointerdown", 0], ["pointerup", 0], ["click", 1]] as const)
+    button.dispatchEvent(new PointerEvent(type, { ...how, detail }));
+});
+
 /** Longer than the time in which a second tap on an answer counts as an echo of the first. */
 export const breathe = (page: Page): Promise<void> => page.waitForTimeout(450);
 

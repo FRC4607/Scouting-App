@@ -3,13 +3,18 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
+import { newForm } from "../../src/app/editor/parts.ts";
 import { designFile, liveDesigns } from "../../src/server/db/designs.ts";
+import { makeDesign } from "../../src/server/db/drafts.ts";
+import { publish } from "../../src/server/db/publish.ts";
+import { anewDoc } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import { hashOf, newId } from "../../src/shared/text.ts";
 import type { Doc, FormDoc, PageDoc } from "../../src/shared/types.ts";
 import { counter, sealed } from "../help/app.ts";
 import { draftOn, make, onServer, openEditor, saved, storedOn, until } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
+import { begin, title } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -21,6 +26,7 @@ const line = (page: Page, title: string) => page.locator("#forms li", { has: pag
 const titles = (page: Page) => page.locator("#forms h4").allTextContents();
 const isLive = async (slug: string) => (await liveDesigns(here.db)).some(design => design.slug === slug);
 const lookAgain = (page: Page) => page.evaluate(() => { dispatchEvent(new Event("online")); });
+const standsAt = (page: Page) => page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!.trim());
 /** The answers in the card for a new one. */
 const add = {
   copyOf: (page: Page, title: string) => page.getByLabel("Begin with").selectOption({ label: "A copy of " + title }),
@@ -65,7 +71,8 @@ test("what was changed without signal goes out when Setup is open, whichever for
   }
   await lookAgain(page);
   for (const title of ["Match", "Pit"]) await line(page, title).getByText("1 change is not published.").waitFor();
-  assert.deepEqual([await storedOn(page), await storedOn(page, "pit")], [[], []]);
+  // The server has them a moment before this device has heard so and forgets them.
+  await until(async () => !(await storedOn(page)).length && !(await storedOn(page, "pit")).length, "nothing waits on this device any more");
   await page.context().close();
 });
 
@@ -87,6 +94,70 @@ test("a form is taken off the phones after a question, its reports can still be 
 
   await button(page, "Take off the phones Event board").click();
   await page.getByText("Take Event board off the phones? Nobody can open it any more. All reports stay.").waitFor();
+  await page.context().close();
+});
+
+test("before a form is taken off, the question names the screens that lose tiles, and Setup leads there until they are repaired", async () => {
+  const page = await here.admin(), rightNow = page.locator(".right-now");
+  await button(page, "Take off the phones Match").click();
+  await line(page, "Match").getByText(/accepted\. After that Event board has 1 tile and Team page has 5 tiles about questions that nobody is asked any more\.$/).waitFor();
+  await sayYes(page, "Take it off");
+  await rightNow.getByRole("link", { name: "Event board has 1 tile and Team page has 5 tiles about questions that nobody is asked any more. Forms and screens" }).waitFor();
+  await line(page, "Team page").getByText("Team page has 5 tiles about questions that nobody is asked any more.").waitFor();
+
+  await publishNow(here, "board", (doc: PageDoc) => ({ ...doc, items: doc.items.filter(({ type }) => type !== "bars") }));
+  await lookAgain(page);
+  await rightNow.getByRole("link", { name: "Team page has 5 tiles about questions that nobody is asked any more. Edit" }).click();
+  await page.waitForURL("**/edit/team");
+  await page.context().close();
+});
+
+test("a second form about a robot says that Start scouting opens the first one, and an arrow changes that", async () => {
+  const live = (await liveDesigns(here.db)).find(({ slug }) => slug === "match")!.live.doc as FormDoc, doc = { ...(anewDoc(live) as FormDoc), title: "Match 2027" };
+  itemsOf(doc)[0]!.label = "Auto notes";
+  await publish(here.db, "match_2027", { doc, base: null, same: [], note: "" }, "Sam");
+  const page = await here.admin();
+  await line(page, "Match").getByText("Start scouting opens this form.").waitFor();
+  await line(page, "Match 2027").getByText("Start scouting opens Match, because it stands above this one. Scouts find this one on a card below.").waitFor();
+  assert.equal(await button(page, "Move Match up").count(), 0, "it is the first one");
+  for (const title of ["Ranking", "Pit", "Match"]) {
+    await button(page, "Move Match 2027 up").focus();
+    await page.keyboard.press("Enter");
+    await until(async () => (await titles(page))[(await titles(page)).indexOf("Match 2027") + 1] === title, "a place above " + title);
+    await line(page, "Match 2027").getByText("Moved up.").waitFor();
+    await until(async () => (await standsAt(page)) === (title === "Match" ? "Match 2027" : "Move Match 2027 up"), "the keyboard is still at this form");
+  }
+  await line(page, "Match 2027").getByText("Start scouting opens this form.").waitFor();
+  const scout = await begin(here);
+  await scout.page.getByRole("button", { name: /^(Q\d+ 99|Start scouting)/ }).first().click();
+  await scout.page.getByText("Auto notes").first().waitFor();
+  await Promise.all([page.context().close(), scout.end()]);
+});
+
+test("the result screen that is moved to the top is the one that Results opens", async () => {
+  const page = await here.admin();
+  await line(page, "Teams").getByText("Results opens this screen.").waitFor();
+  await button(page, "Move Event board up").click();
+  await line(page, "Event board").getByText("Results opens this screen.").waitFor();
+  await page.goto(here.url + "/results");
+  await title(page, "Event board");
+  await page.context().close();
+});
+
+test("the way back from the editor leads to the form that was open there, with its arrow and with that of the browser", async () => {
+  const page = await here.admin(), stands = (words: string) => until(() => page.evaluate(words => {
+    const { activeElement: place } = document, { top } = place!.getBoundingClientRect();
+    return place!.textContent!.trim() === words && top > 0 && top < 700;
+  }, words), words + " is in sight, and the keyboard stands there");
+  await page.getByRole("link", { name: "Edit Team page" }).click();
+  await page.locator(".device").waitFor();
+  await page.goBack();
+  await stands("Team page");
+  for (const [slug, words] of [["pit", "Pit"], ["look", "Look"]] as const) { // so the arrow leads there, also when the lists come later than the screen
+    await page.goto(here.url + "/setup#design-" + slug);
+    await page.reload();
+    await stands(words);
+  }
   await page.context().close();
 });
 
@@ -126,7 +197,11 @@ test("an empty form asks what a report is about, opens in the editor, and can be
   const page = await here.admin();
   await button(page, "Add it").click();
   await page.getByText("Say first what one report is about.").waitFor();
+  const onScreens = page.getByText("Result screens show only its rankings and texts. All other answers stand only in its table.");
+  await button(page, "A whole match, One report is about").click();
+  await onScreens.waitFor();
   await button(page, "One team in the pits, One report is about").click();
+  assert.equal(await onScreens.count(), 0);
   await button(page, "Add it").click();
   await page.getByText("Give it a title.").waitFor();
   await add.title(page, "2027 Pit");
@@ -139,11 +214,41 @@ test("an empty form asks what a report is about, opens in the editor, and can be
   assert.equal(await button(page, "2027 Pit as CSV").count(), 0);
   assert.doesNotMatch(await page.locator("#tables").innerText(), /pit_2_reports/, "there is no such table yet");
   await button(page, "Throw away 2027 Pit").click();
-  await page.getByText("Throw 2027 Pit away? It was never published, so no report gets lost. But nobody can bring it back.").waitFor();
+  await page.getByText(/Throw 2027 Pit away\? You have worked on it, the last time .*\. It was never published, so no report gets lost\. But nobody can bring it back\./).waitFor();
   await sayYes(page, "Throw it away");
   await line(page, "2027 Pit").waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Forms");
   assert.equal(await designFile(here.db, slug), null);
+  await page.context().close();
+});
+
+test("whoever throws a form away reads who has worked on it, and one without a title has a name all the same", async () => {
+  await makeDesign(here.db, { doc: { ...newForm("Climb", "robot"), title: "" } }, "Priya");
+  const page = await here.admin();
+  await page.getByRole("link", { name: "Edit No title yet" }).waitFor();
+  await button(page, "Throw away No title yet").click();
+  await page.getByText("Throw No title yet away? Priya has worked on it, the last time just now. It was never published, so no report gets lost.").waitFor();
+  await page.context().close();
+});
+
+test("a title that another form has already is refused, and what was wrong is no longer said once it is right", async () => {
+  const page = await here.admin(), card = page.locator("form", { hasText: "It opens in the editor" }), problem = card.locator(".bad");
+  const edges = () => card.getByRole("group", { name: "One report is about" }).locator("button").evaluateAll(all => all.map(one => getComputedStyle(one).borderTopStyle));
+  assert.deepEqual(await edges(), ["solid", "solid", "solid"], "each of them can be seen as something to tap");
+  await button(page, "Add it").click();
+  await problem.getByText("Say first what one report is about.").waitFor();
+  await button(page, "One team in the pits, One report is about").click();
+  await until(async () => !(await problem.count()), "the old problem is gone");
+  assert.deepEqual(await edges(), ["none", "none", "none"]);
+  await add.title(page, " pit ");
+  await button(page, "Add it").click();
+  await problem.getByText("There is a form called Pit already. Give this one another title.").waitFor();
+  await add.title(page, "Pit crew");
+  await until(async () => !(await problem.count()), "the old problem is gone");
+  await button(page, "Result screen, What it is").click();
+  await button(page, "All teams, It shows").click();
+  await add.title(page, "Pit"); // a screen is no form
+  assert.equal(await add.now(page), "pit_2");
   await page.context().close();
 });
 

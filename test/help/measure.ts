@@ -52,13 +52,21 @@ function faultsOnPage(): Fault[] {
   };
   const groundOf = (element: Element | null): Color =>
     element ? over(read(getComputedStyle(element).backgroundColor), groundOf(element.parentElement)) : [255, 255, 255, 1];
-  const checkContrast = (words: string, element: Element) => {
-    const ground = groundOf(element), color = read(words);
+  const contrastOf = (text: string, element: Element, ground: Color) => {
+    const color = read(text);
     let opacity = 1;
     for (let at: Element | null = element; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
     const [a, b] = [brightness(over([color[0], color[1], color[2], color[3] * opacity], ground)) + 0.05, brightness(ground) + 0.05];
-    const contrast = Math.max(a, b) / Math.min(a, b);
+    return Math.max(a, b) / Math.min(a, b);
+  };
+  const checkContrast = (words: string, element: Element) => {
+    const contrast = contrastOf(words, element, groundOf(element));
     if (contrast < 4.5) add("contrast " + contrast.toFixed(2), element);
+  };
+  /** Lines need less than letters. The frame of a box and that of the keyboard lie on what is around them. */
+  const checkLine = (what: string, color: string, element: Element) => {
+    const contrast = contrastOf(color, element, groundOf(element.parentElement));
+    if (contrast < 3) add(what + " of contrast " + contrast.toFixed(2), element);
   };
 
   /* ---------- words ---------- */
@@ -76,6 +84,9 @@ function faultsOnPage(): Fault[] {
     checkContrast(getComputedStyle(box).color, box);
     if (box.placeholder) checkContrast(getComputedStyle(box, "::placeholder").color, box);
   }
+  for (const box of document.querySelectorAll(".field")) if (visible(box)) checkLine("frame", getComputedStyle(box).borderTopColor, box);
+  const focused = document.querySelector(":focus-visible");
+  if (focused && getComputedStyle(focused).outlineStyle !== "none") checkLine("keyboard frame", getComputedStyle(focused).outlineColor, focused);
 
   /* ---------- places to press ---------- */
 

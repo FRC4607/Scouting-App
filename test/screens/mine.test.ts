@@ -51,6 +51,7 @@ test("of many reports the newest twelve of a group are shown, and the rest with 
   assert.deepEqual(await rows.allInnerTexts(), [...newest, "Q22", "Q21", "Q9"]);
   assert.equal(await page.getByRole("button", { name: /^Show/ }).count(), 0);
   assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^\s*Q22/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0, "only the middle of the screen scrolls");
   await end();
 });
 

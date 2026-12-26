@@ -6,9 +6,13 @@ import { newForm } from "../../src/app/editor/parts.ts";
 import { addEdits, makeDesign } from "../../src/server/db/drafts.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
 import { newId } from "../../src/shared/text.ts";
+import type { FormDoc } from "../../src/shared/types.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
+import { openEditor } from "../help/screens/draft.ts";
 import { publishNow, putAway } from "../help/screens/event.ts";
+import { phoneOf } from "../help/screens/reports.ts";
+import { TELEOP_ID } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 import { spokenOn } from "../help/speech.ts";
 
@@ -20,9 +24,11 @@ async function begin(): Promise<void> {
   const mia = await here.scout("Mia", 2), at = new Date().toISOString();
   await here.scout("Maximiliana-Alexandra of Bolt Brigade", 1);
   await mia("PUT", "/api/reports/" + crypto.randomUUID(), { report: null, hash: "", clock: "" });
+  await (await phoneOf(here, "Noa")).save({}, { event: "practice" });
+  await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, pages: doc.pages.map(page => ({ ...page, items: page.items.filter(({ id }) => id !== TELEOP_ID) })) }));
   await publishNow(here, "ranking", doc => ({ ...doc, title: "Ranking of both alliances" }));
   await makeDesign(here.db, { doc: newForm("Climbs that nobody has published yet", "robot") }, "Sam");
-  await addEdits(here.db, "match", [{ id: newId("e"), do: "set", part: "", key: "title", to: "Matches" }], "Priya");
+  await addEdits(here.db, "match", { edits: [{ id: newId("e"), do: "set", part: "", key: "title", to: "Matches" }] }, "Priya");
   await putAway(here, "pit");
   const problem = "The second machine cannot be reached. Phones keep their copies until it has everything.";
   await saveSetting(here.db, "backup", { at, copiedAt: null, triedAt: at, place: null, problem });
@@ -71,7 +77,70 @@ for (const [name, look] of Object.entries(looks))
     await page.context().close();
   });
 
+/* ---------- edges and frames ---------- */
+
+const pale = async (page: Page) => (await faultsOn(page)).filter(({ what }) => what.startsWith("keyboard frame"));
+
+test("the frame of the keyboard can be seen on a button that is off, in every look", async () => {
+  for (const [name, look] of Object.entries(looks)) {
+    await publishNow(here, "look", () => look);
+    const page = await here.admin();
+    await page.keyboard.press("Tab");
+    for (const kind of ["key", "main"]) {
+      await button(page, "Make a new code").evaluate((button, kind) => {
+        Object.assign(button, { className: kind, ariaDisabled: "true" });
+        (button as HTMLElement).focus();
+      }, kind);
+      assert.ok(await page.evaluate(() => document.activeElement!.matches(":focus-visible")));
+      assert.deepEqual(await pale(page), [], name + ", " + kind);
+    }
+    await openEditor(page, here.url);
+    await page.locator(".hit").first().click();
+    await page.keyboard.press("Tab");
+    await button(page, "Move up").focus(); // it is at the top already
+    assert.equal(await button(page, "Move up").getAttribute("aria-disabled"), "true");
+    assert.deepEqual(await pale(page), [], name + ", the tools of a question");
+    await page.context().close();
+  }
+});
+
+test("a question has an edge that can be seen, also when the buttons have the color of the cards", async () => {
+  await publishNow(here, "look", () => ({ ...looks.dunes, accent: looks.dunes.panel }));
+  const page = await here.admin();
+  await button(page, "Make a new code").click();
+  const [edge, card] = await page.locator(".confirm").evaluate(box => [getComputedStyle(box).borderTop, getComputedStyle(box.closest(".card")!).backgroundColor]);
+  assert.deepEqual([edge, card], ["2px solid rgb(0, 0, 0)", "rgb(255, 255, 255)"]);
+  await page.context().close();
+});
+
+test("in a contrast theme a sheet has an edge, and a picked color is still that color", async () => {
+  await publishNow(here, "look", () => looks.dunes);
+  const page = await here.admin({ viewport: { width: 1280, height: 800 }, forcedColors: "active" });
+  await openEditor(page, here.url, "look");
+  assert.equal(await page.locator(".colors [aria-pressed=true]").evaluate(color => getComputedStyle(color).backgroundColor), "rgb(242, 180, 95)");
+  await button(page, "History").click();
+  assert.equal(await page.locator("dialog[open]").evaluate(sheet => getComputedStyle(sheet).borderLeftWidth), "2px");
+  await page.context().close();
+});
+
 /* ---------- keyboard and screen reader ---------- */
+
+test("Escape answers a question with no, and the sheet around the question stays open", async () => {
+  await begin(); // with a change of Match that is not published
+  const page = await here.admin();
+  await openEditor(page, here.url);
+  await button(page, "More").click();
+  await button(page, "History").click();
+  await button(page, "Throw away all changes").click();
+  await page.locator("dialog[open] .confirm").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".confirm").waitFor({ state: "detached" });
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent!.trim()), "Throw away all changes");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog[open]").waitFor({ state: "detached" });
+  await page.context().close();
+});
 
 test("the Tab key reaches everything, it always shows where it is, and it goes on inside a question", async () => {
   const page = await here.admin({ viewport: { width: 1280, height: 800 } });
@@ -182,9 +251,11 @@ test("a screen reader finds the parts by their titles, and hears questions, outc
   const page = await here.admin();
   const spoken = async () => (await spokenOn(page)).map(({ role, name, description }) => [role, name, description].filter(Boolean).join(" "));
   const start = await spoken();
-  for (const title of ["Event", "Scouts", "Phones and admins", "Forms and screens", "Tables", "Safety"])
+  for (const title of ["Event", "Scouts", "Phones and admins", "Forms and screens", "Reports and tables", "Safety"])
     assert.ok(start.includes("region " + title) && start.includes("heading " + title), title);
   assert.ok(start.includes("navigation Parts of this page"));
+  const add = start.slice(start.indexOf("heading Add"), start.indexOf("heading Reports and tables"));
+  assert.ok(add.includes("status"), "what comes of a press is only said from a place that was there before");
 
   await button(page, "Make a new code").click();
   assert.ok((await spoken()).includes("group Make a new team code? The old one stops working at once. Phones that have joined stay joined."));
@@ -204,8 +275,10 @@ test("a screen reader finds the parts by their titles, and hears questions, outc
 test("the links to the parts and the lines on top lead to the right title without losing the page", async () => {
   await begin(); // with an upload nobody has looked at
   const page = await here.admin(), address = page.url();
+  const reports = (await page.getByRole("link", { name: "Reports and tables" }).first().boundingBox())!;
+  assert.ok(reports.y + reports.height < 844 / 3, "whoever looks for the reports reads the word at once");
   for (const [link, title] of [
-    [/^Forms and screens$/, "Forms and screens"], [/^Safety$/, "Safety"], [/upload was set aside/, "Safety"], [/phones still hold/, "Phones and admins"],
+    [/^Reports and tables$/, "Reports and tables"], [/^Forms and screens$/, "Forms and screens"], [/^Safety$/, "Safety"], [/upload was set aside/, "Safety"], [/phones still hold/, "Phones and admins"],
   ] as const) {
     await page.getByRole("link", { name: link }).click();
     const { words, top } = await page.evaluate(() => {

@@ -29,7 +29,7 @@ const TYPES: Record<string, string> = {
 /** The page may load and send only here. So even a text that got into it the wrong way cannot do any harm. */
 const ONLY_HERE = [
   "default-src 'self'", "img-src 'self' blob: data:", "style-src 'self' 'unsafe-inline'", "connect-src 'self' blob: data:",
-  "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+  "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join("; ");
 
 interface BuiltFile {
@@ -76,7 +76,8 @@ export function readBuilt(folder: string): Built {
 }
 
 /** What is no file and has no file ending is a page of the app. The service worker in public/sw.js has the same rule. */
-export function servePages(app: Hono, { files }: Built): void {
+export function servePages(app: Hono, { files }: Built, publicUrl = ""): void {
+  const always = publicUrl.startsWith("https:") && { "strict-transport-security": "max-age=31536000" }; // a browser that was here once never tries http again
   app.get("*", c => {
     const path = new URL(c.req.url).pathname; // as the browser wrote it, see addressOf
     const name = files.has(path) || /\.\w+$/.test(path) ? path : PAGE;
@@ -87,7 +88,7 @@ export function servePages(app: Hono, { files }: Built): void {
       "cache-control": name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
       etag,
     };
-    if (name === PAGE) Object.assign(headers, { "content-security-policy": ONLY_HERE, "referrer-policy": "same-origin" });
+    if (name === PAGE) Object.assign(headers, { "content-security-policy": ONLY_HERE, "referrer-policy": "same-origin" }, always);
     return hasAlready(c, etag) ? c.body(null, 304, headers) : c.body(file.bytes, 200, headers);
   });
 }

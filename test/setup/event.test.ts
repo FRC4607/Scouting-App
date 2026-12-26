@@ -78,6 +78,23 @@ test("an event is loaded by its key and refreshed, and the server says in its ow
   await page.context().close();
 });
 
+test("the whole address of an event does as well as its key, and nobody is asked about something that cannot be a key", async () => {
+  const page = await here.admin(), key = text(page, "Load an event from The Blue Alliance");
+  for (const typed of ["https://www.thebluealliance.com/events/2027", "lakeside", "2027 ilch"]) {
+    await key.fill(typed);
+    await button(page, "Load").click();
+    await page.getByText("Type the key of the event first, for example 2027ilch.").waitFor();
+    assert.equal(await key.inputValue(), typed, "it can be corrected");
+  }
+  for (const typed of ["https://www.thebluealliance.com/event/2027ilch#rankings", "thebluealliance.com/match/2027ilch_qm4", " 2027ILCH/ "]) {
+    await key.fill(typed);
+    await key.press("Enter");
+    await page.getByText("Load 2027ilch and make it the active event? Every phone switches to it.").waitFor();
+    await button(page, "Not now").click();
+  }
+  await page.context().close();
+});
+
 test("a new event is typed by hand, its lines are checked while somebody types, and it does not become active by itself", async () => {
   const page = await here.admin();
   await button(page, "Type a new event by hand").click();

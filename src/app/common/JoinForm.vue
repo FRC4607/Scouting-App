@@ -20,10 +20,11 @@ const problem = ref("");
 
 /** Admins can paste their link instead of the code, because an app on the home screen of an iPhone has no address bar. */
 const link = computed(() => invite || code.value.split("#")[1]?.trim());
-let known = ""; // a name that another phone has already. Whoever sends it a second time means it
+let known = ""; // a name that another device has already. Whoever sends it a second time means it
 function send(): Promise<void> {
   if (rename) return rename(first.value);
-  return link.value ? openInvite(link.value, first.value) : join(code.value, first.value, first.value === known);
+  const isKnown = first.value === known;
+  return link.value ? openInvite(link.value, first.value, isKnown) : join(code.value, first.value, isKnown);
 }
 
 async function enter() {

@@ -1,7 +1,11 @@
 // Around the open form: another robot, a saved report that is corrected, a new version of the form, and a second window.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import type { Page } from "playwright-core";
 import { eventInfo, saveTyped } from "../../src/server/db/events.ts";
+import { keepFix } from "../../src/server/db/reports.ts";
+import { uuid } from "../../src/shared/text.ts";
+import type { Answer, FixField } from "../../src/shared/types.ts";
 import { publishNow, withEvent } from "../help/screens/event.ts";
 import {
   AUTO, bumper, countAndSave, lookAtServer, named, open, openForm, press, reportsBy, shows, tap, TELEOP, TELEOP_ID, title, undo,
@@ -172,6 +176,84 @@ test("a scout takes back a report that should not count: it stays in the list, a
   await press(page, "Save change");
   await sent();
   assert.deepEqual((await counted()).sort(), [true, true]);
+  await end();
+});
+
+/* ---------- what an admin has corrected ---------- */
+
+const correctedBy = async (scout: string, field: FixField, value: Answer, was: Answer) => {
+  const [report] = await reportsBy(here, scout);
+  await keepFix(here.db, { id: uuid(), report: report!.id, field, value, was, reason: "", by: "Sam" });
+};
+const CORRECTED = ".how-far:not(:has(.state))";
+/** Opens the report about Q9, and waits until the phone has the newest results. The clock of the server only gives seconds. */
+async function openWithResults(page: Page): Promise<void> {
+  await page.waitForTimeout(1100);
+  await press(page, /^My reports/);
+  const answer = page.waitForResponse(/api\/results/);
+  await press(page, /^Q9 /);
+  await (await answer).finished();
+}
+async function saysNothing(page: Page): Promise<void> {
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(CORRECTED).count(), 0);
+}
+
+test("a report that an admin has corrected says so to its scout, and what the results use", async () => {
+  const { page, name, end, sent } = await openForm(here);
+  await countAndSave(page, 3);
+  await sent();
+  await openWithResults(page);
+  await saysNothing(page);
+  await correctedBy(name, `answers.${TELEOP_ID}`, 7, 3);
+  await press(page, "Back");
+  await openWithResults(page);
+  await shows(page, CORRECTED, "An admin changed Teleop cycles from 3 to 7. The results use that.");
+  await press(page, "Correct this report");
+  await page.locator(CORRECTED).waitFor({ state: "detached" }); // not while somebody fills it in
+  await tap(page, TELEOP, 2);
+  await press(page, "Next: Finish");
+  await press(page, "Save change");
+  await sent();
+  await correctedBy(name, "seat", "red3", "red2");
+  await correctedBy(name, "team", "9983", "9978");
+  await openWithResults(page);
+  await shows(page, CORRECTED, "An admin changed the team from 9978 to 9983, changed the robot from Red 2 to Red 3 "
+    + "and changed Teleop cycles from 5 to 7. The results use that.");
+  await end();
+});
+
+test("as long as the results are older than what the scout has saved last, no admin is blamed for the difference", async () => {
+  const { page, end, sent } = await openForm(here);
+  await countAndSave(page, 3);
+  await sent();
+  await openWithResults(page);
+  await saysNothing(page);
+  await page.route("**/api/results?*", () => {}); // from now on the answer is on its way
+  await press(page, "Correct this report");
+  await tap(page, TELEOP, 2);
+  await press(page, "Next: Finish");
+  await press(page, "Save change");
+  await sent();
+  await press(page, /^Q9 /);
+  await shows(page, ".how-far", /^Sent Saved by /);
+  await saysNothing(page);
+  await end();
+});
+
+test("an answer that does not fit is left out of the results, and that was no admin either", async () => {
+  await publishNow(here, "match", doc => {
+    doc.pages[1].items.push({ id: "q_weight", type: "number", label: "Weight", width: "full", set: { max: 150 } });
+    return doc;
+  });
+  const { page, end, sent } = await openForm(here);
+  await tap(page, TELEOP, 1);
+  await press(page, "Next: Finish");
+  await page.getByRole("textbox", { name: "Weight" }).fill("900");
+  await press(page, "Save report");
+  assert.equal((await sent())[0]!.answers.q_weight, 900);
+  await openWithResults(page);
+  await saysNothing(page);
   await end();
 });
 

@@ -3,17 +3,18 @@ import { existsSync, readFileSync } from "node:fs";
 import type { Publish } from "../shared/api.ts";
 import type { Reworded } from "../shared/changes.ts";
 import { readFormFile } from "../shared/formfile.ts";
-import { count } from "../shared/text.ts";
+import { count, list } from "../shared/text.ts";
 import { runBackup, type BackupParts } from "./backup/backup.ts";
 import { runProgram } from "./backup/dumps.ts";
 import { restore } from "./backup/restore.ts";
 import { readConfig, readEnvironment, type Config } from "./config.ts";
 import { designBy, designFile } from "./db/designs.ts";
+import { chooseEvent } from "./db/events.ts";
 import type { Db } from "./db/open.ts";
 import { inviteLink } from "./db/people.ts";
 import { publish, tryPublish } from "./db/publish.ts";
 import { countReports } from "./db/reports.ts";
-import { saveSetting, writeLog } from "./db/settings.ts";
+import { writeLog } from "./db/settings.ts";
 import { updateViews, viewProblem } from "./db/views.ts";
 import { isSentence, logProblem } from "./errors.ts";
 import { openDatabase, prepareDatabase } from "./start.ts";
@@ -93,7 +94,7 @@ function newWords(asks: Reworded[]): string {
 
 async function changeEvent({ db, tba, print }: CommandParts, key: string): Promise<void> {
   await loadEvent(db, tba, key);
-  await saveSetting(db, "event", key);
+  await chooseEvent(db, key);
   await writeLog(db, WHO, "Loaded the event " + key);
   print(key + " is loaded and active.");
 }
@@ -110,12 +111,14 @@ async function saveNow(parts: CommandParts): Promise<void> {
 }
 
 async function putBack(parts: CommandParts, file: string): Promise<void> {
-  const { print, db } = parts, { before, photosBack, photosMissing, peopleFromBackup } = await restore(savingParts(parts), file);
+  const { print, db } = parts, { before, photosBack, photosMissing, peopleFromBackup, lost } = await restore(savingParts(parts), file);
   const reports = await countReports(db), until = reports.last?.slice(0, 16).replace("T", " ");
   // So that whoever took the wrong file notices it.
   print("The backup is back. It has " + count(reports.count, "report") + (until ? ", the last one from " + until + " UTC." : "."));
   print(photosBack + " photos came from the second machine. " + photosMissing + " are missing. Phones that have them will be asked.");
   if (peopleFromBackup) print("Look at the devices in Setup. Whoever was removed after this backup was made is there again.");
+  const made = [...(lost.fixes ? [count(lost.fixes, "correction")] : []), ...(lost.edits ? [count(lost.edits, "change") + " in the editor"] : [])];
+  if (made.length) print("It does not have " + list(made) + " that came after it. No phone brings them back, so make them again.");
   if (before) print("What was here before is in " + before + ". Restore that file to undo this.");
 }
 

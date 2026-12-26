@@ -5,7 +5,7 @@ import type { Match, Team } from "../shared/types.ts";
 import { activeEvent, loadedBefore, saveLoaded, type Loaded, type LoadedBefore } from "./db/events.ts";
 import type { Db } from "./db/open.ts";
 import { refuse } from "./errors.ts";
-import { isDay, isMatchKey, isText, objectsIn } from "./read.ts";
+import { isDay, isMatchKey, isText, objectsIn, plain } from "./read.ts";
 
 export const BLUE_ALLIANCE = "https://www.thebluealliance.com/api/v3";
 
@@ -37,7 +37,7 @@ const nonsense = () =>
 
 function aboutOf(e: unknown): Pick<Loaded, "name" | "starts" | "ends"> {
   if (!isObject(e) || !isText(e.name) || !isDay(e.start_date) || !isDay(e.end_date)) return nonsense();
-  return { name: e.name, starts: e.start_date, ends: e.end_date };
+  return { name: plain(e.name), starts: e.start_date, ends: e.end_date };
 }
 
 /** Leaves out single lines that make no sense, so that they do not cost the others. When none of them does, something else is wrong. */
@@ -52,7 +52,7 @@ const teamIn = (key: unknown) => (isText(key) ? /^frc(\w{1,10})$/.exec(key)?.[1]
 
 function teamOf({ key, nickname, name }: Line): Team | null {
   const number = teamIn(key), called = [nickname, name].find((x): x is string => isText(x) && x !== "");
-  return number ? { number, name: called ?? "" } : null;
+  return number ? { number, name: plain(called) } : null;
 }
 
 function matchOf({ key, predicted_time, time, alliances }: Line): Match | null {

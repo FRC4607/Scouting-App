@@ -2,27 +2,27 @@
 // In real Chrome, against the real server. The changes are made without the panel, which has tests of its own.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import type { Page } from "playwright-core";
-import { designFile, liveDesigns } from "../../src/server/db/designs.ts";
-import { addEdits } from "../../src/server/db/drafts.ts";
+import type { Page, Response } from "playwright-core";
+import { designFile, liveDesigns, moveUp } from "../../src/server/db/designs.ts";
+import { addEdits, makeDesign } from "../../src/server/db/drafts.ts";
 import { publish } from "../../src/server/db/publish.ts";
 import type { Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import { newId } from "../../src/shared/text.ts";
-import type { FormDoc, Item, LookDoc } from "../../src/shared/types.ts";
+import type { FormDoc, Item, LookDoc, PageDoc } from "../../src/shared/types.ts";
 import { counter } from "../help/app.ts";
 import { resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
-import { faultsIn, lookNow, make, onServer, openEditor, saved, until, type Draft } from "../help/screens/draft.ts";
+import { faultsIn, lookNow, make, nextNews, onServer, openEditor, saved, until, type Draft } from "../help/screens/draft.ts";
 import { publishNow, putAway } from "../help/screens/event.ts";
-import { AUTO_ID, BROKE_ID, DEFENSE_ID, DRIVER_ID } from "../help/screens/scout.ts";
+import { AUTO_ID, BROKE_ID, DEFENSE_ID, DRIVER_ID, TELEOP_ID } from "../help/screens/scout.ts";
 import { button, setup } from "../help/screens/setup.ts";
 
 const here = setup();
 beforeEach(() => here.fresh());
 after(() => assert.deepEqual(here.problems, []));
 
-const LAPTOP = { viewport: { width: 1280, height: 900 } }, BIG = "p_965c2df93dd6"; // the first page of the match form
+const LAPTOP = { viewport: { width: 1280, height: 900 } }, BIG = "p_965c2df93dd6", FINISH = "p_1132357aff3e"; // the pages of the match form
 const SILENT = "The server does not answer. Check the signal and try again.";
 const add = (label: string): Edit => ({ do: "add", value: counter("q_" + label.toLowerCase() + "_00", label), home: BIG, after: null });
 const rename = (part: string, to: string): Edit => ({ do: "set", part, key: "label", to });
@@ -30,14 +30,16 @@ const rename = (part: string, to: string): Edit => ({ do: "set", part, key: "lab
 const designOf = async (slug: string) => (await liveDesigns(here.db)).find(design => design.slug === slug)!;
 const itemCalled = (doc: FormDoc, label: string): Item | undefined => itemsOf(doc).find(item => item.label === label);
 /** Another admin changes something, on another laptop. */
-const priyaMakes = (...edits: Edit[]) => addEdits(here.db, "match", edits.map(edit => ({ ...edit, id: newId("e") })), "Priya");
+const priyaMakes = (...edits: Edit[]) => addEdits(here.db, "match", { edits: edits.map(edit => ({ ...edit, id: newId("e") })) }, "Priya");
 
 /** An admin with these changes, who has just pressed Publish. */
 async function sheetWith(edits: Edit[], slug = "match", more = {}): Promise<{ page: Page; draft: Draft }> {
   const page = await here.admin({ ...LAPTOP, ...more }), draft = await openEditor(page, here.url, slug);
   if (edits.length) await make(draft, ...edits);
-  await button(page, "Publish").click();
-  await page.getByText("Looking at what has changed").waitFor({ state: "detached" });
+  // It opens with what the editor has, and looks at the server at once. What somebody changes before the answer is in it as well.
+  const isLook = (answer: Response) => answer.request().method() === "GET" && answer.url().endsWith("/api/admin/designs/" + slug);
+  await Promise.all([page.waitForResponse(isLook), button(page, "Publish").click()]);
+  await page.waitForTimeout(50);
   return { page, draft };
 }
 const sheet = (page: Page) => page.getByRole("dialog");
@@ -48,6 +50,9 @@ const changes = (page: Page) => page.locator(".changes li").evaluateAll(lines =>
 }));
 /** An answer to new words. Its name goes on with what it means. */
 const answer = (page: Page, name: string) => page.getByRole("button", { name: name + "." });
+const note = (page: Page) => page.getByRole("textbox", { name: "What did you change?" });
+/** Another screen of the app, without loading it anew. */
+const goTo = (page: Page, path: string) => page.evaluate(path => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); }, path);
 const isLive = (page: Page, number: number) => page.locator(".said").getByText("Version " + number + " is live.").waitFor();
 const standsAt = (page: Page) => page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!.trim());
 
@@ -57,20 +62,54 @@ test("a change is saved, looked at and published with a note, and this device ha
   const { page, draft } = await sheetWith([add("Fouls")]), before = await designOf("match");
   await page.getByRole("heading", { name: "Publish version 2" }).waitFor();
   assert.deepEqual(await changes(page), ["Added | Fouls | A new column, fouls. Reports saved before this show it as not asked."]);
-  await sheet(page).getByText("Scouts read it on their first screen for a day.").waitFor();
-  await sheet(page).getByText(/Q\d+ is being played now\. Phones without signal keep version 1 until they reconnect\./).waitFor();
+  await sheet(page).getByText("Scouts read it on their first screen until they save a report on it, for a day at most.").waitFor();
+  assert.match(await sheet(page).locator(".playing").innerText(), /^Q\d+ is being played now\. It is better to publish between two matches\.$/);
   await sheet(page).getByText("Phones with signal get version 2 within five minutes, all others when they reconnect. A form that is open is finished as it was started, and every answer counts.").waitFor();
   assert.equal((await designOf("match")).live.id, before.live.id, "looking changes nothing");
 
-  await page.getByRole("textbox", { name: "What did you change?" }).fill("Fouls are back");
+  await note(page).fill("Fouls are back");
   await button(page, "Publish version 2").click();
   await isLive(page, 2);
   const { live } = await designOf("match");
   assert.deepEqual([live.number, live.by, live.note, itemCalled(live.doc as FormDoc, "Fouls")!.column], [2, "Sam", "Fouls are back", "fouls"]);
   assert.deepEqual((await onServer(here)).edits, []);
   await page.waitForFunction(({ file, canUndo }) => file.value!.versions.length === 2 && !canUndo.value, draft);
-  await page.evaluate(() => { history.pushState(null, "", "/"); dispatchEvent(new PopStateEvent("popstate")); });
+  await goTo(page, "/");
   await page.getByText("Fouls are back").waitFor(); // on the Scout screen
+  await page.context().close();
+});
+
+test("when nobody writes a note, scouts read the first changes, and they stand in the empty box in pale letters", async () => {
+  const { page } = await sheetWith([add("Fouls"), rename(DRIVER_ID, "Driver skill"), { do: "set", part: DEFENSE_ID, key: "required", to: true }, { do: "remove", part: BROKE_ID }]);
+  const words = "Added Fouls. Driver rank is now Driver skill. Now required: Defense rank. And 1 more change.";
+  assert.deepEqual([await note(page).getAttribute("placeholder"), await note(page).inputValue()], [words, ""]);
+  await answer(page, "Same question, Driver skill").click();
+  await button(page, "Publish version 2").click();
+  await isLive(page, 2);
+  await goTo(page, "/");
+  await page.getByText(words).waitFor();
+  await page.context().close();
+});
+
+test("a long note can be read as a whole before it goes to the scouts once more", async () => {
+  const { page, draft } = await sheetWith([add("Fouls")]), long = "Count only what leaves the robot, and ask Sam when you are not sure. ".repeat(3).trim();
+  await note(page).fill(long);
+  await button(page, "Publish version 2").click();
+  await isLive(page, 2);
+  await make(draft, add("Drops"));
+  await button(page, "Publish").click();
+  assert.equal(await note(page).inputValue(), long + " Added Drops.");
+  for (const width of [360, 1280]) {
+    await resize(page, width, 800);
+    assert.ok(await note(page).evaluate(box => box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight), width + " px");
+  }
+  await page.context().close();
+});
+
+test("the good news comes after the sheet is gone, or a screen reader would not hear it", async () => {
+  const { page } = await sheetWith([add("Fouls")]), news = await nextNews(page);
+  await button(page, "Publish version 2").click();
+  assert.deepEqual(await news(), ["Version 2 is live.", false]);
   await page.context().close();
 });
 
@@ -90,7 +129,7 @@ test("when somebody else has published all of it already, it says so, and there 
 
 test("without a match on the field nobody is warned, and nobody warns about a look or a screen", async () => {
   const { page: other } = await sheetWith([{ do: "set", part: "", key: "accent", to: "#336699" }], "look");
-  assert.deepEqual(await changes(other), ["Changed | Button color | Screens only."]);
+  assert.deepEqual(await changes(other), ["Changed | Button color | Saved answers stay as they are."]);
   assert.equal(await sheet(other).getByText("is being played now").count(), 0);
   await sheet(other).getByText("Admins read it under History.").waitFor();
   await button(other, "Publish version 2").click();
@@ -107,15 +146,29 @@ test("without a match on the field nobody is warned, and nobody warns about a lo
 test("a second note on the same day begins with the first one, because scouts still read it", async () => {
   await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
   await here.db.query("alter table app.design_versions disable trigger all; update app.design_versions set note = 'Nine new questions' where number = 2");
-  const { page } = await sheetWith([add("Fouls")]), note = page.getByRole("textbox", { name: "What did you change?" });
-  assert.equal(await note.inputValue(), "Nine new questions");
+  const { page } = await sheetWith([add("Fouls")]);
+  assert.equal(await note(page).inputValue(), "Nine new questions. Added Fouls.", "and goes on with what is new now");
   await sheet(page).getByText("They still read what stands there from version 2.").waitFor();
-  await note.fill("");
-  assert.equal(await note.inputValue(), "", "whoever wants it empty can have it empty");
+  await note(page).fill("");
+  assert.equal(await note(page).inputValue(), "", "whoever wants it empty can have it empty");
   await page.context().close();
   await here.db.query("update app.design_versions set at = now() - interval '25 hours' where number = 2");
   const { page: next } = await sheetWith([]);
-  assert.equal(await next.getByRole("textbox", { name: "What did you change?" }).inputValue(), "");
+  assert.equal(await note(next).inputValue(), "");
+  await next.context().close();
+});
+
+test("a table without columns of its own follows the match form, and the sheet says what it will show", async () => {
+  await publishNow(here, "match", (doc: FormDoc) => { doc.pages[1]!.items.push(counter("q_climbs0001", "Climbs")); return doc; });
+  const says = (page: Page) => sheet(page).getByText("Teams will show Climbs in the place of Defense rank.");
+  const { page } = await sheetWith([{ do: "move", part: "q_climbs0001", home: FINISH, after: null }]);
+  assert.deepEqual((await changes(page)).map(line => line.split(" | ")[0]), ["Reordered"]);
+  await says(page).waitFor();
+  await page.context().close();
+  await publishNow(here, "teams", (doc: PageDoc) => ({ ...doc, items: doc.items.map(item => (item.type === "table" ? { ...item, set: { questions: [AUTO_ID] } } : item)) }));
+  const { page: next } = await sheetWith([]);
+  await button(next, "Publish version 3").waitFor();
+  assert.equal(await says(next).count(), 0, "somebody has picked its columns");
   await next.context().close();
 });
 
@@ -138,6 +191,14 @@ test("everything that stops it is a way to the box where it is put right", async
   await saved(page, draft);
   const { doc } = await onServer(here);
   assert.deepEqual([(doc as FormDoc).title, itemCalled(doc as FormDoc, "Climbs")?.id], ["Matches", nameless.id]);
+  await page.context().close();
+});
+
+test("the sheet says whose work it is that keeps this from going live", async () => {
+  await priyaMakes({ do: "add", value: { id: "q_nameless1", type: "counter", label: "", width: "half", set: {} }, home: FINISH, after: null });
+  const { page } = await sheetWith([{ do: "set", part: AUTO_ID, key: "help", to: "Only what went in" }]);
+  await sheet(page).getByText("1 thing keeps it from going live:").waitFor();
+  await sheet(page).getByText(/^1 of 2 changes is by Priya, the last one (just now|1 minute ago)\.$/).waitFor();
   await page.context().close();
 });
 
@@ -194,6 +255,13 @@ test("an option that means something else gets a new id, and one that only got a
   await page.context().close();
 });
 
+test("a question mark at the end of the new words is the only mark there", async () => {
+  const { page } = await sheetWith([rename(TELEOP_ID, "How many teleop cycles?")]);
+  await sheet(page).getByText("Teleop cycles is now How many teleop cycles? Is it still the same question?").waitFor();
+  assert.doesNotMatch(await sheet(page).innerText(), /\?\./);
+  await page.context().close();
+});
+
 test("when a question starts anew, nobody is asked about its options any more", async () => {
   const language = itemCalled((await designOf("pit")).live.doc as FormDoc, "Programming language")!;
   const { page } = await sheetWith([rename(language.id, "Drivetrain"), rename(language.options![0]!.id, "Swerve")], "pit");
@@ -213,12 +281,33 @@ test("two quick taps on Different question make one new question, and press noth
   await page.context().close();
 });
 
+test("when two admins say at the same moment that it is a different question, there is one, with what each of them has done", async () => {
+  const { page: sam } = await sheetWith([rename(DRIVER_ID, "Driver skill")]), { page: priya } = await sheetWith([], "match", { name: "Priya" });
+  await priyaMakes({ do: "set", part: DRIVER_ID, key: "help", to: "Also when it broke down" }); // both sheets are open already
+  const both = Promise.withResolvers<void>();
+  let said = 0;
+  for (const page of [sam, priya]) await page.route("**/edits", async route => { // neither of them hears of the other one before
+    if (route.request().postData()!.includes('"add"')) {
+      if (++said === 2) both.resolve();
+      await both.promise;
+    }
+    await route.continue();
+  });
+  await Promise.all([sam, priya].map(page => answer(page, "Different question, Driver skill").click()));
+  await Promise.all([sam, priya].map(page => button(page, "Publish version 2").waitFor()));
+  const skills = itemsOf((await onServer(here)).doc as FormDoc).filter(({ label }) => label === "Driver skill");
+  assert.deepEqual(skills.map(({ id, help }) => [id === DRIVER_ID, help]), [[false, "Also when it broke down"]]);
+  await button(sam, "Publish version 2").click();
+  await isLive(sam, 2);
+  for (const page of [sam, priya]) await page.context().close();
+});
+
 /* ---------- somebody else ---------- */
 
 test("the work of somebody else is named, and what she changes while the sheet is open waits for the next version", async () => {
   await priyaMakes(add("Fouls"), { do: "set", part: "q_fouls_00", key: "help", to: "Also those that nobody has called" }, { do: "remove", part: BROKE_ID });
   const { page, draft } = await sheetWith([{ do: "set", part: DEFENSE_ID, key: "width", to: "half" }]);
-  await sheet(page).getByText(/^2 of these changes are by Priya, the last one (just now|1 minute ago)\.$/).waitFor();
+  await sheet(page).getByText(/^2 of 3 changes are by Priya, the last one (just now|1 minute ago)\.$/).waitFor();
   await priyaMakes(add("Climbs"));
   await lookNow(page);
   await page.waitForFunction(({ doc }) => JSON.stringify(doc.value).includes("Climbs"), draft); // the editor below the sheet has it already
@@ -280,14 +369,14 @@ test("without signal it says so, and Try again goes on where it was", async () =
 test("everything typed stays when an answer gets lost, and pressing again publishes once", async () => {
   const { page } = await sheetWith([rename(DRIVER_ID, "Driver skill")]);
   await answer(page, "Same question, Driver skill").click();
-  await page.getByRole("textbox", { name: "What did you change?" }).fill("Clearer words");
+  await note(page).fill("Clearer words");
   await page.route("**/publish", async route => { // it arrives and is done, but nobody hears of it
     await route.fetch();
     await route.abort();
   }, { times: 1 });
   await button(page, "Publish version 2").click();
   await sheet(page).getByText(SILENT).waitFor();
-  assert.equal(await page.getByRole("textbox", { name: "What did you change?" }).inputValue(), "Clearer words");
+  assert.equal(await note(page).inputValue(), "Clearer words");
   await button(page, "Publish version 2").click();
   await isLive(page, 2);
   const { versions } = (await designFile(here.db, "match"))!;
@@ -321,10 +410,57 @@ test("a new form begins on the phones with its first version", async () => {
   await button(page, "Publish").click();
   await button(page, "Publish version 1").waitFor();
   assert.deepEqual(await changes(page), ["First version | Climb | It has no answers yet."]);
-  assert.equal(await sheet(page).getByText(/open is finished|off the phones|being played/).count(), 0);
+  assert.equal(await sheet(page).getByText(/open is finished|It stays off|being played/).count(), 0);
   await button(page, "Publish version 1").click();
   await isLive(page, 1);
   assert.equal((await designOf(slug)).live.number, 1);
+  await page.context().close();
+});
+
+test("whoever publishes another form about the same reads which one the scouts get first, and what to do about it", async () => {
+  const says = async (title: string, about: FormDoc["about"], words: string, change = async (_: string) => {}) => {
+    const doc: FormDoc = { kind: "form", title, about, pages: [{ id: "p_" + about + "0001", title, items: [counter("q_" + about + "0001", "Climbs")] }] };
+    const slug = await makeDesign(here.db, { doc }, "Sam");
+    await change(slug);
+    const { page } = await sheetWith([], slug);
+    await sheet(page).getByText(words, { exact: true }).waitFor();
+    await page.context().close();
+  };
+  await says("Pit 2028", "team", "Pit and this form will stand side by side under Pits. In Setup you can take Pit off the phones.");
+  await says("Match 2028", "robot", "Start scouting opens Match, because it stands above this one. In Setup you can move this one up or take Match off the phones.");
+  await says("Match 2029", "robot", "Start scouting will open this form, because it stands above Match.", async slug => {
+    for (let n = 0; n < 5; n++) await moveUp(here.db, slug); // above all other forms
+  });
+});
+
+test("the sheet opens in its full size, and publishes nothing before all of it is saved and looked at anew", async () => {
+  const page = await here.admin(LAPTOP), draft = await openEditor(page, here.url), gate = Promise.withResolvers<void>();
+  await saved(page, draft);
+  await page.route("**/api/admin/designs/match**", async route => { await gate.promise; await route.continue(); });
+  await make(draft, add("Fouls"));
+  await button(page, "Publish").click();
+  await button(page, "One moment").waitFor();
+  assert.equal((await changes(page)).length, 1);
+  const high = () => sheet(page).evaluate(sheet => sheet.getBoundingClientRect().height), before = await high();
+  gate.resolve();
+  await button(page, "Publish version 2").waitFor();
+  assert.equal(await high(), before);
+  for (const [width, height] of [[844, 390], [390, 844], [360, 640]] as const) {
+    await resize(page, width, height);
+    const [main, other] = await page.locator(".steps button").evaluateAll(all => all.map(one => one.getBoundingClientRect().height));
+    assert.equal(main, other, "two buttons beside each other, at " + width + " px");
+  }
+  await page.context().close();
+});
+
+test("the box about new words has an edge that can be seen, also when the button color is that of the sheet", async () => {
+  await publishNow(here, "look", (doc: LookDoc) => ({ ...doc, accent: doc.panel }));
+  const { page } = await sheetWith([rename(DRIVER_ID, "Driver skill")]);
+  const [edge, width, around] = await page.locator(".new-words").evaluate(box => {
+    const { borderTopColor, borderTopWidth } = getComputedStyle(box);
+    return [borderTopColor, borderTopWidth, getComputedStyle(box.closest("dialog")!).backgroundColor];
+  });
+  assert.ok(edge !== around && width === "2px", [edge, width, around].join());
   await page.context().close();
 });
 

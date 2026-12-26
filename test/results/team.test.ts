@@ -89,6 +89,8 @@ test("for a team that nobody has reported the screen says where it plays next, a
   await goTo(other.page, "9974");
   const next = matches.slice(6).find(match => seatOf(match, "9974"))!, seat = seatName(seatOf(next, "9974")!);
   await until(other.page, CARD, [`Nobody has reported 9974 yet. Watch it in ${matchName(next.key, true)}, where it plays as ${seat}.`]);
+  const missing = matches.slice(0, 6).filter(match => seatOf(match, "9974")).map(({ key }) => matchName(key, true));
+  await until(other.page, FACTS, ["Not in yet: " + missing.join(" and ") + "."]); // that nobody has watched it is said once
   await other.end();
   await withEvent(here, { matches: [] }, async () => {
     await send(here, {}, { event: "2027other", match: "qm1", team: "9971", seat: "red1" });

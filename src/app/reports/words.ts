@@ -24,7 +24,7 @@ interface Past {
   isUndone?: boolean;
 }
 
-export function wordsFor({ version, sent, earlier, fixes }: ReportFile, events: Status["events"]) {
+export function wordsFor({ version, sent, savedAt, earlier, fixes }: ReportFile, events: Status["events"]) {
   const asked = new Map(version && askedIn([version]).map(q => [q.id, q]));
   const items = new Map(version && questionsOf(version.doc).map(item => [item.id, item]));
   const places: Partial<Record<FixField, (value: string) => string>> = {
@@ -66,8 +66,14 @@ export function wordsFor({ version, sent, earlier, fixes }: ReportFile, events: 
     ];
   }
 
+  /** By the clock of the server, as corrections have it. That of the phone was off by as much as when it saved this last. */
+  function timeOf(report: Report): string {
+    const at = Date.parse(report.savedAt) + Date.parse(savedAt) - Date.parse(sent.savedAt);
+    return Number.isNaN(at) ? savedAt : new Date(at).toISOString();
+  }
+
   return {
-    nameOf, show,
+    nameOf, show, news,
     isAsked: (field: FixField): boolean => asked.has(field.slice(8)),
 
     /** "Avery said 7" */
@@ -82,7 +88,7 @@ export function wordsFor({ version, sent, earlier, fixes }: ReportFile, events: 
     history(): Past[] {
       const all: Past[] = fixes.map(({ by, at, undone, field, was, value }) => ({ who: by, at, isUndone: undone, did: did(field, was, value) }));
       for (const [n, report] of [...earlier, sent].entries())
-        for (const did of news(report, earlier[n - 1])) all.push({ who: report.scout, did, at: report.savedAt });
+        for (const did of news(report, earlier[n - 1])) all.push({ who: report.scout, did, at: timeOf(report) });
       return all.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     },
   };

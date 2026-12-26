@@ -5,11 +5,13 @@ import { test } from "node:test";
 import { changesOf, reworded } from "../../src/shared/changes.ts";
 import { checkDoc } from "../../src/shared/check.ts";
 import {
-  askedIn, checkAnswer, checkAnswers, itemsOf, missing, nameColumns, questionsOf, startAnswers,
+  askedIn, checkAnswer, checkAnswers, itemsOf, missing, nameColumns, nameOf, questionsOf, startAnswers,
 } from "../../src/shared/form.ts";
+import { scaleOf, type Question } from "../../src/shared/results.ts";
 import { hashOf } from "../../src/shared/text.ts";
 import type { FormDoc, Item, Version } from "../../src/shared/types.ts";
 import { widgets } from "../../src/widgets/index.ts";
+import { defineWidget, type Widget } from "../../src/widgets/widget.ts";
 
 const start = (name: string) => JSON.parse(readFileSync("src/server/start/" + name + ".json", "utf8")) as FormDoc;
 const version = (doc: FormDoc, number: number): Version<FormDoc> => ({ id: "v_" + number, design: "d", number, doc, hash: "", needs: [], note: "", by: "Sam", at: "" });
@@ -45,6 +47,63 @@ test("a rename keeps the column, asks a person, and says so", () => {
   assert.deepEqual(reworded(v2, asked).map(r => [r.was, r.now]), [["Driver rank", "Driver skill"]]);
   assert.deepEqual(changesOf(v1, v2, asked, { [find(v1, "driver_rank").id]: 74 }), [{ what: "Renamed", about: "Driver rank is now Driver skill", data: "Same column, with its 74 saved answers." }]);
   assert.equal(find(nameColumns(v2, asked), "driver_rank").label, "Driver skill");
+});
+
+test("an extra button that comes back with other words asks whether old answers may get them, also a version later", () => {
+  const start1 = start("match"), driver = find(start1, "driver_rank"), docs = ["Can’t tell", "", "Did not drive"].map(extra => {
+    const doc = structuredClone(start1);
+    find(doc, "driver_rank").set = { ...driver.set, extra };
+    return doc;
+  }) as [FormDoc, FormDoc, FormDoc];
+  const asked = askedIn([version(docs[0], 1), version(docs[1], 2)]);
+  const asks = (doc: FormDoc) => reworded(doc, asked).map(({ was, now }) => [was, now]);
+  const [was, now] = ["Can’t tell", "Did not drive"].map(extra => "Driver rank (1 is Worst, 5 is Best, " + extra + ")");
+  assert.deepEqual(asks(docs[2]), [[was, now]]);
+  assert.deepEqual([asks(docs[1]), asks(docs[0])], [[], []], "nothing is asked without a button or when it is the old one again");
+  assert.equal(reworded(docs[1], askedIn([version(docs[0], 1)])).length, 1, "taking it off asks as before");
+});
+
+test("new words of any widget are named, in the way its settings say", () => {
+  const says = (word: string, set: Item["set"]) => set.most + " is " + word;
+  const scale = defineWidget({
+    type: "made-up scale", name: "Scale", hint: "", icon: "bars", kind: "number", on: ["form"], minWidth: 200, sample: () => 2,
+    settings: [
+      { id: "most", label: "Highest number", is: "number", start: 10, effect: "fixed" },
+      { id: "middle", label: "In the middle", is: "text", start: "", effect: "words" },
+      { id: "top", label: "At the top", is: "text", start: "", effect: "words", says },
+    ],
+  });
+  const all = widgets as Map<string, Widget>;
+  all.set(scale.type, scale as unknown as Widget);
+  const doc = (middle: string): FormDoc => ({ kind: "form", title: "T", about: "robot", pages: [{ id: "p_1", title: "P", items: [
+    { id: "q_1", type: scale.type, label: "Shooting", width: "full", column: "shooting", set: { middle, top: "Great" } },
+  ] }] });
+  const asked = askedIn([version(doc("OK"), 1)]);
+  const [ask] = reworded(doc("So so"), asked), q: Question = { ...asked[0]!, form: "d", title: "T", about: "robot", ids: ["q_1"] };
+  assert.deepEqual([ask!.was, ask!.now], ["Shooting (OK, 10 is Great)", "Shooting (So so, 10 is Great)"]);
+  assert.equal(scaleOf(q), "10 is Great", "and beside a number stands what is right");
+  all.delete(scale.type);
+});
+
+test("a tile has the words of its question, also when it knows a ranking by the id of the other alliance", () => {
+  const tile = (label: string, question: string): Item => ({ id: "t_1", type: "stat", label, width: "full", set: { question } });
+  const asked = [{ id: "q_1", label: "Cycles" }, { id: "red", ids: ["red", "blue"], label: "Ranking" }];
+  const names = [tile("", "q_1"), tile("", "blue"), tile("My words", "q_1"), tile("", "gone")].map(item => nameOf(item, asked));
+  assert.deepEqual(names, ["Cycles", "Ranking", "My words", "Big number"]);
+});
+
+test("an option that is no longer offered stays where it was in the list, because tables sort by it", () => {
+  const options = (...names: string[]) => names.map(name => ({ id: "o_" + name, label: name }));
+  const climb = (...names: string[]): FormDoc => ({ kind: "form", title: "T", about: "robot", pages: [{ id: "p_1", title: "P", items: [
+    { id: "q_1", type: "choice", label: "Climb", width: "full", set: {}, options: options(...names) },
+  ] }] });
+  const order = (...versions: string[][]) =>
+    askedIn(versions.map((names, n) => version(climb(...names), n + 1)))[0]!.options.map(({ label }) => label).join();
+  const first = ["none", "low", "mid", "high"];
+  assert.equal(order(first, ["low", "mid", "high"]), "none,low,mid,high");
+  assert.equal(order(first, ["none", "low", "bar", "high"]), "none,low,mid,bar,high", "what took its place comes right behind it");
+  assert.equal(order(first, ["none", "high"], ["none", "high", "deep"]), "none,low,mid,high,deep");
+  assert.equal(order(["a", "b", "c"], ["c", "a"], ["a", "c"]), "a,b,c", "and it follows when the others are sorted");
 });
 
 test("what is locked stays locked: type, one or many, side of the alliance, and what a report is about", () => {

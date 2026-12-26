@@ -1,9 +1,9 @@
 // Reports exactly as the scouts sent them, and beside them the values that results use, with every fix applied.
-import type { Receipt, ReportFile, ReportLine } from "../../shared/api.ts";
+import type { Receipt, ReportFile, ReportLine, Status } from "../../shared/api.ts";
 import { withFixes } from "../../shared/fixes.ts";
 import { checkAnswers } from "../../shared/form.ts";
-import { SEATS } from "../../shared/schedule.ts";
-import type { Fix, FormDoc, Report, Seat, Version } from "../../shared/types.ts";
+import { beganAt, SEATS } from "../../shared/schedule.ts";
+import type { EventInfo, Fix, FormDoc, Report, Seat, Version } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import { sensibleTime } from "../read.ts";
 import type { SentReport } from "../upload.ts";
@@ -110,13 +110,13 @@ export async function keepFix(db: Db, fix: Omit<Fix, "at">): Promise<Fix | null>
 /** For admins: every report of an event, also those that do not count, the newest first. */
 export async function reportList(db: Sql, event: string): Promise<ReportLine[]> {
   return db.query<ReportLine>(`
-    select id, form, match, team, seat, scout, outcome, counted, sent->'takenBack' is not null as "takenBack", ${TIME} as "savedAt",
+    select id, form, match, team, seat, scout, outcome, counted, sent->'takenBack' is not null as "takenBack", ${TIME} as "savedAt", sent->>'event' as "savedIn",
       (select count(*) from jsonb_object_keys(problems)) as unfit, jsonb_array_length(asks) as asks,
       (select count(distinct field) from app.fixes f where f.report = r.id and not f.undone) as fixes
     from app.reports r where event = $1 order by "savedAt" desc, id`, [event]);
 }
-/** By the clock of the server, because phones can be hours off. */
-export const TIME = "coalesce(saved_at - make_interval(secs => coalesce(clock_off, 0)), received_at)";
+/** By the clock of the server, because phones can be hours off. And no report was saved after it had come, whatever its phone says. */
+export const TIME = "least(saved_at - make_interval(secs => coalesce(clock_off, 0)), received_at)";
 
 /** How many reports of an event a person should look at: answers that do not fit, and corrections the scout has contradicted. */
 export async function countOdd(db: Sql, event: string): Promise<number> {
@@ -124,19 +124,28 @@ export async function countOdd(db: Sql, event: string): Promise<number> {
   return row!.n;
 }
 
+/** The other event in which most reports lie that were saved since this one has begun: some phone had not heard of it. */
+export async function countStrays(db: Sql, event: EventInfo): Promise<Status["strays"]> {
+  if (event.practice) return null;
+  const [most] = await db.query<{ event: string; count: number }>(`
+    select event, count(*) as count from app.reports where event <> $1 and counted and ${TIME} >= $2
+    group by event order by 2 desc limit 1`, [event.key, new Date(beganAt(event)).toISOString()]);
+  return most ?? null;
+}
+
 /** Everything that is known about one report. null when it is not here. */
 export async function reportFile(db: Sql, id: string): Promise<ReportFile | null> {
-  const [row] = await db.query<{ sent: Report; form: string; counted: boolean; problems: Record<string, string>; asks: string[]; earlier: ReportFile["earlier"] }>(`
-    select sent, form, counted, problems, asks, received_at,
+  const [row] = await db.query<{ sent: Report; form: string; counted: boolean; problems: Record<string, string>; asks: string[]; earlier: ReportFile["earlier"]; savedAt: string }>(`
+    select sent, form, counted, problems, asks, ${TIME} as "savedAt",
       (select coalesce(jsonb_agg(e->'report' order by (e->'report'->>'revision')::int), '[]') from jsonb_array_elements(earlier) e) as earlier
     from app.reports where id = $1`, [id]);
   if (!row) return null;
-  const { sent, form, counted, problems, asks, earlier } = row, fixes = await fixesOf(db, id);
+  const { sent, form, counted, problems, asks, earlier, savedAt } = row, fixes = await fixesOf(db, id);
   // Its own version can have been lost with a restored backup. Until a phone brings it back, the live one is the best there is.
   const [version = null] = await db.query<Version<FormDoc>>(`
     select v.id, v.design, v.number, v.doc, v.hash, v.needs, v.note, v.by, v.at from app.design_versions v
     where v.id = $1 or v.id = (select live from app.designs where id = $2) order by v.id = $1 desc limit 1`, [sent.version, form]);
-  return { sent, now: withFixes(sent, fixes).report, version, counted, problems, asks, fixes, earlier };
+  return { sent, now: withFixes(sent, fixes).report, savedAt, version, counted, problems, asks, fixes, earlier };
 }
 
 /** How many there are, and when the last one came. */
@@ -156,15 +165,15 @@ export async function placesReported(db: Sql, event: string): Promise<Record<str
 export interface ResultRow {
   form_version: number;
   problems: Record<string, string>; // answers that do not fit, by question id
-  report: Report; // with the corrections applied
+  report: Report; // with the corrections applied, and with the time of the server
 }
 
 /** The reports of an event that count, with the fixes applied, for a table. Result screens on phones have their own way, see results.ts. */
 export async function resultsOf(db: Sql, event: string, form: string): Promise<ResultRow[]> {
   const rows = await db.query(`
-    select r.sent, r.match, r.team, r.seat, r.answers, r.untapped, r.problems, coalesce(v.number, 0) as form_version
+    select r.sent, r.event, r.match, r.team, r.seat, r.outcome, r.answers, r.untapped, ${TIME} as "savedAt", r.problems,
+      coalesce(v.number, 0) as form_version
     from app.reports r left join app.design_versions v on v.id = r.version
     where r.event = $1 and r.form = $2 and r.counted order by r.number`, [event, form]);
-  return rows.map(({ sent, match, team, seat, answers, untapped, problems, form_version }) =>
-    ({ form_version, problems, report: { ...sent, match, team, seat, answers, untapped } }));
+  return rows.map(({ sent, problems, form_version, ...now }) => ({ form_version, problems, report: { ...sent, ...now } }));
 }

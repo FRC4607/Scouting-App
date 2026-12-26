@@ -2,8 +2,8 @@
 // and as a file for a spreadsheet.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Status } from "../../src/shared/api.ts";
-import { uuid } from "../../src/shared/text.ts";
+import type { ReportFile, ReportLine, Status } from "../../src/shared/api.ts";
+import { hashOf, uuid } from "../../src/shared/text.ts";
 import type { FormDoc, Report } from "../../src/shared/types.ts";
 import { openServer, type Db } from "../../src/server/db/open.ts";
 import { updateViews } from "../../src/server/db/views.ts";
@@ -234,6 +234,64 @@ test("no text in a table can start a formula, whatever stands before it", () => 
   for (const text of ["=1+1", "+1+1", "-1+1", "@SUM(1)", " =1+1", "\n=1+1", "\t=1+1", "\r\n =1+1", wideSpace + "=1+1", "-1.5.2-cmd"])
     assert.ok(table(text).includes('"\'' + text + '"'), JSON.stringify(text));
   for (const text of ["-5", "-0.5", "12", "Fast = good", "'=1"]) assert.ok(table(text).includes('"' + text + '"'), text);
+});
+
+/** The lines of the file, by the names of its columns. */
+async function linesOf(boss: Phone, event: string): Promise<Record<string, string>[]> {
+  const [head, ...lines] = (await (await boss.raw("GET", "/export/match.csv?event=" + event)).text()).trim().split("\r\n").map(line => line.slice(1, -1).split('","'));
+  return lines.map(cells => Object.fromEntries(head!.map((name, n) => [name, cells[n]!])));
+}
+
+onBoth("every correction counts in the file as it does in the table for outside tools", async db => {
+  const { admin, phone, report, design } = await makeApp(db), boss = await admin(), scout = await phone(), doc = (await design("match")).live.doc as FormDoc;
+  const answer = (column: string) => `answers.${itemByColumn(doc, column).id}` as const, make = async (n: number, more: Partial<Report> = {}) => {
+    const sent = await report({ auto_cycles: n, teleop_cycles: n, comments: "Number " + n }, { ...REAL, match: "qm" + n, team: String(9970 + n), ...more });
+    sent.untapped = [itemByColumn(doc, "breakdown").id];
+    await scout.send(sent);
+    return sent;
+  };
+  for (const key of ["2027test", "2027next"]) await boss.call("PUT", "/api/admin/event", { key, name: key, starts: "2027-03-06", ends: "2027-03-07", teams: [], matches: [] });
+  const [away, came, moved, wrong, emptied, left, back, undone] = [
+    await make(1), await make(2, { outcome: "no_show" }), await make(3), await make(4), await make(5), await make(6), await make(7, { takenBack: true }), await make(8),
+  ];
+  await fix(boss, away, "outcome", "no_show", "played");
+  await fix(boss, came, "outcome", "played", "no_show");
+  await fix(boss, came, answer("auto_cycles"), 3, 2);
+  await fix(boss, moved, "event", "2027next", "2027test");
+  for (const [field, value, was] of [["match", "qm14", "qm4"], ["team", "9988", "9974"], ["seat", "blue2", "red1"], [answer("breakdown"), true, false]] as const) await fix(boss, wrong, field, value, was);
+  await fix(boss, emptied, answer("teleop_cycles"), null, 5);
+  await fix(boss, left, "counted", false, true);
+  await fix(boss, back, "counted", true, false);
+  for (const isUndone of [false, true]) await fix(boss, undone, "outcome", "no_show", "played", { id: "f_00000008", undone: isUndone });
+
+  const seen = [];
+  for (const event of ["2027test", "2027next"]) for (const line of await linesOf(boss, event)) {
+    const [row] = await db.query("select * from match_reports where event = $1 and match = $2", [event, line.match]), empty = line.outcome === "played" ? "no answer" : "did not play";
+    const cell = (name: string) => (row![name] === null ? empty : String(row![name]).replace("true", "Yes").replace("false", "No"));
+    const same: Record<string, string> = Object.fromEntries([
+      ...["event", "match", "team", "alliance", "seat", "scout", "outcome", "form_version", "saved_at", "comments"].map(name => [name, String(row![name])]),
+      ...["auto_cycles", "teleop_cycles", "breakdown", "driver_rank", "defense_rank"].map(name => [name, cell(name)]), ["not_tapped", row!.not_tapped ?? ""],
+    ]);
+    assert.deepEqual(line, same, line.match);
+    seen.push([line.event, line.match, line.team, line.outcome, line.auto_cycles, line.teleop_cycles].join(" "));
+  }
+  assert.deepEqual(seen, [
+    "2027test qm1 9971 did not play did not play did not play", "2027test qm2 9972 played 3 2", "2027test qm5 9975 played 5 no answer", "2027test qm7 9977 played 7 7",
+    "2027test qm8 9978 played 8 8", "2027test qm14 9988 played 4 4", "2027next qm3 9973 played 3 3",
+  ]);
+  assert.equal((await db.query("select from match_reports")).length, seen.length);
+});
+
+onBoth("the list, the page of a report and both tables have one time for it, that of the server, also when the clock of the phone is a day ahead", async db => {
+  const { admin, phone, report } = await makeApp(db), boss = await admin(), scout = await phone(), tomorrow = new Date(Date.now() + 26 * 3600_000).toISOString();
+  const sent = await report({}, { ...REAL, savedAt: tomorrow });
+  await scout.call("PUT", "/api/reports/" + sent.id, { report: sent, hash: await hashOf(sent), clock: tomorrow });
+  const times = [
+    (await boss.call<ReportLine[]>("GET", "/api/admin/reports?event=2027test")).body[0]!.savedAt, (await boss.call<ReportFile>("GET", "/api/admin/reports/" + sent.id)).body.savedAt,
+    (await linesOf(boss, "2027test"))[0]!.saved_at!, (await db.query("select saved_at from match_reports"))[0]!.saved_at,
+  ];
+  assert.equal(new Set(times).size, 1, times.join());
+  assert.ok(Math.abs(Date.parse(times[0]!) - Date.now()) < 60_000, times[0]);
 });
 
 onBoth("a link to a table works without signing in, hides who scouted, and can be ended", async db => {

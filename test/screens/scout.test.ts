@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
+import { dateOf, dayOf } from "../../src/app/common/times.ts";
 import { designFile } from "../../src/server/db/designs.ts";
 import { publish } from "../../src/server/db/publish.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
@@ -369,7 +370,7 @@ test("the screen says so when the event is only for practice, when there is none
   });
   await withEvent(here, { matches: [], practice: false }, async () => {
     const { page, name, end } = await begin(here);
-    await next(page, /There is no schedule yet\. Type the match and the team\. Different match or robot/);
+    await next(page, /There is no schedule yet\. Until then, type the match and the team\. Different match or robot/);
     await press(page, "Different match or robot");
     await page.fill("[name=match]", "14");
     await page.fill("[name=team]", "9974");
@@ -377,6 +378,35 @@ test("the screen says so when the event is only for practice, when there is none
     await countAndSave(page, 1);
     await chipSays(page, "All sent");
     assert.deepEqual((await reportsBy(here, name)).map(r => [r.event, r.match, r.team, r.seat]), [["2027other", "qm14", "9974", "red2"]]);
+    await end();
+  });
+});
+
+test("before an event has begun, the screen says when it does and that everything counts already, also without a schedule", async () => {
+  const day = dayOf(new Date(Date.now() + 3 * 86_400_000)), first = dateOf(day, 9 * 60), count = "What you save now counts already.";
+  const minutesTo = (hour: number) => (dateOf(day, hour * 60).getTime() - Date.now()) / 60_000;
+  const words = first.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const schedule = [{ key: "qm1", time: first.getTime() / 1000, red: ["9971"], blue: [] }];
+  for (const matches of [schedule, []]) await withEvent(here, { name: "Week 3 event", starts: day, ends: day, matches }, async () => {
+    const { page, end } = await begin(here), hasBegun = "Week 3 event", hasNot = hasBegun + " begins on " + words + ". " + count;
+    await shows(page, ".event", hasNot);
+    await later(page, minutesTo(-1));
+    await shows(page, ".event", hasNot);
+    await later(page, minutesTo(6)); // two hours before the first match, when there is one
+    await shows(page, ".event", matches.length ? hasNot : hasBegun);
+    await later(page, minutesTo(8));
+    await shows(page, ".event", hasBegun);
+    await end();
+  });
+});
+
+test("a tablet that has missed the schedule says what to do, as long as it has no signal", async () => {
+  await withEvent(here, { matches: [] }, async () => {
+    const { page, end } = await begin(here), missing = "This device has no schedule yet. Take it to a signal once.";
+    await page.context().setOffline(true);
+    await next(page, new RegExp(missing + " Until then, type the match and the team\\. Different match or robot"));
+    await press(page, /^My reports/);
+    await page.locator("li", { hasText: "Schedule and teams stored" }).getByText(missing, { exact: true }).waitFor();
     await end();
   });
 });
@@ -461,16 +491,53 @@ test("a form that needs a newer app is named, and the phone goes on with the las
   await end();
 });
 
+/** Publishes the match form with one question more, as if that had been so many hours ago. */
+async function addQuestion(label: string, note: string, hours = 0): Promise<void> {
+  const live = await designFile(here.db, "match"), doc = structuredClone(live!.doc) as FormDoc;
+  doc.pages[1]!.items.push({ id: "q_" + label.toLowerCase(), type: "text", label, width: "full", set: {} });
+  const { id } = await publish(here.db, "match", { doc, base: live!.base, same: [], note }, "Sam");
+  await here.db.query("alter table app.design_versions disable trigger all");
+  await here.db.query("update app.design_versions set at = now() - make_interval(hours => $2) where id = $1", [id, hours]);
+}
+const NEWS = "[aria-label='Changed form']";
+
 test("a form that was changed today says so on the first screen, with the words of the admin", async () => {
-  const live = await designFile(here.db, "match"), note = "Fouls is new, Driver rank is called Driver skill";
-  const { page, end } = await begin(here), news = page.locator("[aria-label='Changed form']");
-  assert.equal(await news.count(), 0, "a first version is no news");
-  const doc = structuredClone(live!.doc) as FormDoc;
-  doc.pages[0]!.items.push({ id: "q_fouls", type: "counter", label: "Fouls", width: "full", set: {} });
-  await publish(here.db, "match", { doc, base: live!.base, same: [], note }, "Sam");
+  const { page, end } = await begin(here), note = "Fouls is new, Driver rank is called Driver skill";
+  assert.equal(await page.locator(NEWS).count(), 0, "a first version is no news");
+  await addQuestion("Fouls", note);
   await lookAtServer(page);
-  await shows(page, "[aria-label='Changed form']", "The Match form has changed " + note);
+  await shows(page, NEWS, "The Match form has changed " + note);
   await later(page, 24 * 60);
-  await news.waitFor({ state: "detached" });
+  await page.locator(NEWS).waitFor({ state: "detached" });
+  await end();
+});
+
+test("a phone that gets the form days later, or whose clock is wrong, says so for a day from then on", async () => {
+  const { page, end } = await begin(here), WRONG = 30 * 60; // minutes
+  await later(page, WRONG);
+  await addQuestion("Drops", "Drops is new", 50);
+  await lookAtServer(page);
+  await shows(page, NEWS, "The Match form has changed Drops is new");
+  await later(page, WRONG + 23 * 60);
+  await page.reload();
+  await shows(page, NEWS, "The Match form has changed Drops is new");
+  await later(page, WRONG + 25 * 60);
+  await page.locator(NEWS).waitFor({ state: "detached" });
+  await end();
+});
+
+test("the first report on the new form ends the news about it, and one that was only begun does not", async () => {
+  const { page, end } = await begin(here);
+  await addQuestion("Speed", "Speed is new");
+  await lookAtServer(page);
+  await shows(page, NEWS, "The Match form has changed Speed is new");
+  await press(page, /^Q9 /);
+  await tap(page, TELEOP, 1);
+  await press(page, "Back");
+  assert.equal(await page.locator(NEWS).count(), 1);
+  await press(page, /^Q9 /);
+  await countAndSave(page, 1);
+  await title(page, /^Hi, /);
+  assert.equal(await page.locator(NEWS).count(), 0);
   await end();
 });

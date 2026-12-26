@@ -1,7 +1,7 @@
 // The days of an event, the same for phones, for the Setup screen and for the server. Which match is on the field, and which one a phone offers next.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isOn, isOver, nextMatch, playedNow } from "../../src/shared/schedule.ts";
+import { byPlay, isOn, isOver, nextMatch, playedNow } from "../../src/shared/schedule.ts";
 import type { Match } from "../../src/shared/types.ts";
 
 test("an event is over only when its last day has ended everywhere on earth", () => {
@@ -17,6 +17,15 @@ test("an event goes on from the day before to the day after", () => {
   for (const [now, goesOn] of [
     ["2027-03-10T23:00Z", false], ["2027-03-11T06:00Z", true], ["2027-03-15T04:00Z", true], ["2027-03-16T01:00Z", false],
   ] as const) assert.equal(isOn(days, Date.parse(now)), goesOn, now);
+});
+
+/* ---------- the order of the matches ---------- */
+
+test("in a best of three all pairs play their first game before anybody plays a second one", () => {
+  const inOrder = (...keys: (string | null)[]) => assert.deepEqual(keys.toReversed().sort(byPlay), keys);
+  inOrder("sf1m1", "sf2m1", "sf1m2", "sf2m2", "sf1m3", "sf2m3");
+  inOrder(null, "p2", "qm1", "qm2", "qm10", "ef1m1", "qf1m1", "qf4m1", "qf1m2");
+  inOrder("sf1m1", "sf2m1", "sf13m1", "f1m1", "f1m2", "f1m3"); // the official playoffs with double elimination
 });
 
 /* ---------- the match on the field ---------- */

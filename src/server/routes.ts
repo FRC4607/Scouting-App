@@ -8,6 +8,7 @@ import { clean, isObject } from "../shared/text.ts";
 import { adminRoutes } from "./admin.ts";
 import { isReachable, type Db } from "./db/open.ts";
 import { signedIn } from "./db/people.ts";
+import { canStore } from "./db/settings.ts";
 import { isRefusal, logProblem, refuse } from "./errors.ts";
 import { phoneRoutes } from "./phones.ts";
 import { tooDeep } from "./read.ts";
@@ -22,6 +23,8 @@ export interface Deps {
   tba: Tba;
   build: string; // of the app this server hands out
   version: string; // of the release
+  /** Free bytes for photos and uploads, see roomIn(). */
+  room(): Promise<number | null>;
   /** Brings the tables for outside tools up to date. Nobody waits for it. */
   published(): void;
 }
@@ -53,9 +56,14 @@ export function routes(deps: Deps): Hono {
   const forPhotos = upTo(10 * MB), forAll = upTo(2 * MB);
   app.use("/api/*", (c, next) => (c.req.path.startsWith("/api/photos/") ? forPhotos : forAll)(c, next));
 
+  let last = 0, can: Promise<boolean>; // anybody may ask, so it stores something every ten seconds at most
+  const canStoreNow = () => {
+    if (Date.now() - last > 10_000) [last, can] = [Date.now(), canStore(deps.db)];
+    return can;
+  };
   app.get("/health", async c => {
-    const database = await isReachable(deps.db);
-    return c.json({ ok: database, version: deps.version, build: deps.build, database }, database ? 200 : 503);
+    const database = await isReachable(deps.db), ok = database && (await canStoreNow());
+    return c.json({ ok, version: deps.version, build: deps.build, database }, ok ? 200 : 503);
   });
   phoneRoutes(app, deps, ask);
   tableRoutes(app, deps, ask);
@@ -75,6 +83,7 @@ function askWith(db: Db): Ask {
   return {
     joined,
     async admin(c) {
+      await c.req.text(); // all of it has to be here first, because lent rights can end while it is still on its way
       const who = await joined(c);
       return who.admin ? who : refuse(403, "Only an admin can do this.");
     },

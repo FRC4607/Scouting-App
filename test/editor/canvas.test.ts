@@ -4,10 +4,11 @@ import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import type { Edit } from "../../src/shared/draft.ts";
 import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
+import { middleOf } from "../help/hands.ts";
 import { looks } from "../help/samples.ts";
-import { begin, change, draftOf, inSight, itemOn, itemsOn, openEditor, pick, saved, turnTo } from "../help/screens/canvas.ts";
-import { publishNow, withEvent } from "../help/screens/event.ts";
-import { AUTO, BROKE_ID, DRIVER_ID, pictures, TELEOP, TELEOP_ID } from "../help/screens/scout.ts";
+import { begin, change, draftOf, inSight, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, saved, turnTo } from "../help/screens/canvas.ts";
+import { publishNow, putAway, withEvent } from "../help/screens/event.ts";
+import { AUTO, BROKE_ID, countsOn, DRIVER_ID, openForm, pictures, press, TELEOP, TELEOP_ID } from "../help/screens/scout.ts";
 import { button, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -88,7 +89,7 @@ test("something new begins empty, and says so", async () => {
   assert.equal(await form.locator(".device .tabs").count(), 0, "one page needs no names");
   assert.equal(await text(form, ".middle"), "No questions yet. Add the first one. Add a question");
   const screen = await beginNew({ kind: "page", title: "Pick list", about: "event", items: [] });
-  assert.equal(await text(screen, ".device"), "Pick list No tiles yet. Add a tile");
+  assert.equal(await text(screen, ".device"), "CIS Scouting Pick list No tiles yet. Add a tile");
 });
 
 /* ---------- picking, and the tools of the picked one ---------- */
@@ -138,6 +139,30 @@ test("the plus opens the menu for a place below the item, and the dashed button 
   assert.equal(await tools.count(), 0);
 });
 
+test("the words of a heading or a note can be read while it is picked, and a finger can hit it", async () => {
+  for (const options of [LAPTOP, PHONE]) {
+    const page = await begin(here, "ranking", [], options), hit = itemOn(page, "It is OK to give robots the same place.");
+    assert.ok((await hit.boundingBox())!.height >= 44);
+    await hit.click();
+    const [words, tools, plus] = await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(".device .note")!);
+      const all = [range, document.querySelector(".tools")!, document.querySelector(".plus")!];
+      return all.map(one => { const { top, bottom } = one.getBoundingClientRect(); return { top, bottom }; });
+    });
+    assert.ok(tools!.bottom <= words!.top && plus!.top >= words!.bottom, JSON.stringify([tools, words, plus]));
+  }
+});
+
+test("the button at the bottom leads to the next page as on a phone, and the keyboard goes along", async () => {
+  const page = await begin(here, "match");
+  await button(page, "Next: Finish").focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await itemsOn(page), ["Driver rank", "Defense rank", "Comments"]);
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent!.trim()), "Finish", "it stands on the name of the page");
+  assert.ok(await page.locator(".device .main").evaluate((save: HTMLElement) => save.inert), "Save report is only a picture");
+});
+
 test("a page with eight big buttons takes no more", async () => {
   const more = [1, 2, 3, 4, 5].map((n): Edit => {
     const value: Item = { id: "q_more_" + n, type: "counter", label: "Count " + n, width: "half", set: {} };
@@ -163,13 +188,27 @@ test("the tools stay inside the canvas, also for a narrow item at its edge", asy
   }
 });
 
+test("after a tap in the middle of an item that is higher than the screen, its tools are in sight all the same", async () => {
+  const options = Array.from({ length: 26 }, (_, n) => ({ id: "o_option_" + n, label: "Option " + (n + 1) + ", with so many words that it fills a row" }));
+  const long: Item = { id: "q_long_test", type: "choice", label: "Which one?", width: "full", set: {}, options };
+  for (const size of [LAPTOP, PHONE, { ...PHONE, viewport: { width: 360, height: 740 } }]) {
+    const page = await begin(here, "match", [{ do: "add", value: long, home: FINISH_PAGE, after: DRIVER_ID }], size);
+    await turnTo(page, "Finish");
+    await itemOn(page, "Which one?").evaluate(item => item.scrollIntoView({ block: "center" }));
+    const { x, y, height, width } = (await itemOn(page, "Which one?").boundingBox())!;
+    assert.ok(height > size.viewport.height, "it is higher than the screen");
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await inSight(page, ".tools");
+  }
+});
+
 /* ---------- with the keyboard ---------- */
 
 test("everything works with the keyboard, and it never loses its place", async () => {
   const page = await begin(here, "match"), place = page.locator(":focus");
   const press = async (...keys: string[]) => { for (const key of keys) await page.keyboard.press(key); };
-  const standsOn = async (name: string, why?: string) =>
-    assert.equal(await place.evaluate(element => element.getAttribute("aria-label") ?? element.className), name, why);
+  const nameOf = () => place.evaluate((element: HTMLElement) => (element.getAttribute("aria-label") ?? element.title) || element.className);
+  const standsOn = async (name: string, why?: string) => assert.equal(await nameOf(), name, why);
   const isInPanel = async (why: string) => assert.ok(await place.evaluate(element => !!element.closest(".panel")), why);
 
   await itemOn(page, "Auto cycles").focus();
@@ -216,8 +255,32 @@ test("a screen about one team shows the team with the most reports, and any othe
   await chooser.selectOption("9974");
   assert.equal(await text(page, ".device .bumper"), "Team 9974 Prairie Bots");
   await openEditor(page, "board");
-  assert.equal(await text(page, ".device .bumper"), "Event board");
   assert.equal(await page.locator(".sample").count(), 0, "a screen about all teams has nothing to choose");
+});
+
+test("a screen about all teams has the same head as in the app", async () => {
+  /** Its picture, its words without the chip, and its ground. */
+  const headOn = (page: Page, place: string) => page.locator(place).evaluate(head => {
+    let at = head;
+    while (getComputedStyle(at).backgroundColor === "rgba(0, 0, 0, 0)") at = at.parentElement!;
+    const words = [...head.querySelectorAll("small, h1, b")].map(one => one.lastChild!.textContent!.trim());
+    return [head.querySelectorAll("img").length, ...words.sort(), getComputedStyle(at).backgroundColor];
+  });
+  const page = await begin(here, "board"), drawn = await headOn(page, ".device .head");
+  assert.deepEqual(drawn, [1, "CIS Scouting", "Event board", "rgb(239, 226, 205)"]);
+  await page.goto(here.url + "/results/board");
+  await page.getByRole("heading", { name: "Event board" }).waitFor();
+  assert.deepEqual(await headOn(page, ".rests > header"), drawn);
+});
+
+test("a table on a tile can be moved sideways although the handles lie over it, and it shows no scroll bar that nobody could pull", async () => {
+  const page = await begin(here, "teams"), table = page.locator(".device .sideways").first();
+  assert.equal(await table.evaluate(element => getComputedStyle(element).scrollbarWidth), "none");
+  const { x, y } = await middleOf(itemOn(page, "All teams"));
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(90, 0);
+  await page.waitForFunction(() => document.querySelector(".device .sideways")!.scrollLeft === 90);
+  assert.deepEqual(await draftOf(here, "teams"), []);
 });
 
 test("without any reports it shows made-up numbers, and says so", async () => {
@@ -244,12 +307,20 @@ test("a tile whose question nobody asks any more says so and can still be picked
   });
   const page = await begin(here, "team");
   assert.equal(await page.getByText("No longer asked. Pick another question.").count(), 3, "two of Teleop cycles and one of Driver rank");
-  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Teleop cycles", "Auto cycles", "Teleop cycles", "Driver rank"]);
+  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Teleop cycles", "Auto cycles", "Teleop cycles by match", "Driver rank"]);
   assert.equal(await itemOn(page, "Driver rank").getAttribute("aria-label"), "Edit Driver rank, Big number");
   await pick(page, "Driver rank");
   await button(page, "Move up").click();
   await saved(page);
-  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Teleop cycles", "Auto cycles", "Driver rank", "Teleop cycles"]);
+  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Teleop cycles", "Auto cycles", "Driver rank", "Teleop cycles by match"]);
+  await here.fresh();
+});
+
+test("a tile about a form that is off the phones says so, and never that nobody has picked a question", async () => {
+  await putAway(here, "match");
+  const page = await begin(here, "team");
+  assert.equal(await page.getByText("Match is off the phones. Pick another question.").count(), 5);
+  assert.equal(await page.getByText("Pick a question.").count(), 0);
   await here.fresh();
 });
 
@@ -293,6 +364,22 @@ test("Try it follows the rules of the form screen, page after page, and leaves n
   await tap("Try it");
   assert.deepEqual(await counts(page), ["0", "0", "No"], "every try begins anew, on a page of the form");
   assert.equal((await draftOf(here, "match")).length, 1);
+});
+
+test("Try it says the same about the counts as the form of a scout", async () => {
+  await publishNow(here, "match", (doc: FormDoc) => {
+    doc.pages[0]!.items[0]!.set = { untapped: "No answer" };
+    return doc;
+  });
+  const page = await begin(here, "match");
+  await button(page, "Try it").click();
+  await button(page, "Next: Finish").click();
+  const tried = await countsOn(page), { page: phone, end } = await openForm(here);
+  await press(phone, "Next: Finish");
+  assert.equal(tried, await countsOn(phone));
+  assert.match(tried, /^Auto cycles, Teleop cycles Not tapped 0, Broke down\? Not tapped/);
+  await end();
+  await here.fresh();
 });
 
 test("Try it takes answers of every kind, also a photo", async () => {

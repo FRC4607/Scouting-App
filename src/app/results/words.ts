@@ -6,19 +6,22 @@ import { count } from "../../shared/text.ts";
 import { noEvent } from "../common/lookup.ts";
 import { ago, clockOf, dayOf, moment } from "../common/times.ts";
 import { online } from "../phone/bundle.ts";
-import { askedAt, now, results, trouble } from "./data.ts";
+import { askedAt, results, serverTime, trouble } from "./data.ts";
 
 const FIRST = "No reports yet. Save the first one on the Scout screen, and it shows up here.";
-/** "Updated 2 minutes ago. 14 reports are not in yet." Without signal the time says more than an age, because it stays true. */
-export function stateOf(coverage: Coverage | null): string {
+/**
+ * "Updated 2 minutes ago. 14 reports are not in yet." Without signal the time says more than an age, because it stays true.
+ * On the page of a team it speaks of the time alone: 14 is about the whole event, and the head says already what this team lacks.
+ */
+export function stateOf(coverage: Coverage | null, team: string): string {
   if (!askedAt.value) return "";
-  const { event, rows } = results.value, at = new Date(askedAt.value), isToday = dayOf(at) === dayOf(new Date(now.value));
-  const from = "From " + (isToday ? clockOf(at) : moment(askedAt.value, now.value)) + ".";
+  const { event, rows } = results.value, at = new Date(askedAt.value), isToday = dayOf(at) === dayOf(new Date(serverTime.value));
+  const from = "These numbers are from " + (isToday ? clockOf(at) : moment(askedAt.value, serverTime.value)) + ".";
   const problem = online.value ? trouble.value : "No signal.", missing = coverage?.notIn.length;
   return [
     event?.practice && "Practice event.",
-    problem ? problem + " " + from : "Updated " + ago(askedAt.value, now.value) + ".",
-    missing ? count(missing, "report is", "reports are") + " not in yet." : !rows.length && FIRST,
+    problem ? problem + " " + from : "Updated " + ago(askedAt.value, serverTime.value) + ".",
+    !team && (missing ? count(missing, "report is", "reports are") + " not in yet." : !rows.length && FIRST),
   ].filter(Boolean).join(" ");
 }
 

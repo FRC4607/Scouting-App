@@ -1,9 +1,6 @@
-// What the tiles of the event board share: where every report is, with a mark and words for it, and which phones somebody has to find.
-import type { NewResults } from "../../shared/api.ts";
-import { isSame, type Cell, type State } from "../../shared/coverage.ts";
-import { LASTS } from "../../shared/schedule.ts";
+// What the tiles of the event board share: where every report is, with a mark and words for it.
+import type { Cell, State } from "../../shared/coverage.ts";
 import { list } from "../../shared/text.ts";
-import type { Match } from "../../shared/types.ts";
 import { clockOf, dayInWords, dayOf } from "../common/times.ts";
 import type { IconName } from "../style/icons.ts";
 import type { OnPage } from "./onPage.ts";
@@ -67,7 +64,7 @@ export const STATES: Record<State, Look> = {
   "in": {
     mark: "solid", words: "in",
     says({ scout, reports: [report] }, { asOf }) {
-      const saved = report!.savedAt && "saved " + timeOf(report!.savedAt, asOf); // a report that is made up has no time
+      const { savedAt } = report!, saved = savedAt && (scout ? "saved " : "Saved ") + timeOf(savedAt, asOf); // what is made up has no time
       return ["The report is in", joined([scout && "By " + scout, saved], ", ") + "."];
     },
   },
@@ -81,29 +78,3 @@ const isToday = (at: string, asOf: number) => dayOf(new Date(at)) === dayOf(new 
 /** "9:12 AM", or only the day when that was not today. */
 export const timeOf = (at: string, asOf: number): string =>
   (isToday(at, asOf) ? clockOf(new Date(at)) : dayInWords(dayOf(new Date(at)), asOf));
-
-/* ---------- phones ---------- */
-
-const HOUR = 60 * 60_000;
-export type Phone = NewResults["phones"][number] & { seenAt: string; likely: number }; // likely: so many missing reports are probably on it
-
-/**
- * Phones that somebody has to take to a signal, the longest silent first. Before the others come those that hold something for sure, or
- * most likely do because reports of their scout are missing. off: so many were last heard of on another day with nothing on them. Those are
- * only switched off, because their scouts have gone home.
- */
-export function phonesToFind({ phones, results: { event }, coverage, asOf }: OnPage): { found: Phone[]; off: number } {
-  const dayBefore = Date.parse(event?.starts ?? "") - 24 * HOUR, silent = (coverage?.notIn ?? []).filter(({ state }) => state === "silent");
-  const likelyOn = (name: string) => silent.filter(({ scout }) => isSame(scout, name)).length;
-  const all = phones.flatMap((phone): Phone[] => (phone.seenAt ? [{ ...phone, seenAt: phone.seenAt, likely: likelyOn(phone.name) }] : []))
-    .filter(({ seenAt }) => !(Date.parse(seenAt) < dayBefore)).sort((a, b) => a.seenAt.localeCompare(b.seenAt));
-  const holding = all.filter(({ waiting, likely }) => waiting + likely > 0), others = all.filter(phone => !holding.includes(phone));
-  const today = others.filter(({ seenAt }) => isToday(seenAt, asOf)), until = silentBefore(event?.matches ?? [], asOf);
-  return { found: [...holding, ...today.filter(({ seenAt }) => Date.parse(seenAt) < until)], off: others.length - today.length };
-}
-
-/** Whoever was last heard of before that, in ms, has had something to send since. During a break nobody has, and so nobody is silent. */
-function silentBefore(matches: Match[], asOf: number): number {
-  const times = matches.flatMap(({ time }) => time ?? []), last = times.findLast(time => asOf / 1000 > time + LASTS) ?? 0;
-  return Math.min(asOf - HOUR, times.length ? last * 1000 : Infinity);
-}

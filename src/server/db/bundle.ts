@@ -1,5 +1,5 @@
 // Everything a phone needs to work without signal, and what the server lacks of what a phone holds.
-import type { Bundle, Held, HeldPhoto, Hello, HelloReply, Me } from "../../shared/api.ts";
+import type { Bundle, Design, Held, HeldPhoto, Hello, HelloReply, Me } from "../../shared/api.ts";
 import { hashOf } from "../../shared/text.ts";
 import { hasPhoto } from "../files.ts";
 import { sealOf } from "../signin.ts";
@@ -13,11 +13,15 @@ import { setting } from "./settings.ts";
 /** The tag is worked out from everything else, so nobody can change something and forget to change the tag. */
 export async function bundleFor(db: Sql, me: Me): Promise<Bundle> {
   const key = (await setting(db, "sealKey"))!, event = await activeEvent(db);
-  const designs = (await liveDesigns(db)).map(design => ({ ...design, live: { ...design.live, seal: sealOf(key, design.live) } }));
+  /** Who has changed a result screen or the look, and why, is only for admins. About a form every scout reads it. */
+  const asSeen = ({ live, ...design }: Design): Design => {
+    const version = me.admin || design.kind === "form" ? live : { ...live, by: "", note: "" };
+    return { ...design, live: { ...version, seal: sealOf(key, version) } };
+  };
   const inside: Omit<Bundle, "tag"> = {
     store: (await setting(db, "store"))!,
-    designs,
-    away: await liveDesigns(db, true),
+    designs: (await liveDesigns(db)).map(asSeen),
+    away: (await liveDesigns(db, true)).map(asSeen),
     event,
     seats: (await setting(db, "seats")) ?? {},
     reported: event ? await placesReported(db, event.key) : {},

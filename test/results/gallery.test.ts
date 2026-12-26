@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import type { Locator, Page } from "playwright-core";
+import { breathe } from "../help/hands.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
 import { publishNow } from "../help/screens/event.ts";
@@ -19,15 +20,19 @@ const gallery = (page: Page): Locator => page.getByRole("group", { name: "Photos
 const photo = (page: Page, name: string): Locator => gallery(page).getByRole("button", { name, exact: true });
 const large = (page: Page): Locator => page.getByRole("dialog");
 const names = (page: Page): Promise<string[]> => lines(page, ".gallery li button");
-/** Waits until the picture is really there, and gives its width on the screen. */
-const widthOf = (place: Locator): Promise<number> => place.locator("img").evaluate(async (image: HTMLImageElement) => {
-  await image.decode();
-  return image.getBoundingClientRect().width;
-});
+/** Goes to the picture, waits until it is really there, and gives its width on the screen. */
+const widthOf = async (place: Locator): Promise<number> => {
+  await place.locator("figure").scrollIntoViewIfNeeded();
+  return place.locator("img").evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return image.getBoundingClientRect().width;
+  });
+};
 
-/** Dana takes two photos of the whole robot and one of the intake, and loses the signal after so many of them. */
-async function photograph(sent = 3) {
+/** Dana takes two photos of the whole robot and one of the intake, and loses the signal after so many of them. sizes: of the first ones. */
+async function photograph(sent = 3, sizes: [width: number, height: number][] = []) {
   const { page, end } = await begin(here, { name: "Dana", seat: null }), files = await pictures(page, 3, 1600, 1200);
+  for (const [n, [width, height]] of sizes.entries()) files[n] = (await pictures(page, 1, width, height))[0]!;
   let left = sent;
   await page.route("**/api/photos/*", route => (route.request().method() === "PUT" && left-- <= 0 ? route.abort() : route.continue()));
   await press(page, "Pits");
@@ -70,6 +75,63 @@ test("every photo has its question below it, a tap shows one large, and there ar
   await page.context().close();
 });
 
+test("a photo is only asked for when somebody gets there, also with a weak signal, because that is needed for the reports", async () => {
+  await (await photograph()).end();
+  const page = await here.admin(), line = await page.context().newCDPSession(page), asked: string[] = [];
+  page.on("request", request => { if (request.url().includes("/api/photos/")) asked.push(request.method()); });
+  await line.send("Network.enable");
+  const weak = { offline: false, latency: 300, downloadThroughput: 50_000, uploadThroughput: 50_000 };
+  await line.send("Network.emulateNetworkConditions", { ...weak, connectionType: "cellular3g" });
+  await open(page, here.url + ADDRESS);
+  await gallery(page).waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(asked.join(), "");
+  await widthOf(photo(page, "Whole robot photo 1"));
+  assert.match(asked.join(), /HEAD.*GET/);
+  await page.context().close();
+});
+
+test("the sheet of a photo opens once in its final size, whether the phone was held upright or not", async () => {
+  await (await photograph(3, [[1600, 1200], [1200, 1600]])).end();
+  const page = await here.admin();
+  await open(page, here.url + ADDRESS);
+  for (const name of ["Whole robot photo 1", "Whole robot photo 2"]) {
+    await widthOf(photo(page, name));
+    await page.evaluate(() => {
+      const seen = new Set<number>(), look = () => {
+        const sheet = document.querySelector("dialog");
+        if (sheet) seen.add(Math.round(sheet.getBoundingClientRect().height));
+        requestAnimationFrame(look);
+      };
+      look();
+      Object.assign(window, { seen });
+    });
+    await photo(page, name).click();
+    await widthOf(large(page));
+    await breathe(page);
+    const heights = await page.evaluate(() => [...(window as unknown as { seen: Set<number> }).seen]);
+    assert.equal(heights.length, 1, name + ": " + heights.join(", "));
+    await press(page, "Back to all photos");
+  }
+  await page.context().close();
+});
+
+test("whoever turns the phone or zooms in sees more of a large photo, and not less", async () => {
+  await (await photograph()).end();
+  const page = await here.admin();
+  await open(page, here.url + ADDRESS);
+  await photo(page, "Whole robot photo 1").click();
+  const upright = await widthOf(large(page));
+  await resize(page, 844, 340); // the bars of the browser take their part
+  assert.ok(await widthOf(large(page)) >= upright);
+  await press(page, "Back to all photos");
+  await resize(page, 320, 180); // a laptop at 400 percent
+  const small = await widthOf(photo(page, "Whole robot photo 1"));
+  await photo(page, "Whole robot photo 1").click();
+  assert.ok(await widthOf(large(page)) > small * 1.3);
+  await page.context().close();
+});
+
 /** Every twenty seconds a photo that is not here yet is looked for. From the next page on that is soon, or never. */
 const lookAgain = (page: Page, how: "soon" | "never"): Promise<unknown> => page.addInitScript(how => {
   const real = window.setInterval.bind(window);
@@ -86,6 +148,7 @@ test("without signal the photos say that they need it, and they come by themselv
   await press(page, "Scout");
   await page.context().setOffline(true);
   await page.goBack();
+  await gallery(page).scrollIntoViewIfNeeded();
   await photo(page, "Needs signal Intake photo 1").click();
   await large(page).getByText("Photos need signal. This one comes by itself when there is some.").waitFor();
   await press(page, "Back to all photos");
@@ -99,6 +162,7 @@ test("a photo that has not been sent yet says on whose phone it is, and shows up
   const dana = await photograph(2), page = await here.admin();
   await lookAgain(page, "soon");
   await open(page, here.url + ADDRESS);
+  await gallery(page).scrollIntoViewIfNeeded();
   await photo(page, "Not sent yet Intake photo 1").click();
   await large(page).getByText("This photo is still on Dana’s phone. Take it to a signal and open the app there.").waitFor();
   await dana.sendRest();

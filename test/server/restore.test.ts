@@ -6,14 +6,15 @@ import type { Bundle, Status } from "../../src/shared/api.ts";
 import { hashOf } from "../../src/shared/text.ts";
 import type { FormDoc } from "../../src/shared/types.ts";
 import { restore } from "../../src/server/backup/restore.ts";
-import type { Db } from "../../src/server/db/open.ts";
+import type { Db, Sql } from "../../src/server/db/open.ts";
 import { makeInvite } from "../../src/server/db/people.ts";
+import { PEOPLE } from "../../src/server/db/replace.ts";
 import { setting } from "../../src/server/db/settings.ts";
 import { runSteps } from "../../src/server/db/steps.ts";
 import { photoFile } from "../../src/server/files.ts";
 import { fingerprint } from "../../src/server/signin.ts";
 import { firstStart } from "../../src/server/start.ts";
-import { change, counter, held, itemByColumn, jpeg, Phone, tempFolder } from "../help/app.ts";
+import { change, counter, fix, held, itemByColumn, jpeg, Phone, publish, tempFolder, wish } from "../help/app.ts";
 import { goodBackup, onBothWithBackup, sendPhoto } from "../help/backup.ts";
 
 /** Everything a person can see of the data. */
@@ -83,7 +84,7 @@ onBothWithBackup("a server that went back to an older state never replaces the l
 onBothWithBackup("a restore does not change who may come in", async ({ db, app, scout, boss, parts, phone }) => {
   const stolen = await phone("Stolen"), used = await makeInvite(db, "Priya"), unused = await makeInvite(db, "Theo");
   const open = async (invite: string, laptop = new Phone(app)) =>
-    [laptop, (await laptop.call("POST", "/api/admin/open", { invite, name: "P", installation: laptop.installation })).status] as const;
+    [laptop, (await laptop.call("POST", "/api/admin/open", { invite, name: "P", installation: laptop.installation, sameName: true })).status] as const;
   await boss.call("PUT", "/api/admin/settings", { exportKey: "new" });
   const dump = await goodBackup(parts);
 
@@ -98,6 +99,17 @@ onBothWithBackup("a restore does not change who may come in", async ({ db, app, 
   for (const who of [scout, late, priya]) assert.equal((await who.call("GET", "/api/bundle")).status, 200, "nobody has to join again");
   assert.equal((await boss.call("GET", "/api/admin/status")).status, 200);
   assert.deepEqual([await setting(db, "teamCode"), await setting(db, "exportKey")], [code, null]);
+});
+
+onBothWithBackup("a shared tablet that is an admin for two hours still is one after a restore, and what is not finished on it is known", async ({ db, phone, parts }) => {
+  const tablet = await phone("Tablet 4"), me = async () => (await tablet.call<Bundle>("GET", "/api/bundle")).body.me, dump = await goodBackup(parts);
+  await db.query("update app.devices set admin_until = now() + interval '2 hours', unfinished = 3 where name = 'Tablet 4'");
+  const before = await me();
+  await restore(parts, dump);
+  assert.deepEqual([before.admin, await me()], [true, before]);
+  assert.equal((await db.query("select unfinished from app.devices where name = 'Tablet 4'"))[0]!.unfinished, 3);
+  const columns = await db.query("select column_name as name from information_schema.columns where table_schema = 'app' and table_name = 'devices'");
+  assert.deepEqual(PEOPLE.split(", ").sort(), columns.map(({ name }) => name).sort(), "a new column belongs into this list too");
 });
 
 onBothWithBackup("on a new machine the people come from the backup, but no link, because it may have been used since", async world => {
@@ -115,9 +127,8 @@ onBothWithBackup("on a new machine the people come from the backup, but no link,
 onBothWithBackup("a database user who may not make roles can still put a backup back", async ({ db, scout, data, parts }) => {
   const photo = await sendPhoto(scout), dump = await goodBackup(parts);
   rmSync(photoFile(data, photo.id));
-  const limited: Db = {
-    ...db, query: (sql, params) => (sql.includes("create role") ? Promise.reject(new Error("permission denied")) : db.query(sql, params)),
-  };
+  const limit = (sql: Sql): Sql => ({ query: (words, params) => (words.includes("create role") ? Promise.reject(new Error("permission denied")) : sql.query(words, params)) });
+  const limited: Db = { ...db, ...limit(db), tx: work => db.tx(tx => work(limit(tx))) };
   assert.equal((await restore({ ...parts, db: limited }, dump)).photosBack, 1);
 });
 
@@ -126,6 +137,36 @@ onBothWithBackup("a list of devices that is broken here cannot stop a restore", 
   await db.query("alter table app.devices drop column waiting"); // stands for a damaged database, which is a reason to restore
   assert.equal((await restore(parts, dump)).peopleFromBackup, true);
   assert.equal((await scout.call("GET", "/api/bundle")).status, 200);
+});
+
+onBothWithBackup("whoever puts a backup back hears what no phone can bring back", async ({ db, scout, boss, parts, report, design }) => {
+  const [early, late] = [await report(), await report({}, { seat: "red2" })], { live } = await design("match"), id = "f_00000001", other = "f_00000002";
+  for (const sent of [early, late]) await scout.send(sent);
+  await fix(boss, early, "team", "9972", "9971", { id });
+  await fix(boss, early, "match", "qm2", "qm1", { id: other });
+  const edits = (title: string) => boss.call("POST", "/api/admin/designs/match/edits", { edits: [{ id: "e_" + title, do: "set", part: "", key: "title", to: title }] });
+  await edits("Matches1");
+  const dump = await goodBackup(parts);
+  await fix(boss, late, "counted", false, true);
+  await fix(boss, early, "match", "qm2", "qm1", { id: other, undone: true });
+  await edits("Matches2");
+  await boss.call("POST", "/api/admin/designs/pit/edits", { edits: [{ id: "e_00000001", do: "set", part: "", key: "title", to: "Pits" }] });
+  await publish(boss, "pit", await wish(boss, "pit", doc => { doc.title = "Pits"; }, { edits: ["e_00000001"] })); // a version, and phones have that
+  const { before, lost } = await restore(parts, dump);
+  assert.deepEqual(lost, { fixes: 2, edits: 1 }, "the new one, and the one that was taken back since");
+  assert.deepEqual((await restore(parts, before!)).lost, { fixes: 0, edits: 0 }, "the way back brings all of it again");
+  assert.equal((await db.query("select count(*) as n from app.fixes"))[0]!.n, 3);
+  assert.equal((await design("match")).live.id, live.id);
+});
+
+onBothWithBackup("a backup from before this release brings no phone without result screens", async ({ db, scout, parts }) => {
+  const dump = await goodBackup(parts), rows = JSON.parse(readFileSync(dump, "utf8").slice(5)) as Record<string, string[]>;
+  const screens = rows.designs!.filter(row => row.includes(",page,")).map(row => row.slice(1, 15)); // their ids
+  for (const table of ["designs", "design_versions"]) rows[table] = rows[table]!.filter(row => !screens.some(id => row.includes(id)));
+  writeFileSync(dump, "PGDMP" + JSON.stringify(rows));
+  const pages = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs.filter(({ kind }) => kind === "page").map(({ slug }) => slug), before = await pages();
+  await restore(parts, dump);
+  assert.deepEqual([screens.length, await pages()], [3, before]);
 });
 
 onBothWithBackup("a restore that fails leaves everything as it was", async ({ db, scout, boss, data, parts, report }) => {
@@ -164,7 +205,7 @@ onBothWithBackup("a backup can be put back on a new machine that has nothing yet
   await db.query("drop schema app cascade");
   const fresh = tempFolder();
   assert.deepEqual(await restore({ ...parts, data: fresh }, dump), {
-    before: null, photosBack: 1, photosMissing: 0, peopleFromBackup: true,
+    before: null, photosBack: 1, photosMissing: 0, peopleFromBackup: true, lost: { fixes: 0, edits: 0 },
   });
   assert.deepEqual(new Uint8Array(readFileSync(photoFile(fresh, photo.id))), photo.bytes);
   assert.deepEqual(await picture(db, boss), before);

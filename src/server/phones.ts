@@ -2,22 +2,36 @@
 import type { Context, Hono } from "hono";
 import { PHOTO_HEADERS, type HelloReply, type Me, type NewResults, type PhotoReceipt, type Receipt, type VersionReceipt } from "../shared/api.ts";
 import { UUID } from "../shared/text.ts";
-import { setAside } from "./db/aside.ts";
+import { setAside, sizeAside } from "./db/aside.ts";
 import { bundleFor, lacking } from "./db/bundle.ts";
 import { isNameTaken, join, lendRights, sawDevice, signedIn } from "./db/people.ts";
-import { keepPhoto, photosById } from "./db/photos.ts";
+import { countPhotos, keepPhoto, photosById } from "./db/photos.ts";
 import { handBack } from "./db/publish.ts";
 import { keepReport } from "./db/reports.ts";
 import { newResults } from "./db/results.ts";
 import { setting } from "./db/settings.ts";
 import { logProblem, refuse } from "./errors.ts";
 import { hasPhoto, inTurn, photoFile, readPhoto, writeSafely } from "./files.ts";
-import { hasAlready, isText, readHello, readPerson } from "./read.ts";
+import { isText, readHello, readPerson, sparing } from "./read.ts";
 import type { Ask, Deps } from "./routes.ts";
 import { fingerprint, giveCookie, plainCode, readCookie, sameText } from "./signin.ts";
 import { readReport, readVersion } from "./upload.ts";
 
-export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps, { joined, json, tries }: Ask): void {
+/** The last free space on the disk is for reports. */
+const LEAST = 1e9; // bytes
+/** From one phone, and no real one comes near it: photos, and bytes that were set aside. */
+const MOST_PHOTOS = 2000, MOST_ASIDE = 200e6;
+/** The phone keeps its copy and tries again by itself. */
+const noRoom = () => refuse(507, "The server has no room for this right now. It stays on the phone and is sent later.");
+
+export function phoneRoutes(app: Hono, { db, publicUrl, data, room, published }: Deps, { joined, json, tries }: Ask): void {
+  const isFull = async () => ((await room()) ?? Infinity) < LEAST;
+  /** For what the server cannot take as it is. */
+  async function putAside(upload: Parameters<typeof setAside>[1]): Promise<string> {
+    if ((await isFull()) || (await sizeAside(db, upload.installation)) > MOST_ASIDE) noRoom();
+    return setAside(db, upload);
+  }
+
   app.post("/api/join", async c => {
     const body = await json(c);
     await tries.wait();
@@ -45,9 +59,8 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
   });
 
   app.get("/api/bundle", async c => {
-    const bundle = await bundleFor(db, await joined(c)), etag = '"' + bundle.tag + '"';
-    const headers = { etag, "cache-control": "private, no-cache" };
-    return hasAlready(c, etag) ? c.body(null, 304, headers) : c.json(bundle, 200, headers);
+    const bundle = await bundleFor(db, await joined(c));
+    return sparing(c, bundle, bundle.tag);
   });
 
   app.post("/api/hello", async c => {
@@ -63,7 +76,7 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
     const { good, why, revision, hash } = await readReport(id, raw);
     const kept = good ? await orWhy(keepReport(db, installation, good)) : why;
     if (typeof kept !== "string") return c.json(kept satisfies Receipt);
-    const aside = await setAside(db, { what: "report", key: id, hash, raw, why: kept, installation });
+    const aside = await putAside({ what: "report", key: id, hash, raw, why: kept, installation });
     return c.json({ id, revision, hash, aside } satisfies Receipt);
   });
 
@@ -75,7 +88,7 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
       published();
       return c.json({ id, hash } satisfies VersionReceipt);
     }
-    const aside = await setAside(db, { what: "version", key: id, hash, raw, why: problem, installation });
+    const aside = await putAside({ what: "version", key: id, hash, raw, why: problem, installation });
     return c.json({ id, hash, aside } satisfies VersionReceipt);
   });
 
@@ -91,6 +104,7 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, published }: Deps,
       const [held] = await photosById(db, [id]), isSame = held?.sha256 === sha256;
       if (held && !isSame && held.installation !== installation) refuse(400, "Another phone made this photo.");
       if (isSame && hasPhoto(data, id, held!.bytes)) return;
+      if ((await isFull()) || (!held && (await countPhotos(db, installation)) >= MOST_PHOTOS)) noRoom();
       await writeSafely(photoFile(data, id), bytes);
       await keepPhoto(db, { id, report, question, installation, sha256, bytes: bytes.length });
     });

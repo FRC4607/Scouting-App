@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import type { JSHandle, Page } from "playwright-core";
 import type { OpenDraft } from "../../../src/app/editor/draft.ts";
+import type { Drawer } from "../../../src/app/editor/drawer.ts";
 import { designFile } from "../../../src/server/db/designs.ts";
 import { replay, type Edit, type Sent } from "../../../src/shared/draft.ts";
 import type { Doc } from "../../../src/shared/types.ts";
@@ -48,7 +49,7 @@ export const storedOn = (page: Page, slug = "match"): Promise<Sent[]> => page.ev
   asked.onsuccess = () => {
     const work = asked.result.transaction("kv"), all = work.objectStore("kv").openCursor();
     all.onsuccess = () => {
-      if (all.result && String(all.result.key).startsWith("edits " + slug + " ")) found.push(...(all.result.value as Sent[]));
+      if (all.result && String(all.result.key).startsWith("edits " + slug + " ")) found.push(...(all.result.value as Drawer).edits);
       all.result?.continue();
     };
     work.oncomplete = () => { asked.result.close(); done(found); };
@@ -59,6 +60,17 @@ export const storedOn = (page: Page, slug = "match"): Promise<Sent[]> => page.ev
 export async function onServer(stage: Stage, slug = "match"): Promise<{ doc: Doc; edits: Sent[] }> {
   const { doc, edits } = (await designFile(stage.db, slug))!, sent = edits.map(({ edit }) => edit);
   return { doc: replay(doc, sent), edits: sent };
+}
+
+/** The next words above the bar, once they come, and whether a sheet still lay over them. No screen reader would hear them then. */
+export async function nextNews(page: Page): Promise<() => Promise<[words: string, isBehindSheet: boolean]>> {
+  const news = await page.evaluateHandle(() => {
+    const line = document.querySelector(".said [role=status]")!, { promise, resolve } = Promise.withResolvers<[string, boolean]>();
+    new MutationObserver(() => resolve([line.textContent!, !!document.querySelector("dialog, .rests[inert]")]))
+      .observe(line, { childList: true, characterData: true, subtree: true });
+    return { promise };
+  });
+  return () => news.evaluate(({ promise }) => promise);
 }
 
 /** What is wrong with one part of the page. Whatever lies below it or beside it has tests of its own. */

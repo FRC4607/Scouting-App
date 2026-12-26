@@ -51,6 +51,7 @@ const more = computed(() => [
 a { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 44px; text-decoration: none; }
 /* Only the name of a team may be cut. When not even a part of it fits, the state goes to the next line. */
 .what { flex: 1 1 auto; min-width: min-content; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.what b { min-width: 2.2em; } /* so that the robots stand below each other */
 .name { flex: 1 1 60px; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; }
 small { flex-basis: 100%; }
 </style>

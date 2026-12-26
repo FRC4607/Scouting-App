@@ -46,5 +46,11 @@ export const isObject = (x: unknown): x is Record<string, unknown> => typeof x =
 /** "1 phone", "3 phones" */
 export const count = (n: number, one: string, many = one + "s"): string => n + " " + (n === 1 ? one : many);
 
+/** Phones and the plan know people only by their first names, and people write a name in more than one way. */
+export const isSame = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** With a period at its end, and with only one mark. In a list on the screen the same words stand without it. */
+export const sentence = (words: string): string => (/[.?!…]$/.test(words) ? words : words + ".");
+
 /** "Mia", "Mia and Theo", "Mia, Theo and Sam" */
 export const list = (words: string[]): string => (words.length < 2 ? words.join() : words.slice(0, -1).join(", ") + " and " + words.at(-1));

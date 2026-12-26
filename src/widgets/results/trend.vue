@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Match by match: one bar for everything that was seen of a team, in the order of play. A match it did not turn up for keeps its place.
-import { computed, inject, nextTick, onMounted, useTemplateRef } from "vue";
+import { computed, inject, onUnmounted, useTemplateRef, watch } from "vue";
 import { ON_PAGE } from "../../app/results/onPage.ts";
 import { NO_QUESTION, scaleOf } from "../../shared/results.ts";
 import { byPlay, matchName } from "../../shared/schedule.ts";
@@ -23,17 +23,26 @@ const words = computed(() => {
   return bars.value.length ? scaleOf(question.value) : onPage.results.sum(onPage.team!, question.value).from;
 });
 
-/** On a phone there is room for about ten. The last ones say the most. */
+/**
+ * On a phone there is room for about ten. The last ones say the most, so they come into sight when the tile is drawn, when the phone is
+ * turned and when there are new ones. Whoever has scrolled away from them is left in peace.
+ */
 const row = useTemplateRef<HTMLElement>("row");
-onMounted(async () => {
-  await nextTick();
-  row.value?.scrollTo(row.value.scrollWidth, 0);
+let isAtEnd = true;
+const look = ({ scrollLeft, clientWidth, scrollWidth }: HTMLElement) => { isAtEnd = scrollLeft + clientWidth > scrollWidth - 20; };
+const showEnd = () => { if (isAtEnd) row.value?.scrollTo(row.value.scrollWidth, 0); };
+const observer = new ResizeObserver(showEnd);
+watch(row, now => {
+  observer.disconnect();
+  if (now) observer.observe(now);
 });
+watch(() => bars.value.length, showEnd, { flush: "post" });
+onUnmounted(() => observer.disconnect());
 </script>
 
 <template>
   <div class="trend">
-    <ol v-if="bars.length" ref="row" class="sideways" role="list">
+    <ol v-if="bars.length" ref="row" class="sideways" role="list" @scroll.passive="look(row!)">
       <li v-for="{ match, text, share } in bars" :key="match ?? ''">
         <b v-if="share !== null">{{ text }}</b>
         <i v-if="share !== null" :style="{ '--share': share }" />

@@ -1,10 +1,10 @@
 // A draft is a list of small changes. These tests try to lose something with it: two admins at once, undo, pages that disappear.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anew, anewDoc, editsTo, opposite, partIn, replay, type Edit } from "../../src/shared/draft.ts";
+import { anew, anewDoc, editsTo, isVoid, opposite, partIn, replay, type Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import { canonical } from "../../src/shared/text.ts";
-import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
+import type { Asked, Doc, FormDoc, Item } from "../../src/shared/types.ts";
 import { dice, type Dice } from "../help/dice.ts";
 
 const question = (id: string, more: Partial<Item> = {}): Item => ({ id, type: "counter", label: id, width: "full", set: {}, ...more });
@@ -62,6 +62,21 @@ test("a question whose page is gone goes to the last page", () => {
   assert.deepEqual(shape(added), ["One: auto, teleop, driver, climb, tower"]);
   const only = replay({ ...start(), pages: [start().pages[0]!] }, [{ do: "remove", part: "p_one" }]);
   assert.deepEqual(shape(only), ["One: auto, teleop"], "a form always has a page");
+});
+
+test("an option stays with its question", () => {
+  const pick = question("pick", { type: "choice", options: [{ id: "left", label: "Left" }] }), add: Edit = { do: "add", value: pick, home: "p_two", after: null };
+  const doc = after(add, { do: "move", part: "low", home: "pick", after: "left" }, { do: "move", part: "high", home: "climb", after: null });
+  assert.deepEqual(["pick", "climb"].map(id => (partIn(doc, id)!.part as Item).options!.map(option => option.id)), [["left"], ["high", "low"]]);
+});
+
+test("a change does not count when a publish has locked what it is about, or when it brings what no setting can hold", () => {
+  const asked = [{ id: "climb", fixed: { many: false } }] as unknown as Asked[], set = (part: string, key: string, to: unknown): Edit => ({ do: "set", part, key, to });
+  const isIt = (edit: Edit, isPublished = true) => isVoid(edit, isPublished ? asked : [], isPublished);
+  for (const edit of [set("", "about", "team"), set("climb", "set.many", true), set("climb", "set.many", null)]) assert.deepEqual([isIt(edit), isIt(edit, false)], [true, false], JSON.stringify(edit));
+  for (const edit of [set("", "title", "Hang"), set("climb", "set.extra", "Not sure"), set("climb", "label", "Hang"), set("other", "set.many", true), set("p_one", "about", "x"), { do: "remove", part: "climb" } as const]) assert.equal(isIt(edit), false, JSON.stringify(edit));
+  for (const odd of [{ a: 1 }, [1], [["a"]], [null]]) assert.deepEqual([isIt(set("auto", "set.low", odd)), isIt({ do: "add", value: question("new", { set: { low: odd } }), home: "p_one", after: null })], [true, true], JSON.stringify(odd));
+  for (const fine of [null, "", "Weak", 2.5, false, [], ["q_1"]]) assert.equal(isIt(set("auto", "set.low", fine)), false);
 });
 
 test("result screens and the look are changed in the same way", () => {

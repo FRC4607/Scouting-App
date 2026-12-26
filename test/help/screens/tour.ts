@@ -103,6 +103,7 @@ export async function tour(here: Stage, page: Page, name: string, stop: Stop): P
   await sheet("another team");
   await page.keyboard.press("Escape");
   await choose(page, "Intake", files);
+  await page.getByRole("button", { name: "Remove photo 2, Intake" }).scrollIntoViewIfNeeded(); // a picture waits for somebody to come
   await page.locator("img[alt='photo 2, Intake']").waitFor();
   await press(page, "Save report");
   await sheet("answer missing");

@@ -90,7 +90,9 @@ test("a file of the app can have any name, and a phone finds it where the servic
   const dist = madeUpDist(), app = new Hono(), sha = async (answer: Response) => sha256(await answer.arrayBuffer());
   const names = ["LICENSE", "notes.tar-gz", "icons/my logo.png", "icons/Größe.png", "icons/a+b&c,50%.png", "icons/no#1.png"];
   for (const name of names) writeFileSync(join(dist, name), "content of " + name);
-  servePages(app, readBuilt(dist));
+  servePages(app, readBuilt(dist), "https://scouting.test");
+  for (const [path, lasts] of [["/", "max-age=31536000"], ["/sw.js", null]] as const)
+    assert.equal((await app.request(path)).headers.get("strict-transport-security"), lasts, "with https a browser comes back with https, whatever somebody types");
   const { FILES } = readWorker(await (await app.request("/sw.js")).text());
   assert.equal(FILES.length, 6 + names.length);
   for (const [name, hash] of FILES) {
@@ -106,9 +108,10 @@ onBoth("pages are always asked for anew, files under assets never", db => withSe
     "/", "/index.html", "/match/qm14", "/sw.js", "/manifest.webmanifest",
   ]) assert.equal(await kept(path), "no-cache", path);
   assert.equal(await kept("/assets/index-1a2b.js"), "public, max-age=31536000, immutable");
+  assert.equal((await fetch(url + "/")).headers.get("strict-transport-security"), null, "on localhost there is no https");
   const { headers } = await fetch(url + "/"), etag = headers.get("etag")!;
   assert.equal((await fetch(url + "/", { headers: { "if-none-match": etag } })).status, 304);
-  assert.match(headers.get("content-security-policy")!, /default-src 'self'/);
+  assert.match(headers.get("content-security-policy")!, /default-src 'self'.*form-action 'self'/);
   assert.equal((await fetch(url + "/assets/index-1a2b.js")).headers.get("content-encoding"), "gzip");
 }));
 

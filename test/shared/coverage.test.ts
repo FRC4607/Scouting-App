@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NewResults, Row } from "../../src/shared/api.ts";
-import { coverageOf, type Coverage } from "../../src/shared/coverage.ts";
+import { coverageOf, phonesToFind, type Cell, type Coverage } from "../../src/shared/coverage.ts";
 import { SEATS, teamIn } from "../../src/shared/schedule.ts";
 import type { EventInfo, Match, Seat } from "../../src/shared/types.ts";
 
@@ -22,7 +22,8 @@ const report = (n: number, seat: Seat, more: Partial<Row> = {}): Row => ({
 const reports = (last: number, ...without: string[]) =>
   Array.from({ length: last }, (_, n) => SEATS.filter(seat => !without.includes(n + 1 + " " + seat)).map(seat => report(n + 1, seat))).flat();
 const phone = (name: string, seenAt: string): NewResults["phones"][number] => ({ name, waiting: 0, unfinished: 0, seenAt });
-const board = (rows: Row[], more: Partial<Parameters<typeof coverageOf>[0]> = {}) => coverageOf({ event, rows, held: [], phones: [], seats, ...more });
+const board = (rows: Row[], more: Partial<Parameters<typeof coverageOf>[0]> = {}) =>
+  coverageOf({ event, rows, forms: ["match"], held: [], phones: [], seats, ...more });
 const words = (cells: Coverage["notIn"]) => cells.map(({ match, seat, team, state, scout }) => [match, seat, team, state, scout].join(" "));
 
 /* ---------- which matches ---------- */
@@ -35,6 +36,34 @@ test("a match is over when two robots have a report or it has a score, whatever 
   assert.equal(board([]).played, 0);
   const scored = { ...event, matches: matches.map((match, n) => (n === 4 ? { ...match, score: { red: 10, blue: 8 } } : match)) };
   assert.equal(board([], { event: scored }).played, 5);
+});
+
+test("when only one phone has signal, its reports show which matches are over and whom to ask for all the others", () => {
+  const long = { ...event, matches: Array.from({ length: 24 }, (_, n) => ({ ...matches[0]!, key: "qm" + (n + 1), time: null })) };
+  const alone = Array.from({ length: 20 }, (_, n) => report(1, "red1", { match: "qm" + (n + 1), savedAt: timeOf(n + 1) }));
+  const { played, notIn } = board(alone, { event: long });
+  assert.deepEqual([played, notIn.length], [18, 90], "the last two may be wrong picks");
+  assert.deepEqual(words(notIn).slice(0, 2), ["qm18 red2 9972 missing Avery", "qm18 red3 9973 missing Priya"]);
+  const wrong = [report(8, "red1"), report(10, "red2")];
+  assert.equal(board([...reports(3), ...wrong]).played, 3, "two scouts in wrong matches do not turn the board red");
+});
+
+test("an extra form about robots never hides that a match report is missing, on the phones or not", () => {
+  const extra = [2, 3, 4].flatMap(n => (["blue1", "blue3"] as const).map(seat => report(n, seat, { form: "defense", scout: "Lena" })));
+  const rows = [...reports(4, "4 blue3"), ...extra];
+  for (const forms of [["match"], ["match", "defense"], ["", "defense", "match"]]) { // both of them, one, or none is on the phones
+    const { notIn, strange } = board(rows, { forms });
+    assert.deepEqual([words(notIn), strange], [["qm4 blue3 9976 missing Sam"], []], forms.join());
+  }
+});
+
+test("a match form that has taken over during the event does not make the reports on the old one missing", () => {
+  const old = reports(6, "3 red1").map(row => ({ ...row, form: "old" })), twice = report(6, "blue1", { scout: "Noor" });
+  const now = [twice, ...[7, 8].flatMap(n => SEATS.map(seat => report(n, seat)))];
+  const held = [{ form: "old", match: "qm3", team: "9971", seat: "red1" as Seat, name: "Jonah", begun: false }];
+  const { played, notIn, strange } = board([...old, ...now], { forms: ["match", "old"], held });
+  assert.deepEqual([played, words(notIn), words(strange)], [8, ["qm3 red1 9971 on a phone Jonah"], ["qm6 blue1 9974 twice Mia, Noor"]]);
+  assert.equal(board(old, { forms: ["", "old"] }).notIn.length, 1, "also in the evening, when no form is on the phones any more");
 });
 
 test("nobody has to watch the playoffs: they count only once somebody has reported one", () => {
@@ -148,4 +177,56 @@ test("a wrong number and two reports about one robot are named, because they spo
   assert.deepEqual(words(now.strange), ["qm2 red1 9971 other robot Jonah", "qm2 red2 9972 twice Avery, Priya", "qm2 red3 9973 other robot Priya"]);
   assert.deepEqual(now.strange.map(cell => cell.reports.length), [1, 2, 1]);
   assert.deepEqual(now.notIn, []);
+});
+
+/* ---------- phones ---------- */
+
+/** In March, by the clock where the event is. */
+const on = (day: number, hour: number, minute = 0) => new Date(2027, 2, day, hour, minute);
+const heard = (name: string, time: Date, waiting = 0) => ({ ...phone(name, time.toISOString()), waiting });
+/** Every ten minutes from nine to twelve and from one to five, on the sixth and on the seventh. The fifth is for the pits. */
+const plan = [6, 7].flatMap(day => [9, 10, 11, 13, 14, 15, 16].flatMap(hour =>
+  [0, 10, 20, 30, 40, 50].map((minute, n): Match => ({ key: "qm" + n, time: on(day, hour, minute).getTime() / 1000, red: [], blue: [] }))));
+const silent = (scout: string) => ({ state: "silent", scout }) as Cell;
+/** Whose phones somebody has to find, with the missing reports that are most likely there, and whose are off since another day. */
+const search = (now: Date, phones: NewResults["phones"], { notIn = [] as Cell[], matches = plan, starts = "2027-03-06" } = {}) => {
+  const { found, off } = phonesToFind(phones, { starts, matches }, now.getTime(), notIn);
+  return [found.map(({ name, likely }) => name + (likely ? " " + likely : "")).join(), off.map(({ name }) => name).join()];
+};
+
+test("phones that hold something come first, for sure or most likely, and each group begins with the longest silent one", () => {
+  const phones = [
+    heard("Ben", on(7, 9, 30)), heard("Mia", on(7, 12, 50), 2), heard("Avery", on(7, 13, 55)), heard("Priya", on(7, 9, 10)),
+    heard("theo", on(7, 11, 5)), heard("Lena", on(6, 16), 1),
+  ];
+  assert.deepEqual(search(on(7, 14), phones, { notIn: [silent("Theo"), silent("Theo")] }), ["Lena,theo 2,Mia,Priya,Ben", ""]);
+});
+
+test("a phone that holds something is always named, also one from the event before and long before the next one", () => {
+  const old = [heard("Old tablet", on(1, 14), 9), heard("Mia", on(5, 19), 1), heard("Zoe", on(1, 14))];
+  assert.deepEqual(search(on(6, 10), old), ["Old tablet,Mia", ""], "nothing was on hers, and that was before this event");
+  assert.deepEqual(search(on(6, 14), [heard("Theo", on(6, 13, 29), 2)], { starts: "2027-03-20", matches: [] }), ["Theo", ""]);
+});
+
+test("a phone that is off since another day stands apart, because its scout may have gone home, unless a report of hers is missing", () => {
+  const phones = [heard("Zoe", on(6, 17, 5)), heard("Noor", on(6, 12, 5)), heard("Jonah", on(7, 9, 58))];
+  assert.deepEqual(search(on(7, 10), phones), ["", "Noor,Zoe"]);
+  assert.deepEqual(search(on(7, 10), phones, { notIn: [silent("Noor")] }), ["Noor 1", "Zoe"]);
+  assert.deepEqual(search(on(7, 9, 5), phones.slice(0, 2)), ["", "Noor"], "no match was played since Zoe has sent everything");
+});
+
+test("nobody is silent during a break, because there is nothing to send", () => {
+  const phones = [heard("Avery", on(7, 11, 55)), heard("Mia", on(7, 7, 45))];
+  assert.deepEqual(search(on(7, 12, 58), phones), ["Mia", ""]);
+  assert.deepEqual(search(on(7, 9, 5), phones.slice(1)), ["", ""]);
+  assert.deepEqual(search(on(7, 14), phones), ["Mia,Avery", ""], "and an hour of matches later both are");
+});
+
+test("in the pits and without times in the schedule an hour without a word is too long", () => {
+  const tablets = [heard("Tess", on(5, 15)), heard("Eli", on(5, 19, 30))];
+  assert.deepEqual(search(on(5, 20), tablets), ["Tess", ""], "five hours, the day before the first match");
+  assert.deepEqual(search(on(6, 8), tablets), ["", "Tess,Eli"], "and nobody reads in the morning that they have sent everything");
+  const phones = [heard("Mia", on(7, 12, 30)), heard("Avery", on(7, 13, 30))];
+  for (const matches of [[], plan.map(match => ({ ...match, time: null }))])
+    assert.deepEqual(search(on(7, 14), phones, { matches }), ["Mia", ""]);
 });

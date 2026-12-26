@@ -53,6 +53,9 @@ export function setup({ begin }: Wishes = {}): Setup {
     await page.goto(here.url + "/open#" + (await makeInvite(here.db, name)));
     await page.fill("[name=name]", name);
     await press(page, "Join");
+    const next = button(page, "Go to Setup");
+    await next.or(page.getByText("tap the button once more")).waitFor();
+    if (!(await next.count())) await press(page, "Join"); // this admin has another device with the same name
     await press(page, "Go to Setup");
     await page.getByRole("navigation", { name: "Parts of this page" }).waitFor();
     return page;

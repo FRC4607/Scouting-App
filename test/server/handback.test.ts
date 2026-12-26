@@ -93,18 +93,18 @@ onBoth("a version this server would never have published is set aside, and forms
   const app = await makeApp(db), scout = await app.phone(), boss = await app.admin(), early = { at: "2026-01-01T00:00:00.000Z" };
   const pit = (await app.design("pit")).live, before = [await app.design("match"), await app.design("pit")];
   const cases: [string, Version][] = [
-    ["words that are no text", await lostFrom(db, pit, doc => { itemByColumn(doc, "shoot_type").set.extra = { a: 1 }; }, early)],
+    ["words that are no text", await lostFrom(db, pit, doc => { itemByColumn(doc, "shoot_type").set.extra = 5; }, early)],
     ["one answer or many, the other way round", await lostFrom(db, pit, doc => { itemByColumn(doc, "prog_lang").set.many = true; }, early)],
     ["another type of question", await lostFrom(db, pit, doc => Object.assign(itemByColumn(doc, "height"), { type: "text", set: {} }), early)],
     ["another subject", await lostFrom(db, pit, doc => { doc.about = "robot"; })],
-    ["more questions than a table can have columns", await lostFrom(db, pit, doc => {
+    ["more questions than anybody can fill in", await lostFrom(db, pit, doc => {
       for (let n = 0; n < 1700; n++) doc.pages[0].items.push(counter("q_many" + n, "Many " + n));
     })],
   ];
   for (const [what, version] of cases) {
     const { aside, ...receipt } = await giveBack(scout, version);
     assert.deepEqual(receipt, receiptOf(version), what);
-    assert.match(aside ?? "", /^This server would not publish it\. .+\. An admin has to look at it\.$/, what);
+    assert.match(aside ?? "", /^(This server would not publish it\. .+|This has 1758 pages, questions and options, .+)\. An admin has to look at it\.$/, what);
   }
   assert.deepEqual([await app.design("match"), await app.design("pit")], before);
   assert.deepEqual((await attempt(boss, "pit", await wish(boss, "pit", () => {}))).stops, [], "the live form can still be published");
@@ -162,7 +162,7 @@ onBoth("whoever has the team code cannot make up a version: no column, no form a
   const { phone, admin, design } = await makeApp(db), scout = await phone("Kim"), boss = await admin(), { live } = await design("match");
   const before = await lasting(db), own = (doc: any) => { doc.pages[0].items.push(counter("q_kim001", "Kim was here")); };
   const real = await lostFrom(db, live, () => {}), many = (doc: any) => {
-    for (let n = 0; n < 690; n++) doc.pages[1].items.push(counter("q_many" + n, "Many " + n));
+    for (let n = 0; n < 590; n++) doc.pages[1].items.push(counter("q_many" + n, "Many " + n));
   };
   const cases: [string, Version][] = [
     ["a question of his own", await madeUp(live, own)],
@@ -196,6 +196,18 @@ onBoth("a new server takes the reports of the one that is gone when both began w
   assert.equal((await db.query("select id from app.designs")).length, 7, "no second form is there now");
   const { versions } = (await boss.call<DesignFile>("GET", "/api/admin/designs/match")).body;
   assert.equal(versions.length, 1, "for a person it is the same version");
+  assert.equal((await boss.call<Status>("GET", "/api/admin/status")).body.designs[0]!.versions, 1);
+});
+
+onBoth("of one version some copies are taken, as many as there can be, and the editor and a publish read it once", async db => {
+  const { phone, admin, design } = await makeApp(db), scout = await phone(), boss = await admin(), { live } = await design("match");
+  const receipts: VersionReceipt[] = [];
+  for (let n = 0; n < 21; n++) receipts.push(await giveBack(scout, (await fromGoneServer(live)).version));
+  assert.deepEqual(receipts.map(({ aside }) => aside), [...Array.from({ length: 20 }, () => undefined), "This server has too many copies of it already. An admin has to look at it."]);
+  assert.equal((await db.query("select count(*) as n from app.design_versions where hash = $1", [live.hash]))[0]!.n, 21);
+  assert.deepEqual((await versionsOf(db, (await designBy(db, "slug", "match"))!)).map(({ id }) => id), [live.id]);
+  const copy = "/api/admin/designs/match?version=" + receipts[3]!.id; // a file from the server that is gone names it
+  assert.deepEqual((await boss.call<DesignFile>("GET", copy)).body.doc, live.doc);
 });
 
 onBoth("a form that only the phones still have goes live when an admin publishes it from their upload, and its reports get their places", async db => {
@@ -209,6 +221,9 @@ onBoth("a form that only the phones still have goes live when an admin publishes
   const { aside } = (await boss.call<Status>("GET", "/api/admin/status")).body;
   const upload = new Uint8Array(await (await boss.raw("GET", "/api/admin/aside/" + aside[0]!.id)).arrayBuffer());
   const { doc } = readFormFile(upload); // what Setup does with the file that somebody has downloaded there
+  const refused = await publish(boss, "match_2", { doc, base: null, same: [], note: "" }); // a form of its own, but this server began with the same questions
+  assert.equal(refused.body.error, "Auto cycles and 5 more questions belong to the form Match. Open Match in the editor, then History and Open a file, and publish it there. "
+    + "A second form like it begins as a copy, in Setup.", "and not a word about its title, because that leads nowhere");
   assert.equal((await publish(boss, "match", { doc, base: live.id, same: [], note: "" })).status, 200);
   await updateViews(db);
   assert.deepEqual(await db.query("select auto_cycles as n, climb from match_reports"), [{ n: 4, climb: 2 }]);

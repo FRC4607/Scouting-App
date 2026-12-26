@@ -5,12 +5,13 @@ import { LENT_HOURS, type Device, type Invite, type InviteLink, type Lend } from
 import { count } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
-import { change, load, now, status } from "../common/status.ts";
+import { change, isForGood, load, now, status } from "../common/status.ts";
 import { ago, clockOf } from "../common/times.ts";
 import { focusOn, useWork } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
 import Copy from "./Copy.vue";
+import { CURRENT, isBehind, oldForms } from "./rightNow.ts";
 
 /** Also for a link that nobody has opened. */
 const remove = ({ id }: Device) => change("DELETE", "/api/admin/devices/" + id);
@@ -28,15 +29,17 @@ const isMine = (device: Device) => device.id === bundle.value?.me.device;
 const untilOf = ({ adminUntil }: Device) => (adminUntil ? " until " + clockOf(new Date(adminUntil)) : "");
 const marksOf = (device: Device) => [device.admin && "Admin" + untilOf(device), isMine(device) && "This device"].filter(mark => mark !== false);
 
-const CURRENT = 15 * 60_000; // ms; an app that is open looks at the server every five minutes
-/** A phone without signal cannot say what it holds. So nobody may read here that nothing waits on it. */
-function stateOf({ seenAt, waiting, unfinished }: Device): string {
-  const isCurrent = now.value - Date.parse(seenAt!) < CURRENT; // whoever has joined was seen
+/** A phone says at every contact what it holds. What it has saved since then nobody knows, so nobody may read that nothing waits on it. */
+function stateOf(device: Device): string {
+  const { seenAt, waiting, unfinished } = device, isCurrent = now.value - Date.parse(seenAt!) < CURRENT; // whoever has joined was seen
   const held = [
     waiting && count(waiting, "report or photo was", "reports and photos were") + " not sent yet",
     unfinished && count(unfinished, "report is", "reports are") + " not finished",
-  ].filter(Boolean).join(" and ") || (isCurrent ? "nothing waits on it" : "");
-  return "Seen " + ago(seenAt!, now.value) + (held && ", " + held) + "." + (isCurrent ? "" : " What it has saved since then is not known.");
+  ].filter(Boolean).join(" and ") || (isCurrent ? "nothing waited on it then" : "");
+  const seen = "Seen " + ago(seenAt!, now.value) + (held && ", " + held) + ".";
+  if (isCurrent) return seen;
+  const old = isBehind(device, status.value!) ? " It still has " + oldForms(status.value!, now.value) : "";
+  return seen + " What it has saved since then is not known." + old;
 }
 
 const { outcome, tell } = useWork(useTemplateRef<HTMLElement>("title"));
@@ -49,8 +52,8 @@ async function signOut(device: Device) {
 
 const isLent = (device: Device) => device.adminUntil !== null;
 const scouts = computed(() => devices.value.filter(device => !device.admin)), tablet = ref("");
-/** Whoever has only borrowed the rights cannot lend them. */
-const canLend = computed(() => !bundle.value?.me.adminUntil);
+/** The device in the hand never, and with borrowed rights no other admin. */
+const canRemove = (device: Device) => !isMine(device) && (isForGood.value || !device.admin || isLent(device));
 const { busy: isLending, outcome: lent, run: runLend } = useWork();
 const setRights = (id: string, lend: boolean) => change("PUT", "/api/admin/devices/" + id, { lend } satisfies Lend);
 
@@ -102,11 +105,14 @@ async function takeBack(link: Device) {
           <b>{{ device.name }}</b> <template v-for="word in marksOf(device)" :key="word"><span class="pill">{{ word }}</span>{{ " " }}</template>
           <small class="under" :class="{ waits: open(device) }">{{ stateOf(device) }}</small>
         </span>
-        <Ask v-if="isLent(device) && canLend" label="End admin" :about="device.name" yes="End it" no="Leave it" :work="() => endRights(device)">
+        <Ask
+          v-if="isLent(device) && isForGood" label="End admin" :about="device.name" yes="End it" no="Leave it"
+          :work="() => endRights(device)"
+        >
           End the rights of {{ device.name }} now?
         </Ask>
         <Ask
-          v-if="!isMine(device)" label="Remove" :about="device.name" :yes="'Remove ' + device.name" no="Keep it"
+          v-if="canRemove(device)" label="Remove" :about="device.name" :yes="'Remove ' + device.name" no="Keep it"
           :work="() => signOut(device)"
         >
           Remove {{ device.name }}? The device is signed out at once. What it has not sent stays on it until somebody joins there again.
@@ -118,7 +124,7 @@ async function takeBack(link: Device) {
     </button>
   </div>
 
-  <div class="card stack">
+  <div v-if="isForGood" class="card stack">
     <h3 ref="inviteTitle" tabindex="-1">Invite an admin</h3>
     <p>Admins can change everything on this page. A personal link makes one phone or laptop an admin device. It works once, for three days.</p>
     <div v-if="made" class="stack">
@@ -137,19 +143,17 @@ async function takeBack(link: Device) {
     </form>
     <Outcome :outcome="invited" />
 
-    <template v-if="canLend">
-      <label for="lend"><b>Or make a shared tablet an admin for {{ LENT_HOURS }} hours</b></label>
-      <div class="keys">
-        <span class="field">
-          <select id="lend" v-model="tablet">
-            <option value="">Choose a device</option>
-            <option v-for="{ id, name } in scouts" :key="id" :value="id">{{ name }}</option>
-          </select>
-        </span>
-        <button type="button" class="key" :aria-disabled="isLending" @click="lend">Make it an admin</button>
-      </div>
-      <Outcome :outcome="lent" />
-    </template>
+    <label for="lend"><b>Or make a shared tablet an admin for {{ LENT_HOURS }} hours</b></label>
+    <div class="keys">
+      <span class="field">
+        <select id="lend" v-model="tablet">
+          <option value="">Choose a device</option>
+          <option v-for="{ id, name } in scouts" :key="id" :value="id">{{ name }}</option>
+        </select>
+      </span>
+      <button type="button" class="key" :aria-disabled="isLending" @click="lend">Make it an admin</button>
+    </div>
+    <Outcome :outcome="lent" />
 
     <template v-if="unopened.length">
       <h4>Links nobody has opened yet</h4>

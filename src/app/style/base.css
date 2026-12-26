@@ -87,7 +87,8 @@ button { user-select: none; -webkit-user-select: none; }
   cursor: pointer; touch-action: pan-y pinch-zoom; /* a finger that slides sideways does not want to scroll */
 }
 .key[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
-.key:disabled, .key[aria-disabled="true"] { opacity: .4; cursor: default; }
+/* Paler than this, the frame of the keyboard could not be seen on it any more. */
+:is(.key, .main):is(:disabled, [aria-disabled="true"]) { opacity: .5; cursor: default; }
 
 /* The one thing to do next on a screen. */
 .main {
@@ -97,7 +98,6 @@ button { user-select: none; -webkit-user-select: none; }
   background: var(--accent); color: var(--on-accent); font-size: 1.1em; font-weight: 750; line-height: 1.2;
   text-align: center; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; touch-action: manipulation;
 }
-.main:disabled, .main[aria-disabled="true"] { opacity: .4; cursor: default; }
 
 /* A button that reads like a link, and a link that is as large as a button. */
 .link {
@@ -117,9 +117,9 @@ a.link { display: inline-flex; align-items: center; }
 }
 .segments [aria-pressed="true"] { background: var(--ink); color: var(--panel); }
 
-/* Contrast themes of Windows paint all buttons alike. What is picked must still stand out. */
+/* Contrast themes of Windows paint all buttons alike. What is picked must still stand out. A button that shows a color keeps it. */
 @media (forced-colors: active) {
-  :is([aria-pressed="true"], [aria-checked="true"], [aria-current="page"]) {
+  :is([aria-pressed="true"], [aria-checked="true"], [aria-current="page"]):not(.colors *) {
     forced-color-adjust: none; background: Highlight !important; color: HighlightText !important;
   }
 }
@@ -131,10 +131,11 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
 
 /* ---------- fields, cards and labels ---------- */
 
-/* The frame around an input. iPhones zoom into the page when the text in an input is smaller than 16 px. */
+/* The frame around an input. Its ground can be that of the page, so only the frame shows where to type. iPhones zoom into the page when the
+   text in an input is smaller than 16 px. */
 .field {
   display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 10px;
-  border: var(--edge) solid var(--line); border-radius: calc(var(--radius) * .75); background: var(--ground);
+  border: var(--edge) solid var(--soft); border-radius: calc(var(--radius) * .75); background: var(--ground);
 }
 /* The accent can be any color, also one that nobody sees here. The line in the color of the words is always seen. */
 .field:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); outline: 3px solid var(--accent); }
@@ -172,6 +173,7 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
   padding: 2px 7px; border-radius: 4px; background: var(--ink); color: var(--panel);
   font-size: max(13px, .8em); font-weight: 700; white-space: nowrap;
 }
+.pill:is(.red, .blue) { min-width: 4.4em; text-align: center; } /* in a list the numbers behind them stand below each other */
 .pill.red { background: var(--red); color: #fff; }
 .pill.blue { background: var(--blue); color: #fff; }
 
@@ -201,12 +203,13 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
 
 /* ---------- the frame around a form ---------- */
 
-/* A screen is as high as the phone. Only its middle scrolls, so the header and the buttons at the bottom stay. */
+/* A screen is as high as the phone. Only its middle scrolls, so the header and the buttons at the bottom stay. The middle has a position of
+   its own, so that it also holds the hidden words of a long list. They would make the page higher than the phone. */
 .screen {
   display: flex; flex-direction: column; height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.screen-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.screen-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 /* Above and below the page, very large letters stop growing. Otherwise they take away its room. */
 .tabs, .savebar { font-size: clamp(16px, 4vh, 1em); }
 
@@ -226,4 +229,12 @@ fieldset:disabled ::placeholder { opacity: 0; } /* the example in an empty box w
 @media (max-height: 430px) {
   .savebar { padding-block: 4px 6px; }
   .main { min-height: 46px; }
+}
+
+/* A laptop that shows everything four times as large. What stays above and below would leave nothing in between, so all of it scrolls away.
+   A phone that lies on its side can be as low, but it is wider. */
+@media (max-height: 300px) and (max-width: 560px) {
+  .screen { overflow-y: auto; }
+  main.screen-body { flex: none; overflow-y: visible; }
+  .screen main .sideways { max-height: none; }
 }

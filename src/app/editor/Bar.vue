@@ -12,9 +12,11 @@ const emit = defineEmits<{ tryIt: [isOn: boolean]; sheet: [which: "publish" | "h
 const { draft: { slug, file, doc, canUndo, canRedo }, preview, open, undo, redo } = inject(EDITING)!;
 
 const live = computed(() => {
-  const version = file.value!.versions.find(({ id }) => id === file.value!.base);
+  const { versions, base } = file.value!, version = versions.find(({ id }) => id === base) ?? versions[0];
   const isAway = status.value?.designs.find(design => design.slug === slug)?.isAway;
-  return version ? "Version " + version.number + (isAway ? " is off the phones" : " is live") : "Never published";
+  if (!version) return "Never published";
+  // Without a live one, a phone has brought the versions back after a backup was put back.
+  return "Version " + version.number + (base === null ? " is not live" : isAway ? " is off the phones" : " is live");
 });
 const isForm = computed(() => doc.value!.kind === "form"), isChanged = computed(() => preview.value.changes.length > 0);
 const WHOLE: Record<Doc["kind"], string> = { form: "Form", page: "Screen", look: "Look" };
@@ -22,31 +24,25 @@ const SIZES = [["phone", "Phone"], ["tablet", "Tablet"]] as const;
 </script>
 
 <template>
+  <!-- While the form is still on its way there is nothing in it. It keeps its place, so that nothing moves. -->
   <div class="bar">
-    <p class="state">
+    <p v-if="doc" class="state">
       <b>{{ isTrying ? "Practice only, nothing is saved" : live }}</b> <span v-if="!isTrying">{{ state }}</span>
     </p>
     <button v-if="isTrying" type="button" class="key" @click="emit('tryIt', false)">
       <Icon name="pencil" :size="18" />Back to editing
     </button>
-    <div v-else class="buttons">
-      <button type="button" class="key" aria-label="Undo" title="Undo" :aria-disabled="!canUndo" @click="undo">
-        <Icon name="undo" />
-      </button>
-      <button type="button" class="key" aria-label="Redo" title="Redo" :aria-disabled="!canRedo" @click="redo">
-        <Icon name="redo" />
-      </button>
+    <div v-else-if="doc" class="buttons">
+      <button type="button" class="key" title="Undo" :aria-disabled="!canUndo" @click="undo"><Icon name="undo" /></button>
+      <button type="button" class="key" title="Redo" :aria-disabled="!canRedo" @click="redo"><Icon name="redo" /></button>
       <span class="segments wide" role="group" aria-label="Size">
-        <button
-          v-for="[one, name] in SIZES" :key="one" type="button" :aria-label="name" :title="name" :aria-pressed="size === one"
-          @click="size = one"
-        >
+        <button v-for="[one, name] in SIZES" :key="one" type="button" :title="name" :aria-pressed="size === one" @click="size = one">
           <Icon :name="one" />
         </button>
       </span>
       <button v-if="isForm" type="button" class="key wide" @click="emit('tryIt', true)"><Icon name="eye" />Try it</button>
       <button type="button" class="key wide" @click="emit('sheet', 'history')"><Icon name="history" />History</button>
-      <button type="button" class="key narrow" @click="open({ shows: 'whole' }, $event.detail === 0)">{{ WHOLE[doc!.kind] }}</button>
+      <button type="button" class="key narrow" @click="open({ shows: 'whole' }, $event.detail === 0)">{{ WHOLE[doc.kind] }}</button>
       <button type="button" class="key narrow" @click="emit('sheet', 'more')">More</button>
       <button type="button" class="key publish" :aria-disabled="!isChanged" @click="isChanged && emit('sheet', 'publish')">Publish</button>
     </div>
@@ -66,13 +62,14 @@ b, .state span { display: block; }
 .publish { padding-inline: 18px; border-color: var(--ink); background: var(--ink); color: var(--panel); }
 
 @media (min-width: 900px) {
-  .bar { min-height: 67px; } /* nothing moves when somebody begins to try the form */
+  .bar { min-height: 67px; } /* also when somebody begins to try the form */
   .narrow { display: none; }
 }
 @media (max-width: 899.98px) {
+  .bar { min-height: 95px; }
   .wide { display: none; }
   b, .state span { display: inline; }
-  .buttons { flex: 1 1 100%; }
-  .buttons > .key { flex: 1 1 auto; min-height: 48px; padding-inline: 6px; }
+  .buttons { flex: 1 1 100%; flex-wrap: wrap; } /* large letters take a second row, and no word breaks */
+  .buttons > .key { flex: 1 1 auto; min-height: 48px; padding-inline: 6px; overflow-wrap: normal; }
 }
 </style>

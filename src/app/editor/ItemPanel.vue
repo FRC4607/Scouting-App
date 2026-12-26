@@ -5,7 +5,7 @@ import { kinds } from "../../shared/answers.ts";
 import type { Reworded } from "../../shared/changes.ts";
 import { partIn } from "../../shared/draft.ts";
 import { itemsOf, kindOf, nameColumns, nameOf, startAnswers } from "../../shared/form.ts";
-import { count, list } from "../../shared/text.ts";
+import { count, list, sentence } from "../../shared/text.ts";
 import type { FormDoc, Item, Option, Width } from "../../shared/types.ts";
 import { widgets } from "../../widgets/index.ts";
 import type { Setting } from "../../widgets/widget.ts";
@@ -17,10 +17,14 @@ import { Icon } from "../style/icons.ts";
 import { EDITING } from "./editing.ts";
 import Field from "./Field.vue";
 import NameList from "./NameList.vue";
+import Note from "./Note.vue";
 import PanelHead from "./PanelHead.vue";
-import { add, canTake, endOf, moveBy, optionFrom, optionsGone, pageName, placeholderOf, showQuestion, startAnew, toPage } from "./parts.ts";
+import {
+  add, canTake, moveBy, optionFrom, optionsGone, pageName, placeholderOf, placeIn, showQuestion, startAnew, toPage,
+} from "./parts.ts";
+import { takeOff } from "./takeOff.ts";
 
-const { draft, picked, questions, preview, open, make } = inject(EDITING)!, { doc, file } = draft;
+const editing = inject(EDITING)!, { draft, picked, questions, preview, open, make } = editing, { doc, file } = draft;
 
 /** Every item has a panel of its own. What a box still says when another item is picked already is about this one. */
 const id = picked.value!;
@@ -30,6 +34,7 @@ const form = computed(() => (doc.value!.kind === "form" ? (doc.value as FormDoc)
 /** Not always the open one, because somebody else can move it. */
 const page = computed(() => form.value?.pages.find(({ items }) => items.includes(item.value)));
 const widget = widgets.get(item.value.type)!;
+const name = computed(() => nameOf(item.value, questions.value));
 /** The question as it was published, if it ever was. Answers hang on it then. */
 const asked = computed(() => form.value && file.value!.asked.find(q => q.id === id));
 const answers = computed(() => count(file.value!.saved[id] ?? 0, "answer"));
@@ -43,7 +48,8 @@ const REQUIRED: Setting = {
   id: "required", label: "Required", is: "yesno", start: false, effect: "new",
   help: "The app asks for it once before a report is saved. It never stops anybody.",
 };
-const WIDTHS: [Width, string][] = [["quarter", "¼"], ["third", "⅓"], ["half", "½"], ["full", "Full"]];
+/** In plain digits, because the font has no sign for a third. */
+const WIDTHS: [Width, string][] = [["quarter", "1/4"], ["third", "1/3"], ["half", "1/2"], ["full", "Full"]];
 
 const settings = computed(() => widget.settings.filter(({ notBig }) => !(notBig && page.value?.big)));
 const locked = computed(() => settings.value.filter(({ effect }) => effect === "fixed" && asked.value));
@@ -64,7 +70,7 @@ const follows = computed(() => widget.settings.some(setting => setting.is === "q
 
 const options = ref<InstanceType<typeof NameList>>(); // Enter in the label of a new choice leads to its first option
 const gone = computed(() => optionsGone(item.value, file.value!.asked));
-const addOption = (option: Option) => draft.make(add(option, endOf(item.value)).edits);
+const addOption = (option: Option) => draft.make(add(option, placeIn(item.value, option, file.value!.asked)).edits);
 const rename = (option: string, label: string) => draft.make([{ do: "set", part: option, key: "label", to: label }], true);
 
 /* ---------- where it stands ---------- */
@@ -99,20 +105,20 @@ const column = computed(() => {
   const name = itemsOf(nameColumns(form.value, file.value!.asked)).find(one => one.id === id)?.column;
   return { name, type: TYPES[kinds[kind].type] };
 });
-/** Forms with questions that no phone knows yet, and so no tile. */
+/** Forms that may have questions which no phone knows yet, and so no tile. */
 const unpublished = computed(() =>
   (status.value?.designs ?? []).filter(({ kind, changes }) => kind === "form" && changes).map(({ title }) => title));
 </script>
 
 <template>
   <PanelHead :icon="widget.icon" :title="widget.name" />
-  <div class="stack">
+  <div class="screen-body stack">
     <Field
       :setting="widget.bare ? { ...LABEL, label: 'Words on the screen' } : LABEL" :value="item.label" :longest="120" :is-needed="!follows"
       :placeholder="form ? placeholderOf(item) : nameOf({ ...item, label: '' }, questions)" @change="set('label', $event ?? '', true)"
       @keydown.enter="item.options?.length === 0 && focusOn(() => options?.nextBox)"
     >
-      <p v-if="renamed" class="note now"><Icon name="alert" :size="18" /><span>{{ saysOf(renamed) }}</span></p>
+      <Note v-if="renamed" icon="alert" now>{{ saysOf(renamed) }}</Note>
     </Field>
     <template v-if="widget.options">
       <NameList
@@ -132,27 +138,19 @@ const unpublished = computed(() =>
       :questions="questions" @change="(to, isTyped) => change(setting, to, isTyped)"
     >
       <small v-if="'kinds' in setting && unpublished.length">
-        New questions of {{ list(unpublished) }} can be picked after
-        {{ unpublished.length > 1 ? "those forms are" : "that form is" }} published.
+        If you miss a question of {{ list(unpublished) }}, publish {{ unpublished.length > 1 ? "those forms" : "that form" }} first.
       </small>
     </Field>
-    <div v-if="locked.length" class="note">
-      <Icon name="lock" :size="18" />
-      <div class="stack">
-        <p v-for="setting in locked" :key="setting.id"><b>{{ setting.label }}: {{ wordsOf(setting) }}</b></p>
-        <p>
-          This cannot change any more, because saved answers depend on it. You can start it again, as a new question with the same words.
-          This one is retired then and keeps its answers.
-        </p>
-        <button type="button" class="key" @click="make(startAnew(doc!, id), item.label + ' starts again')">Start it again</button>
-      </div>
-    </div>
-    <p v-for="ask in asks.filter(one => one !== renamed)" :key="ask.key" class="note now">
-      <Icon name="alert" :size="18" /><span>{{ saysOf(ask) }}</span>
-    </p>
-    <p v-for="{ says } in preview.stops.filter(({ part }) => part === id)" :key="says" class="note">
-      <Icon name="alert" :size="18" /><span>{{ says }}.</span>
-    </p>
+    <Note v-if="locked.length" icon="lock">
+      <p v-for="setting in locked" :key="setting.id"><b>{{ setting.label }}: {{ wordsOf(setting) }}</b></p>
+      <p>
+        This cannot change any more, because reports may already use it. You can start it again, as a new question with the same words.
+        This one is retired then and keeps its answers.
+      </p>
+      <button type="button" class="key" @click="make(startAnew(doc!, id), item.label + ' starts again')">Start it again</button>
+    </Note>
+    <Note v-for="ask in asks.filter(one => one !== renamed)" :key="ask.key" icon="alert" now>{{ saysOf(ask) }}</Note>
+    <Note v-for="{ says } in preview.stops.filter(({ part }) => part === id)" :key="says" icon="alert">{{ sentence(says) }}</Note>
 
     <div v-if="!widget.bare">
       <Either label="Width" :answers="WIDTHS" :model-value="item.width" @update:model-value="set('width', $event)" />
@@ -170,24 +168,23 @@ const unpublished = computed(() =>
     </div>
     <Field v-if="form && startAnswers(form)[id] === null" :setting="REQUIRED" :value="item.required" @change="set('required', $event)" />
 
-    <p v-if="column" class="note">
-      <Icon name="lock" :size="18" />
-      <span v-if="asked">Column <b>{{ column.name }}</b>, {{ column.type }}, {{ answers }}. The name never changes.</span>
-      <span v-else>Becomes the column <b>{{ column.name }}</b>. The name locks when you publish.</span>
-    </p>
-    <button type="button" class="key" @click="open({ shows: 'type' }, $event.detail === 0)">Change type</button>
+    <Note v-if="column" icon="lock">
+      <p v-if="asked">Column <b>{{ column.name }}</b>, {{ column.type }}, {{ answers }}. The name never changes.</p>
+      <p v-else>Becomes the column <b>{{ column.name }}</b>. The name locks when you publish.</p>
+    </Note>
+    <div class="keys">
+      <button type="button" class="key" @click="open({ shows: 'type' }, $event.detail === 0)">Change type</button>
+      <button type="button" class="key" :aria-label="'Remove ' + name" @click="takeOff(editing, id, name)">
+        <Icon name="archive" :size="18" />Remove
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .stack { gap: 12px; }
 label { display: block; padding-bottom: 4px; font-weight: 650; }
-.note {
-  display: flex; gap: 8px; padding: 9px 10px; border-radius: calc(var(--radius) * .75); background: var(--ground); color: var(--soft);
-  font-size: max(13px, .9em); overflow-wrap: anywhere;
-}
-.note.now { background: var(--accent); color: var(--on-accent); }
-.note .icon { flex: none; margin-top: .1em; }
 .note .key { justify-self: start; background: var(--panel); color: var(--ink); }
+.keys > .key { flex: 1 1 auto; }
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; }
 </style>

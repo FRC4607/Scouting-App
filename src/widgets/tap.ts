@@ -12,7 +12,7 @@ export function step(item: Item, count: number | null, by: number): number {
   return Math.min(most, Math.max(0, now + by));
 }
 
-/** Keys and screen readers click without a finger or a mouse. Only such a click has the detail 0. */
+/** Keys and some screen readers click without a finger or a mouse. Only such a click has the detail 0. */
 const byKey = (act: () => void) => (event: MouseEvent) => {
   if (event.detail === 0) act();
 };
@@ -28,19 +28,29 @@ export const onTouch = (act: () => void) => ({
   click: byKey(act),
 });
 
+/** The button that was pressed last, until that press has counted. It stands out here, because the listeners are new after every count. */
+let pressed: EventTarget | null = null;
+
 /**
  * Listeners for a button on a page that scrolls. It counts when the finger goes up, because until then the finger may only
  * want to scroll. In that case the browser sends a pointercancel and no pointerup.
+ * Other screen readers and voice control press like a mouse that is not there, and nothing can be captured. Then the click counts.
  */
 export const onLift = (act: () => void) => ({
   pointerdown(event: PointerEvent) {
+    pressed = event.currentTarget;
     if (event.button === 0) (event.currentTarget as Element).setPointerCapture(event.pointerId);
   },
   pointerup(event: PointerEvent) {
     // Without this check a mouse that went down somewhere else would count too.
-    if ((event.currentTarget as Element).hasPointerCapture(event.pointerId)) act();
+    if (!(event.currentTarget as Element).hasPointerCapture(event.pointerId)) return;
+    pressed = null;
+    act();
   },
-  click: byKey(act),
+  click(event: MouseEvent) {
+    if (event.detail === 0 || event.currentTarget === pressed) act();
+    pressed = null;
+  },
 });
 
 /* ---------- one press is one press ---------- */

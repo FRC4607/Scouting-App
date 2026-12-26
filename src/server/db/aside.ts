@@ -20,6 +20,11 @@ export async function setAside(db: Sql, { what, key, hash, raw, why, installatio
   return reason + " An admin has to look at it.";
 }
 
+/** So many bytes of one phone are here already. */
+export async function sizeAside(db: Sql, installation: string): Promise<number> {
+  return (await db.query("select coalesce(sum(octet_length(raw)), 0) as bytes from app.set_aside where installation = $1", [installation]))[0]!.bytes;
+}
+
 /** What nobody has looked at yet, for the Setup screen. When many phones sent the same thing, it is there once. */
 export async function asideList(db: Sql): Promise<Status["aside"]> {
   const rows = await db.query(`

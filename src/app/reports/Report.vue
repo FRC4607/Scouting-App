@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, provide, ref, watch } from "vue";
 import { valueOf } from "../../shared/fixes.ts";
 import { kindOf } from "../../shared/form.ts";
 import { teamIn } from "../../shared/schedule.ts";
-import { PLACES } from "../../shared/types.ts";
 import type { Answer, FixField, Item } from "../../shared/types.ts";
 import { matchOf, nameWindow, placeName, teamName } from "../common/lookup.ts";
 import PlacePicker from "../common/PlacePicker.vue";
@@ -12,11 +11,13 @@ import { rest } from "../common/rest.ts";
 import Sheet from "../common/Sheet.vue";
 import { keepFresh, now, status } from "../common/status.ts";
 import { moment } from "../common/times.ts";
+import { tryAgain } from "../common/work.ts";
 import { AROUND } from "../form/around.ts";
 import Bumper from "../form/Bumper.vue";
 import PageView from "../form/PageView.vue";
 import { picture } from "../phone/photos.ts";
 import type { Place } from "../phone/queue.ts";
+import { fromResults } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 import { openFile } from "./correct.ts";
 import NeedsLook from "./NeedsLook.vue";
@@ -30,6 +31,7 @@ watch(status, load); // with every look at the setup, because the scout or anoth
 void load().then(() => rest()); // from now on, because the form comes up later than the screen
 onBeforeUnmount(leave);
 
+const board = fromResults(); // empty when somebody comes from the list
 const report = computed(() => shown.value?.report);
 const title = computed(() => (report.value ? placeName(report.value) : "Report"));
 nameWindow(() => title.value);
@@ -68,12 +70,20 @@ function move(where: Place & { event: string }) {
   isMoving.value = false;
 }
 
+/** What was corrected here. Another robot has another seat and another number, so that is one line and goes back in one step. */
+const places = computed((): { fields: FixField[]; said: string }[] => {
+  const moved = (["match", "seat", "team"] as const).filter(isCorrected), { sent } = file.value!;
+  const one = (field: FixField) => (isCorrected(field) ? [{ fields: [field], said: words.value.said(field) }] : []);
+  const place = moved.length > 1 ? [{ fields: moved, said: sent.scout + " said " + placeName(sent) }] : moved.flatMap(one);
+  return [...one("event"), ...place, ...one("outcome")];
+});
+
 /** The question as a whole takes the focus and not its box, so that the keyboard of a phone stays closed. */
 const goTo = (field: FixField) => rest(() =>
   document.querySelector<HTMLElement>("[data-question='" + field.slice(8) + "'] .question") ?? document.querySelector("h1"));
-function putBack(field: FixField) {
-  change(field, valueOf(file.value!.sent, field));
-  void goTo(field); // the button is gone
+function putBack(...fields: FixField[]) {
+  for (const field of fields) change(field, valueOf(file.value!.sent, field));
+  void goTo(fields[0]!); // the button is gone
 }
 </script>
 
@@ -81,6 +91,10 @@ function putBack(field: FixField) {
   <main v-if="!report" class="screen-body asking">
     <h1 tabindex="-1">Report</h1>
     <p v-if="!trouble" role="status">Asking the server</p>
+    <div v-else class="keys">
+      <p role="alert">{{ trouble }}</p>
+      <button type="button" class="key" @click="tryAgain(load)">Try again</button>
+    </div>
     <a class="link" href="/reports">All reports</a>
   </main>
 
@@ -89,7 +103,7 @@ function putBack(field: FixField) {
       :team="report.team" :name="teamName(report.team)" :match="report.match" :seat="report.seat" :title="doc?.title ?? 'Report'"
       :planned="planned"
     >
-      <a class="back" href="/reports" aria-label="Back to all reports"><Icon name="left" :size="26" /></a>
+      <a class="back" :href="board || '/reports'" :aria-label="board ? 'Back' : 'Back to all reports'"><Icon name="left" :size="26" /></a>
     </Bumper>
     <main class="screen-body" @focusout="settle()">
       <h1 class="hidden-text" tabindex="-1">{{ title }}</h1>
@@ -102,13 +116,12 @@ function putBack(field: FixField) {
             {{ file!.sent.takenBack ? file!.sent.scout + " has taken it back." : "An admin has left it out." }}
           </p>
           <p>
-            <b>{{ file!.sent.scout }}</b> saved this {{ doc?.title }} report {{ moment(file!.sent.savedAt, now) }},
-            in {{ words.show("event", report.event) }}.
+            <b>{{ file!.sent.scout }}</b> saved this {{ doc?.title }} report {{ moment(file!.savedAt, now) }}.
+            It belongs to {{ words.show("event", report.event) }}.
           </p>
           <p><small>Changes are saved at once. The scout’s own answers are kept. Every correction can be put back.</small></p>
-          <p v-for="field in PLACES.filter(isCorrected)" :key="field" class="before">
-            {{ words.said(field) }}
-            <button type="button" class="link" :aria-label="'Put back, ' + words.said(field)" @click="putBack(field)">Put back</button>
+          <p v-for="{ fields, said } in places" :key="said" class="before">
+            {{ said }} <button type="button" class="link" :aria-label="'Put back, ' + said" @click="putBack(...fields)">Put back</button>
           </p>
           <div class="keys">
             <button type="button" class="key" @click="isMoving = true">
@@ -157,14 +170,15 @@ function putBack(field: FixField) {
     </Sheet>
   </template>
 
-  <div v-if="trouble" class="trouble">
+  <div v-if="trouble && report" class="trouble">
     <p role="alert">{{ wishes.size ? "Not saved. " : "" }}{{ trouble }}</p>
-    <button type="button" class="key" @click="load">Try again</button>
+    <button type="button" class="key" @click="tryAgain(load)">Try again</button>
   </div>
 </template>
 
 <style scoped>
 .asking { gap: 10px; padding: 16px 12px; }
+.asking .keys { align-items: center; }
 .parts, .trouble { width: 100%; max-width: 1060px; margin-inline: auto; padding-block: 10px; }
 .card { margin-inline: 10px; overflow-wrap: anywhere; }
 .back { position: relative; } /* with large letters the empty space above the number would lie over it and take the taps */
@@ -181,7 +195,8 @@ function putBack(field: FixField) {
 .trouble p { flex: 1 1 200px; padding-inline-start: 10px; border-inline-start: 5px solid var(--red); font-weight: 600; }
 
 @media (min-width: 900px) {
-  .parts { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+  .parts { grid-template-columns: minmax(0, 1fr) 350px; column-gap: 0; align-items: start; }
   .parts > :not(.form, .history) { grid-column: 1 / -1; }
+  .history { margin-inline-start: 0; } /* the page beside it has an edge of its own */
 }
 </style>

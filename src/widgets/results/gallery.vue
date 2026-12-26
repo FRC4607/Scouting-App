@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The photos of a robot, most of them from the pits. A tap shows one large.
-import { computed, inject, onUnmounted, ref } from "vue";
+import { computed, inject, ref } from "vue";
 import Sheet from "../../app/common/Sheet.vue";
+import { closeWithBack } from "../../app/common/work.ts";
 import Shot from "../../app/form/Shot.vue";
 import { online } from "../../app/phone/api.ts";
 import { ON_PAGE } from "../../app/results/onPage.ts";
@@ -29,18 +30,8 @@ const photos = computed(() => {
 /* ---------- one of them large ---------- */
 
 const large = ref<Photo | null>(null);
-// People close a large photo with the button of the phone that goes back. So it has a place of its own in the history of the browser.
-function open(photo: Photo) {
-  large.value = photo;
-  history.pushState(null, "");
-}
-function close() {
-  large.value = null;
-  history.back();
-}
-const wentBack = () => { large.value = null; };
-addEventListener("popstate", wentBack);
-onUnmounted(() => removeEventListener("popstate", wentBack));
+const close = () => { large.value = null; };
+closeWithBack(() => large.value !== null, close);
 </script>
 
 <template>
@@ -48,7 +39,7 @@ onUnmounted(() => removeEventListener("popstate", wentBack));
     <small v-if="!photos.length">No photos yet</small>
     <ul v-else role="list">
       <li v-for="photo in photos" :key="photo.id">
-        <button type="button" aria-haspopup="dialog" @click="open(photo)">
+        <button type="button" aria-haspopup="dialog" @click="large = photo">
           <!-- With this role the words in it belong to the name of the button. -->
           <Shot :id="photo.id" name="" role="presentation" :picture="onPage.picture">
             <Icon :name="online ? 'phone' : 'wifioff'" />{{ online ? "Not sent yet" : "Needs signal" }}
@@ -83,7 +74,10 @@ li button {
 li figure { margin-bottom: 4px; }
 li :deep(.missing) { min-height: 0; aspect-ratio: 4/3; } /* as large as a photo */
 .large { max-width: min(960px, 100%); }
-.large :deep(img) {
-  width: auto; max-width: 100%; max-height: calc(100dvh - 150px); margin-inline: auto; aspect-ratio: auto; object-fit: contain;
+/* The title and the button have room beside it. Where the screen is low the sheet scrolls, because whoever turns the phone or zooms in
+   wants to see more. */
+.large :deep(:is(img, .blank)) {
+  width: auto; max-width: 100%; max-height: max(100dvh - 150px, 85dvh); margin-inline: auto; aspect-ratio: auto var(--shape, 4/3);
+  object-fit: contain;
 }
 </style>

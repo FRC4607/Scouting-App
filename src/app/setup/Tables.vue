@@ -5,7 +5,7 @@ import type { ChangeSettings, Status } from "../../shared/api.ts";
 import { list } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
-import { change, status } from "../common/status.ts";
+import { change, isForGood, status } from "../common/status.ts";
 import { saveFile, useWork } from "../common/work.ts";
 import { fetchTable } from "../phone/api.ts";
 import Copy from "./Copy.vue";
@@ -73,7 +73,7 @@ const tables = computed(() => forms.value.map(form => form.slug + "_reports"));
     <Outcome :outcome="outcome" />
   </div>
 
-  <div class="card stack">
+  <div v-if="isForGood" class="card stack">
     <h3 ref="title" tabindex="-1">Links for a spreadsheet</h3>
     <p>A spreadsheet can read these links by itself and stays up to date. They work without signing in and leave out the names of the scouts.</p>
     <template v-if="key">

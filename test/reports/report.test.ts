@@ -4,9 +4,10 @@ import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
 import type { Report } from "../../src/shared/types.ts";
 import { photoFile, writeSafely } from "../../src/server/files.ts";
+import { hashOf } from "../../src/shared/text.ts";
 import { putAway } from "../help/screens/event.ts";
 import { fixAs, lookAgain, openReports, phoneOf } from "../help/screens/reports.ts";
-import { AUTO_ID, bumper, DEFENSE_ID, pictures, press, shows, tap, TELEOP_ID, title } from "../help/screens/scout.ts";
+import { AUTO_ID, bumper, DEFENSE_ID, pictures, press, settled, shows, tap, TELEOP_ID, title } from "../help/screens/scout.ts";
 import { setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -31,7 +32,12 @@ async function openOne(report: Report, options?: Parameters<typeof here.admin>[0
 test("taps that follow each other are one correction, the scout's answer stands below it, and Put back takes it away", async () => {
   const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }, { untapped: [AUTO_ID] }), page = await openOne(report);
   await shows(page, question(AUTO_ID), /^Auto cycles 0 Avery did not tap it$/);
-  await tap(page, MORE, 2);
+  // Both in one go: a busy computer can need longer for two clicks than the app waits for the next one.
+  await page.getByRole("button", { name: MORE, exact: true }).evaluate(async button => {
+    (button as HTMLElement).click();
+    await new Promise(requestAnimationFrame);
+    (button as HTMLElement).click();
+  });
   await shows(page, question(TELEOP_ID), /^Teleop cycles 9 Avery said 7 Put back$/);
   await saved(page);
   assert.deepEqual(await fixes(report), ["answer 9, not 7"]);
@@ -78,6 +84,8 @@ test("what is changed while a correction is on its way is not lost, and neither 
   assert.deepEqual(await fixes(report), ["answer 8, not 7", "answer 9, not 7"]);
   await press(page, "Back to all reports");
   await page.locator("li a").first().click();
+  await page.getByRole("textbox", { name: "Comments" }).waitFor();
+  await settled(page); // the title takes the keyboard first
   await page.getByRole("textbox", { name: "Comments" }).pressSequentially("Fast");
   await Promise.all([page.waitForResponse("**/api/admin/fixes/*"), page.goBack()]);
   await title(page, "Reports");
@@ -148,14 +156,54 @@ test("a wrong robot, match or event is corrected as a scout does it, and each of
   await page.locator("[name=event]").selectOption({ label: "Practice" });
   await page.fill("[name=match]", "Q12");
   await press(page, "Change to Q12, Red 2, 9971");
-  await shows(page, "[aria-label='About this report']", /in Practice\. .*Avery saved it in Demo event Put back Avery said Q9 Put back Avery said 9978 Put back/);
+  await shows(page, "[aria-label='About this report']", /^Avery saved this Match report today at \S+ [AP]M\. It belongs to Practice\. .*Avery saved it in Demo event Put back Avery said Q9, Red 2, 9978 Put back/);
   await shows(page, "[aria-label=History]", /Sam changed the match from Q9 to Q12, .* Sam changed the event from Demo event to Practice/);
   await press(page, "Put back, Avery saved it in Demo event");
-  await press(page, "Put back, Avery said Q9");
-  await press(page, "Put back, Avery said 9978");
+  await press(page, "Put back, Avery said Q9, Red 2, 9978");
   await bumper(page, /^Team 9978 Static Shock Q9 Red 2$/);
   await page.waitForFunction(() => document.querySelectorAll("[aria-label=History] li").length === 4);
   assert.ok((await fixes(report)).every(fix => fix.endsWith("put back")));
+  await page.context().close();
+});
+
+test("another robot is one correction in one line, and one Put back gives the report its seat and its number again", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await openOne(report);
+  await press(page, "Change match, robot or event");
+  await press(page, /^Red 3/);
+  await press(page, /^Change to Q9, Red 3/);
+  await saved(page);
+  const place = async () => (await here.db.query("select match, seat, team from app.reports where id = $1", [report.id]))[0];
+  assert.deepEqual(await place(), { match: "qm9", seat: "red3", team: "9983" });
+  assert.equal(await page.getByRole("button", { name: /^Put back/ }).count(), 1);
+  await press(page, "Put back, Avery said Q9, Red 2, 9978");
+  await shows(page, "[aria-label=History]", /to 9983, .*It was put back.* to Red 3, .*It was put back|to Red 3, .*It was put back.* to 9983, .*It was put back/);
+  assert.deepEqual(await place(), { match: "qm9", seat: "red2", team: "9978" });
+  await page.context().close();
+});
+
+test("when only the event was wrong, the match and the team stay, also when this device does not have the schedule of the other event", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await openOne(report);
+  await press(page, "Change match, robot or event");
+  await page.locator("[name=event]").selectOption({ label: "Practice" });
+  assert.deepEqual([await page.inputValue("[name=match]"), await page.inputValue("[name=team]")], ["Q9", "9978"]);
+  await press(page, "Blue 1");
+  assert.equal(await page.inputValue("[name=team]"), "", "another robot has another number");
+  await press(page, "Red 2");
+  await page.fill("[name=team]", "9978");
+  await press(page, "Change to Q9, Red 2, 9978");
+  await saved(page);
+  assert.deepEqual(await fixes(report), ['event "practice", not "2027demo"']);
+  await page.context().close();
+});
+
+test("a phone whose clock is a day ahead changes nothing: the times are those of the server, and a correction stands above what it corrects", async () => {
+  const jonah = await phoneOf(here, "Jonah"), late = new Date(Date.now() + 26 * 60 * 60_000).toISOString();
+  const report = jonah.report({ teleop_cycles: 3 }, { savedAt: late }), page = await here.admin();
+  await jonah.call("PUT", "/api/reports/" + report.id, { report, hash: await hashOf(report), clock: late });
+  await fixAs(page, report, `answers.${TELEOP_ID}`, 9, 3);
+  await openReports(page, here.url, report.id);
+  await shows(page, "[aria-label='About this report']", /^Jonah saved this Match report today at /);
+  await shows(page, "[aria-label=History]", /^History Sam changed Teleop cycles from 3 to 9, today at .*M\. Jonah saved this report, today at .*M\.$/);
   await page.context().close();
 });
 
@@ -244,6 +292,7 @@ test("photos can be looked at and taken out, but not taken, and one that is stil
   const report = await noa.save({ pic_intake: [sent, away] }, { match: null, seat: null, team: "9971" }, "pit");
   await writeSafely(photoFile(here.data, sent), picture!.buffer); // the other one has not come yet
   await openReports(page, here.url, report.id);
+  await page.getByRole("group", { name: "Intake", exact: true }).last().scrollIntoViewIfNeeded(); // a picture waits for somebody to come
   const intake = "[data-question]:has(img[alt='photo 1, Intake'])", { width } = (await page.locator(intake + " img").boundingBox())!;
   assert.ok(width > 300, "as wide as the screen, although the form shows it small: " + width);
   await shows(page, intake, /^Intake This photo is not on this phone\.$/);
@@ -266,7 +315,7 @@ test("a report whose form the server has lost says so, and everything around its
 
   const none = await mia.send({ ...plain, id: crypto.randomUUID(), form: "d_unknown", version: "v_unknown" });
   await openReports(page, here.url, none.id);
-  await shows(page, needsLook, /^Needs a look The server does not have the form of this report, .* brings it back by itself\. 6 answers: /);
+  await shows(page, needsLook, /^Needs a look The server does not have the form of this report, .* brings it back by itself, or it waits in Setup under Safety\. 6 answers: /);
   assert.equal(await page.locator("[data-question]").count(), 0);
   await press(page, "Leave this report out");
   await saved(page);
@@ -316,12 +365,35 @@ test("two admins in the same report see what the other one does, and the latest 
   for (const page of [sam, priya]) await page.context().close();
 });
 
-test("a report that is not there says so and leads back to the list", async () => {
+test("a report that is not there says so where it would be, and leads back to the list", async () => {
   const page = await here.admin();
   await openReports(page, here.url, crypto.randomUUID());
-  await shows(page, ".trouble", "This report is not on the server. Try again");
+  await shows(page, "main", "Report This report is not on the server. Try again All reports");
+  assert.ok((await page.getByText("This report is not on the server.").boundingBox())!.y < 844 / 3, "in the upper third of the screen");
   await press(page, "All reports");
   await title(page, "Reports");
+  await page.context().close();
+});
+
+test("Try again gives the focus to the title when it has worked, in the list and in a report", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await here.admin(), asked = "**/api/admin/reports**";
+  const fails = () => page.route(asked, route => route.abort()), tryAgain = async (words: RegExp) => {
+    await page.getByRole("button", { name: "Try again" }).waitFor();
+    await settled(page);
+    await page.unroute(asked);
+    await page.getByRole("button", { name: "Try again" }).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(words => document.activeElement!.matches("h1") && new RegExp(words).test(document.activeElement!.textContent!), words.source);
+  };
+  await fails();
+  await openReports(page, here.url);
+  await tryAgain(/^Reports$/);
+  await fails();
+  await openReports(page, here.url, report.id);
+  await tryAgain(/^Q9, Red 2, 9978$/);
+  await fails();
+  await lookAgain(page);
+  await tryAgain(/^Q9, Red 2, 9978$/);
   await page.context().close();
 });
 
@@ -331,6 +403,8 @@ test("after everything that takes away its own button, the keyboard has a place 
   await avery.correct(report, { teleop_cycles: 9 });
   await lookAgain(page);
   const pressKey = async (name: string) => {
+    await page.getByRole("button", { name, exact: true }).waitFor();
+    await settled(page); // nothing can be pressed for a moment after each of these
     await page.getByRole("button", { name, exact: true }).focus();
     await page.keyboard.press("Enter");
   };

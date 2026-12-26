@@ -10,7 +10,7 @@ defineProps<{ title: string; icon?: string }>(); // the icon of a widget
 </template>
 
 <style scoped>
-h2 { gap: 9px; margin-bottom: 10px; padding-inline-end: 44px; overflow-wrap: anywhere; }
+h2 { gap: 9px; overflow-wrap: anywhere; }
 span {
   flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: calc(var(--radius) * .6);
   background: var(--accent); color: var(--on-accent);

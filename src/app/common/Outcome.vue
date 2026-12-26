@@ -25,7 +25,7 @@ onUnmounted(() => clearTimeout(clock));
 
 <style scoped>
 .outcome { display: flex; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
-.outcome:empty { display: none; }
+.outcome:empty { position: absolute; } /* it takes no room, but a screen reader only speaks from a place it knew before */
 .outcome .icon { flex: none; margin-top: .1em; }
 .bad { color: var(--wrong); }
 </style>

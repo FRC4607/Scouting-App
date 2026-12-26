@@ -94,6 +94,19 @@ onBoth("asking again costs nothing when nothing changed, and takes what did", db
   assert.equal((await activeEvent(db))!.teams.length, 3, "what did not change is still there");
 }));
 
+onBoth("another plan is news for the phones, and times and scores that change all day are none", db => withEvent(db, async (boss, world, tba) => {
+  const news = async () => Date.parse((await boss.call<Status>("GET", "/api/admin/status")).body.changedAt!), [first, second] = world.matches as [object, object];
+  await load(boss);
+  const before = await news();
+  Object.assign(second, { predicted_time: 1900, alliances: { red: side(["9971", "9972", "9973"], 40), blue: side(["9974", "9975", "9976"], 20) } });
+  await refreshEvent(db, tba);
+  assert.equal((await activeEvent(db))!.matches[1]!.time, 1900);
+  assert.equal(await news(), before);
+  Object.assign(first, { alliances: { red: side(["9971", "9974"]), blue: side(["9972"]) } });
+  await refreshEvent(db, tba);
+  assert.ok(await news() > before);
+}));
+
 onBoth("what a person typed wins over The Blue Alliance and survives every load", db => withEvent(db, async (boss, world, tba) => {
   const typed = typedFrom((await load(boss)).body.event!);
   typed.teams[0]!.name = "Gear Grinders Two";

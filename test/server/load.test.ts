@@ -11,11 +11,12 @@ import { hashOf, uuid } from "../../src/shared/text.ts";
 import type { Answers, FormDoc, Item, Report } from "../../src/shared/types.ts";
 import { statusOf } from "../../src/server/admin.ts";
 import { readConfig } from "../../src/server/config.ts";
+import { openServer } from "../../src/server/db/open.ts";
 import { makeInvite } from "../../src/server/db/people.ts";
 import { tryPublish } from "../../src/server/db/publish.ts";
 import { newResults } from "../../src/server/db/results.ts";
 import { saveSetting, setting } from "../../src/server/db/settings.ts";
-import { letToolsIn, updateViews } from "../../src/server/db/views.ts";
+import { letToolsIn, prepareTools, updateViews } from "../../src/server/db/views.ts";
 import { photoFolder } from "../../src/server/files.ts";
 import { start, type Running } from "../../src/server/main.ts";
 import { fingerprint } from "../../src/server/signin.ts";
@@ -66,6 +67,16 @@ onServer("outside tools sign in with the password of the day, and with none when
   }
 });
 
+onServer("two servers that start together both let outside tools in", async (db, address) => {
+  const others = [openServer(address), openServer(address)];
+  try {
+    for (let n = 0; n < 20; n++) await Promise.all(others.map(async other => { await prepareTools(other); await letToolsIn(other, PASSWORD); }));
+  } finally {
+    await Promise.all(others.map(other => other.close()));
+    await db.query(CLOSE_AGAIN);
+  }
+});
+
 onServer("a tool that never closes its connections cannot take the last ones away from the app", async (db, address) => {
   await makeApp(db);
   const tools = Array.from({ length: 11 }, () => signInAsTool(address, PASSWORD));
@@ -90,7 +101,7 @@ onServer("a database user who may not change roles is enough for scouts, and Set
   const server = await serve(Object.assign(new URL(address), { username: user, password: "x" }).href, tempFolder());
   try {
     assert.equal((await fetch(server.url + "/health")).status, 200);
-    assert.match((await statusOf(server.db, false)).tables.problem!, /^Outside programs cannot sign in to the tables\./);
+    assert.match((await statusOf(server.db, false, null)).tables.problem!, /^Outside programs cannot sign in to the tables\./);
     assert.equal((await server.db.query("select count(*) as n from match_reports"))[0]!.n, 0);
   } finally {
     await server.stop();

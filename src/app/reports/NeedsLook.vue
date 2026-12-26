@@ -26,7 +26,7 @@ const others = computed(() => unfit.value.filter(field => !words.isAsked(field))
 
 /** Why the answers do not stand there as the scout has seen them. */
 const lacks = computed(() => {
-  const { version, sent } = file.value, back = " A phone that still has it brings it back by itself.";
+  const { version, sent } = file.value, back = " A phone that still has it brings it back by itself, or it waits in Setup under Safety.";
   if (!version) return "The server does not have the form of this report, so nobody can read the answers now." + back;
   if (!open.doc.value) return "This form needs a newer version of the app. Go to Scout and update it.";
   if (version.id === sent.version) return "";

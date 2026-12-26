@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { icons } from "../../src/app/style/icons.ts";
-import { contrast, lookVars } from "../../src/app/style/look.ts";
+import { lookVars } from "../../src/app/style/look.ts";
 import { LOOKS } from "../../src/app/style/looks.ts";
 import startLook from "../../src/server/start/look.json" with { type: "json" };
+import { contrast } from "../../src/shared/contrast.ts";
 import { widgets } from "../../src/widgets/index.ts";
 import { looks } from "../help/samples.ts";
 

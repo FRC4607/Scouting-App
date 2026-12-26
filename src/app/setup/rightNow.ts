@@ -1,31 +1,52 @@
 // What is wrong with the setup right now, in sentences.
+// What is broken comes first, then what somebody should do next, and last what is only good to know.
 import type { Status } from "../../shared/api.ts";
-import { isOn, isOver, LASTS } from "../../shared/schedule.ts";
+import { phonesToFind } from "../../shared/coverage.ts";
+import { isOn, isOver } from "../../shared/schedule.ts";
 import { count, list } from "../../shared/text.ts";
 import { dayInWords, moment } from "../common/times.ts";
+import { timeOf } from "../results/board.ts";
+import type { IconName } from "../style/icons.ts";
+import { gapsIn, type Design } from "./words.ts";
 
 /** The parts of the Setup screen, as they are called in the address of a link. */
 export type PartId = "event" | "scouts" | "phones" | "forms" | "tables" | "safety";
 
 /** One sentence, and which part of the screen puts it right. */
-interface Problem {
+interface Line {
+  icon: IconName;
   part: PartId;
   says: string;
-  address?: string; // of another screen, when it is put right there
+  link?: [address: string, words: string]; // to another screen, when it is put right there
 }
+type Rule = [icon: IconName, part: PartId, says: string | null, link?: Line["link"]];
+const linesFrom = (rules: Rule[]): Line[] => rules.flatMap(([icon, part, says, link]) => (says ? { icon, part, says, link } : []));
 
-/** now is the time of the server. */
-export function problemsOf(status: Status, now: number): Problem[] {
-  const parts: [PartId, string | null, address?: string][] = [
-    ["event", eventProblem(status, now)],
-    ["phones", phoneProblem(status)],
-    ["phones", silenceProblem(status, now)],
-    ["tables", oddProblem(status), "/reports#look"],
-    ["safety", asideProblem(status)],
-    ["safety", backupProblem(status, now)],
-    ["tables", status.tables.problem],
-  ];
-  return parts.flatMap(([part, says, address]) => (says ? { part, says, address } : []));
+/** What is broken has the sign for it, and all others show what they are about. now is the time of the server. */
+export function problemsOf(status: Status, now: number): Line[] {
+  const { designs, strays, tables, backup } = status, gaps = designs.filter(design => design.gaps);
+  const isNew = !backup?.at && !backup?.problem; // on the first day of a server nothing is broken yet
+  return linesFrom([
+    ["alert", "safety", serverProblem(status)],
+    ["alert", "safety", isNew ? null : backupProblem(status, now)],
+    ["alert", "tables", tables.problem],
+    ["clock", "event", eventProblem(status, now)],
+    ["archive", "safety", isNew ? backupProblem(status, now) : null],
+    ["phone", "phones", phoneProblem(status)],
+    ["wifioff", "phones", silenceProblem(status, now)],
+    ["tablet", "phones", oldProblem(status, now)],
+    ["list", "tables", strayProblem(status), ["/reports#" + strays?.event, "Reports"]],
+    ["list", "tables", oddProblem(status), ["/reports#look", "Reports"]],
+    ["archive", "safety", asideProblem(status)],
+    ["bars", "forms", gapsIn(gaps), editorOf(gaps)],
+  ]);
+}
+/** Nothing is wrong with that, so it may stand below "Everything is in order". */
+export function notesOf({ designs }: Status): Line[] {
+  const those = designs.filter(({ changes, live, isAway }) => changes && !(live && isAway)); // what is off the phones can wait
+  const inWords = ({ kind, title, live, changes }: Design) =>
+    (live ? count(changes, "change") + " in " : "") + (kind === "look" ? "the look" : title);
+  return linesFrom([["pencil", "forms", those.length ? "Not published yet: " + list(those.map(inWords)) + "." : null, editorOf(those)]]);
 }
 
 function eventProblem({ event, tba, loaded }: Status, now: number): string | null {
@@ -33,7 +54,8 @@ function eventProblem({ event, tba, loaded }: Status, now: number): string | nul
   if (event.practice) return event.name + " is active, and it is only for practice. Choose the real event before it begins.";
   if (isOver(event, now)) return event.name + " ended on " + dayInWords(event.ends, now) + ". Choose the next event before it begins.";
   if (!isOn(event, now) || event.matches.length) return null;
-  return event.name + " has no schedule yet. " + (tba && loaded ? "Refresh the event, or type the matches by hand." : "Type the matches by hand.");
+  const itself = tba && loaded && "It comes by itself when The Blue Alliance has it, often only on the first morning. Or type it by hand.";
+  return event.name + " has no schedule yet. " + (itself || "Type it by hand.");
 }
 
 function phoneProblem({ devices }: Status): string | null {
@@ -43,20 +65,16 @@ function phoneProblem({ devices }: Status): string | null {
   return phones + " reports or photos that are not here yet: " + list(names) + ". Take " + them + " to a signal and open the app.";
 }
 
-const HOUR = 60 * 60 * 1000, MOST = 5; // names in one sentence
+const MOST = 5; // names in one sentence
 
-/**
- * A phone without signal cannot say what it holds, so nobody here knows. In the evening every phone that has sent its last report
- * was heard of after the last match, and then nothing is wrong.
- */
+/** A phone without signal cannot say what it holds. The event board names the same phones, and those that hold something stand above. */
 function silenceProblem({ event, devices }: Status, now: number): string | null {
   if (!event || event.practice || !isOn(event, now)) return null;
-  const played = event.matches.findLast(({ time }) => time !== null && now / 1000 > time + LASTS)?.time ?? 0;
-  const since = Date.parse(event.starts) - 24 * HOUR, until = Math.min(played * 1000, now - HOUR);
-  const names = devices.filter(({ seenAt }) => seenAt && Date.parse(seenAt) > since && Date.parse(seenAt) < until).map(device => device.name);
+  const { found, off } = phonesToFind(devices, event, now), silent = [...found, ...off].filter(({ waiting }) => !waiting);
+  const names = silent.map(({ name }) => name), isOne = names.length === 1;
   if (!names.length) return null;
-  const shown = names.length > MOST ? [...names.slice(0, MOST - 1), names.length - MOST + 1 + " more"] : names, isOne = names.length === 1;
-  return list(shown) + (isOne ? " was" : " were") + " last heard of before a match that is over by now. There may be reports on "
+  const shown = names.length > MOST ? [...names.slice(0, MOST - 1), names.length - MOST + 1 + " more"] : names;
+  return list(shown) + (isOne ? " was" : " were") + " last heard of more than an hour ago. There may be reports on "
     + (isOne ? "that phone" : "those phones") + " that nobody here knows of.";
 }
 
@@ -69,7 +87,7 @@ function asideProblem({ aside }: Status): string | null {
   return count(aside.length, "upload was", "uploads were") + " set aside, because the server could not take " + them + " as sent.";
 }
 
-const LONGEST = 36 * HOUR; // from one night to the next, and some patience
+const LONGEST = 36 * 60 * 60_000; // ms; from one night to the next, and some patience
 
 function backupProblem({ backup }: Status, now: number): string | null {
   if (!backup) return null;
@@ -78,3 +96,48 @@ function backupProblem({ backup }: Status, now: number): string | null {
   if (now - Date.parse(backup.at) < LONGEST) return null;
   return "The last backup is from " + moment(backup.at, now) + ". The server should make one every night.";
 }
+
+/* ---------- the server ---------- */
+
+const LITTLE = 2e9; // bytes. With less than half of that the server takes no photos any more
+export const inGB = (bytes: number): string => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0) + " GB";
+
+export function serverProblem({ canStore, room }: Status): string | null {
+  if (!canStore) return "The server cannot store anything. Its disk may be full.";
+  return room !== null && room < LITTLE ? "The disk of the server is almost full. Only " + inGB(room) + " are left." : null;
+}
+
+/* ---------- reports in the wrong event ---------- */
+
+function strayProblem({ event, events, strays }: Status): string | null {
+  if (!strays) return null;
+  const where = events.find(({ key }) => key === strays.event)?.name ?? strays.event;
+  return count(strays.count, "report") + " from " + event!.name + " went to " + where + ", so " + (strays.count > 1 ? "they do" : "it does")
+    + " not count here. Move " + (strays.count > 1 ? "them." : "it.");
+}
+
+/* ---------- old forms on a device ---------- */
+
+/** A device that was not heard of since the last change cannot have it. */
+export const isBehind = ({ seenAt }: Status["devices"][number], { changedAt }: Status): boolean =>
+  !!seenAt && !!changedAt && Date.parse(seenAt) < Date.parse(changedAt);
+/** What it still has then. */
+export const oldForms = ({ changedAt }: Status, now: number): string =>
+  "the forms and the schedule from before " + timeOf(changedAt!, now) + ".";
+/** ms; an app that is open looks at the server every five minutes. */
+export const CURRENT = 15 * 60_000;
+
+/** On a day of the event, about the devices that are there. Right after a change most of them get it by themselves. */
+function oldProblem(status: Status, now: number): string | null {
+  const { event, devices, changedAt } = status, there = Date.parse(event?.starts ?? "") - 24 * 60 * 60_000;
+  if (!event || event.practice || !isOn(event, now) || now - Date.parse(changedAt!) < CURRENT) return null;
+  const old = devices.filter(device => isBehind(device, status) && Date.parse(device.seenAt!) > there).length;
+  if (!old) return null;
+  return count(old, "device still has", "devices still have") + " " + oldForms(status, now)
+    + " Take " + (old > 1 ? "them" : "it") + " to a signal once.";
+}
+
+/* ---------- forms and screens ---------- */
+
+/** The way into the editor when it is about one of them. When it is about several, the list of all of them says more. */
+const editorOf = ([one, ...more]: Design[]): Line["link"] => (one && !more.length ? ["/edit/" + one.slug, "Edit"] : undefined);

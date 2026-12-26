@@ -1,7 +1,8 @@
 // A draft: the live version with a list of small changes on top. Nobody ever sends a whole form, so two admins can work on it at once.
 // Every change names its parts by their ids. So it still fits after somebody else has moved, renamed or added something.
+import { isSound } from "./doc.ts";
 import { canonical, newId } from "./text.ts";
-import type { Doc, FormPage, Item, Option } from "./types.ts";
+import type { Asked, Doc, FormPage, Item, Option } from "./types.ts";
 
 export type Part = FormPage | Item | Option;
 
@@ -21,6 +22,18 @@ export type Edit =
 
 /** On its way and on the server. The id is random. What is sent twice counts once. */
 export type Sent = Edit & { id: string };
+
+/**
+ * A change that does not count, so no draft shows it. The first publish locks what something is about and the settings that saved answers
+ * depend on, and a change to them can still arrive after it, hours later from a device without signal. asked and isPublished are those of
+ * the form or the screen it belongs to.
+ */
+export function isVoid(edit: Edit, asked: Asked[], isPublished: boolean): boolean {
+  if (!isSound(edit)) return true;
+  if (edit.do !== "set") return false;
+  if (!edit.part) return isPublished && edit.key === "about";
+  return edit.key.startsWith("set.") && Object.hasOwn(asked.find(({ id }) => id === edit.part)?.fixed ?? {}, edit.key.slice(4));
+}
 
 /* ---------- where things stand ---------- */
 

@@ -2,7 +2,9 @@
 // Begins a form or a result screen, empty or as a copy, and opens it in the editor.
 import { computed, ref, watch } from "vue";
 import type { DesignFile, Named, NewDesign } from "../../shared/api.ts";
+import { NAMES } from "../../shared/check.ts";
 import { anewDoc, replay } from "../../shared/draft.ts";
+import { isSame } from "../../shared/text.ts";
 import type { FormDoc, PageDoc } from "../../shared/types.ts";
 import Either from "../common/Either.vue";
 import Outcome from "../common/Outcome.vue";
@@ -27,9 +29,10 @@ async function copyOf(slug: string): Promise<FormDoc | PageDoc> {
 }
 const { busy, outcome, run } = useWork();
 const add = () => run(async () => {
-  const name = title.value.trim();
+  const name = title.value.trim(), twin = others.value.find(other => isSame(other.title, name));
   if (!from.value && !about.value) throw new Error("Say first what " + (kind.value === "form" ? "one report is about." : "it shows."));
   if (!name) throw new Error("Give it a title.");
+  if (twin) throw new Error("There is a " + NAMES[kind.value] + " called " + twin.title + " already. Give this one another title.");
   const empty = () => (kind.value === "form" ? newForm(name, about.value as FormDoc["about"]) : newScreen(name, about.value as PageDoc["about"]));
   const doc = from.value ? { ...(await copyOf(from.value)), title: name } : empty();
   try {
@@ -39,6 +42,7 @@ const add = () => run(async () => {
     throw e;
   }
 });
+watch([kind, from, about, title], () => { outcome.value = null; }); // what was wrong may be right now
 </script>
 
 <template>
@@ -55,6 +59,7 @@ const add = () => run(async () => {
     <div v-if="!from" class="stack">
       <Either v-model="about" :label="ABOUT[kind].asks" :answers="Object.entries(ABOUT[kind].answers)" />
       <small>Nobody can change this after the first publish.</small>
+      <small v-if="about === 'match'">Result screens show only its rankings and texts. All other answers stand only in its table.</small>
     </div>
     <label class="stack">
       <b>Title</b>

@@ -1,6 +1,7 @@
 // What this phone scouts next: the robot it watches, the match, and the report about it when one was started.
 import { computed, ref } from "vue";
 import { nextMatch, SEATS, teamIn } from "../../shared/schedule.ts";
+import { isSame } from "../../shared/text.ts";
 import type { Match, Seat } from "../../shared/types.ts";
 import { reportFor } from "../common/reports.ts";
 import { bundle, matchForm } from "../phone/bundle.ts";
@@ -17,9 +18,8 @@ interface Choice {
 }
 const choice = ref<Choice | null>(null);
 
-const plain = (name: string | undefined) => name?.trim().toLowerCase() ?? "";
 /** Phones and the plan know a scout only by the first name. */
-export const isMe = (name: string | undefined): boolean => plain(name) !== "" && plain(name) === plain(bundle.value?.me.name);
+export const isMe = (name = ""): boolean => name.trim() !== "" && isSame(name, bundle.value?.me.name ?? "");
 const planned = computed(() => SEATS.find(seat => isMe(bundle.value?.seats[seat])) ?? null);
 
 /** Whoever spoke last counts. When an admin changes the plan for this scout after the scout has picked, the plan counts again. */

@@ -2,14 +2,16 @@
 // Phones that hold reports nobody else has, and phones nobody has heard of for long. Somebody has to take them to a signal.
 import { computed, inject } from "vue";
 import { ago } from "../../app/common/times.ts";
-import { phonesToFind, timeOf, type Phone } from "../../app/results/board.ts";
+import { timeOf } from "../../app/results/board.ts";
 import { ON_PAGE } from "../../app/results/onPage.ts";
 import { Icon } from "../../app/style/icons.ts";
+import { phonesToFind, type Phone } from "../../shared/coverage.ts";
 import { count } from "../../shared/text.ts";
 import type { Item } from "../../shared/types.ts";
 
 defineProps<{ item: Item }>();
-const onPage = inject(ON_PAGE)!, phones = computed(() => phonesToFind(onPage));
+const onPage = inject(ON_PAGE)!;
+const phones = computed(() => phonesToFind(onPage.phones, onPage.results.event, onPage.asOf, onPage.coverage?.notIn));
 
 const CURRENT = 15 * 60_000; // ms; an app that is open talks to the server every five minutes
 const isSilent = ({ seenAt }: Phone) => onPage.asOf - Date.parse(seenAt) > CURRENT;
@@ -21,9 +23,8 @@ const holds = ({ waiting, likely, unfinished }: Phone) => [
 </script>
 
 <template>
-  <p v-if="!onPage.isAdmin">Only admins see this.</p>
-  <div v-else class="stack">
-    <p v-if="!phones.found.length" class="done"><Icon name="check" />Every phone has sent what it had.</p>
+  <div class="stack">
+    <p v-if="!phones.found.length" class="done"><Icon name="check" />Every phone had sent what it had when it was last heard of.</p>
     <ul v-else class="rows">
       <li v-for="phone in phones.found" :key="phone.name + phone.seenAt">
         <b>{{ phone.name }}</b>
@@ -34,20 +35,19 @@ const holds = ({ waiting, likely, unfinished }: Phone) => [
         <small>{{ holds(phone) }}</small>
       </li>
     </ul>
-    <small v-if="phones.off">
-      {{ count(phones.off, "phone has", "phones have") }} been off since yesterday or longer, and nothing was waiting there.
+    <small v-if="phones.off.length">
+      {{ count(phones.off.length, "phone was", "phones were") }} last heard of yesterday or before.
+      What {{ phones.off.length === 1 ? "it has" : "they have" }} saved since then is not known.
     </small>
   </div>
 </template>
 
 <style scoped>
-.stack, p { margin-top: 0; }
+.stack { margin-top: 0; }
 .done { display: flex; gap: 6px; font-weight: 600; }
 li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
-.state {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: var(--edge) solid var(--line); border-radius: 99px;
-  font-size: max(13px, .86em); font-weight: 650;
-}
-.silent { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+/* Only words with an icon. In a frame of its own it would look like the chip at the top, which can be tapped. */
+.state { display: inline-flex; align-items: center; gap: 5px; color: var(--soft); font-size: max(13px, .86em); }
+.silent { color: var(--ink); font-weight: 650; }
 small { flex-basis: 100%; }
 </style>

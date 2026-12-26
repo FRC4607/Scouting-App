@@ -1,9 +1,10 @@
 // What result screens get: what counts now, only what is new, and names only for admins.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import type { NewResults } from "../../src/shared/api.ts";
 import { hashOf } from "../../src/shared/text.ts";
 import type { FormDoc } from "../../src/shared/types.ts";
-import { fix, held, itemByColumn, makeApp, type Phone } from "../help/app.ts";
+import { fix, held, itemByColumn, makeApp, rowOf, type Phone } from "../help/app.ts";
 import { onBoth } from "../help/db.ts";
 
 const results = async (phone: Phone, after = 0, event = "practice") =>
@@ -43,6 +44,16 @@ onBoth("the time of a report goes by the clock of the server, because phones can
   assert.ok(Math.abs(Date.parse((await results(scout)).rows[0]!.savedAt) - Date.now()) < 60_000);
 });
 
+onBoth("no report was saved after it had come, so one from a tablet whose clock had been a day ahead does not beat a later look at the robot", async db => {
+  const { phone, report } = await makeApp(db), noor = await phone("Noor"), eli = await phone("Eli"), pit = { match: null, seat: null };
+  const early = await report({ height: 30 }, { ...pit, savedAt: new Date(Date.now() + 24 * 3600_000).toISOString() }, "pit"); // the clock was right again when it was sent
+  await noor.send(early);
+  await eli.send(await report({ height: 28 }, pit, "pit"));
+  const [first, second] = (await results(eli)).rows;
+  assert.equal(first!.id, early.id);
+  assert.ok(first!.savedAt < second!.savedAt, first!.savedAt + " and " + second!.savedAt);
+});
+
 onBoth("a report that was moved to another event leaves the first one on every phone that had it", async db => {
   const { phone, report } = await makeApp(db), scout = await phone(), first = await report(), before = await scout.send(first);
   assert.equal(before.status, 200);
@@ -51,6 +62,29 @@ onBoth("a report that was moved to another event leaves the first one on every p
   assert.deepEqual((await results(scout, upTo)).rows.map(({ id, counted }) => [id, counted]), [[first.id, false]]);
   assert.deepEqual((await results(scout, 0)).rows, [], "a new phone never hears of it here");
   assert.equal((await results(scout, 0, "2027other")).rows.length, 1);
+});
+
+onBoth("whatever one phone says that it holds, the results stay small for all others", async db => {
+  const { phone, design } = await makeApp(db), mia = await phone("Mia"), form = (await design("match")).id, noise = () => randomBytes(140).toString("base64");
+  const size = async () => JSON.stringify(await results(mia)).length, all = <T>(make: (n: number) => T) => Array.from({ length: 3000 }, (_, n) => make(n));
+  for (const begun of [
+    all(n => ({ id: "r_" + n, form, event: "practice", match: noise(), team: noise(), seat: noise() })), all(n => ({ id: "r_" + n, form: noise(), event: "practice", match: "qm" + n, team: "9971", seat: "red1" })),
+    all(n => ({ id: "r_" + n, form, event: "practice", match: "qm" + n, team: "9971", seat: "red1" })),
+  ]) {
+    assert.equal((await (await phone("Avery")).call("POST", "/api/hello", { begun })).status, 200);
+    assert.ok(await size() < 100_000, String(await size()));
+  }
+  assert.equal((await results(mia)).held.length, 500, "of what can be true some hundred are enough");
+  for (let n = 0; n < 4; n++) await (await phone("Avery")).call("POST", "/api/hello", { begun: Array.from({ length: 500 }, (_, k) => ({ id: "r_" + n + "_" + k, form, event: "practice", match: "qm" + k, team: "9971", seat: "red1" })) });
+  assert.equal((await results(mia)).held.length, 2000, "also from many phones that somebody has made up");
+});
+
+onBoth("answers to questions that no form has ever had stay in the report and go to nobody", async db => {
+  const { phone, report } = await makeApp(db), scout = await phone(), one = await report({ auto_cycles: 2.5, teleop_cycles: 4 });
+  const sent = { ...one, answers: { ...one.answers, ...Object.fromEntries(Array.from({ length: 28_000 }, () => [randomBytes(45).toString("base64"), 1])) } };
+  assert.equal((await scout.send(sent)).body.aside, undefined);
+  assert.deepEqual(Object.keys((await results(scout)).rows[0]!.answers).sort(), Object.keys(one.answers).sort());
+  assert.equal(Object.keys((await rowOf(db, one.id)).sent.answers).length, 28_006);
 });
 
 onBoth("only admins see who has scouted and which phones hold something, but everybody sees what is still on a phone", async db => {

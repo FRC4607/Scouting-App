@@ -77,11 +77,11 @@ test("every phone says when it was seen and what was on it then, and those that 
   await here.scout("Zoe");
   await here.db.query("update app.devices set seen_at = now() - interval '3 hours' where name in ('Mia', 'Zoe')");
   const page = await here.admin(), rows = await page.locator("#phones .device").allInnerTexts();
-  assert.deepEqual(rows.map(row => row.replace(/\s+/g, " ").trim()), [
-    "Mia Seen 3 hours ago, 2 reports and photos were not sent yet. What it has saved since then is not known. Remove",
+  assert.deepEqual(rows.map(row => row.replace(/\s+/g, " ").replace(/before .* [AP]M/, "before 8:31 AM").trim()), [
+    "Mia Seen 3 hours ago, 2 reports and photos were not sent yet. What it has saved since then is not known. It still has the forms and the schedule from before 8:31 AM. Remove",
     "Theo Seen just now, 1 report is not finished. Remove",
-    "Sam Admin This device Seen just now, nothing waits on it.", "Avery Seen just now, nothing waits on it. Remove",
-    "Zoe Seen 3 hours ago. What it has saved since then is not known. Remove",
+    "Sam Admin This device Seen just now, nothing waited on it then.", "Avery Seen just now, nothing waited on it then. Remove",
+    "Zoe Seen 3 hours ago. What it has saved since then is not known. It still has the forms and the schedule from before 8:31 AM. Remove",
   ]);
   await page.getByText("1 phone still holds reports or photos that are not here yet: Mia (2). Take it to a signal and open the app.").waitFor();
   await page.context().close();
@@ -100,7 +100,8 @@ test("a phone is removed only after a question, is out at once, and nobody can r
   await page.context().close();
 });
 
-test("a shared tablet becomes an admin for two hours, says so on every screen, and gives it back with one tap", async () => {
+test("a shared tablet becomes an admin for two hours, but not over other admins, says so on every screen, and gives it back with one tap", async () => {
+  await here.scout("Mia");
   const page = await here.admin({ viewport: { width: 1280, height: 800 } }), tablet = await here.phone();
   await join(tablet, here.url, "Tablet 4");
   assert.equal(await tablet.getByRole("link", { name: "Setup" }).count(), 0);
@@ -117,8 +118,9 @@ test("a shared tablet becomes an admin for two hours, says so on every screen, a
   await tablet.reload();
   await tablet.getByRole("link", { name: "Setup" }).click();
   await tablet.getByText(/^Admin until \d+:\d\d [AP]M/).first().waitFor();
-  await tablet.getByText("Invite an admin").waitFor();
-  assert.equal(await tablet.getByLabel("Or make a shared tablet an admin").count(), 0, "it cannot lend what it has only borrowed");
+  await tablet.getByRole("heading", { name: "3 phones and laptops" }).waitFor();
+  assert.deepEqual(await tablet.getByRole("button", { name: /^Remove/ }).evaluateAll(all => all.map(one => one.ariaLabel)), ["Remove Mia"], "no admin");
+  for (const name of ["Invite an admin", "Links nobody has opened yet", "Links for a spreadsheet"]) assert.equal(await tablet.getByRole("heading", { name }).count(), 0, name);
   await press(tablet, "End it now");
   await tablet.getByRole("link", { name: "Setup" }).waitFor({ state: "detached" });
   assert.equal(await tablet.getByText(/^Admin until/).count(), 0);
@@ -177,7 +179,8 @@ test("nothing dangerous happens with one tap, and a double tap is no answer eith
   await page.getByRole("textbox", { name: "First name of the new admin", exact: true }).fill("Priya");
   await button(page, "Make a link").click();
   await page.getByRole("heading", { name: "Links nobody has opened yet" }).waitFor();
-  const stateOf = async () => JSON.stringify([await statusOf(page), await here.db.query("select key, value from app.settings order by key")]);
+  /** Without what goes on by itself: other programs use the disk, and the server tries whether it can store something. */
+  const stateOf = async () => JSON.stringify([{ ...(await statusOf(page)), room: 0 }, await here.db.query("select key, value from app.settings where key <> 'checkedAt' order by key")]);
   const before = await stateOf();
   for (const [name, yes, no] of [
     ["Use this event Practice", "Switch to Practice", "Keep Demo event"], ["Make a new code", "Make a new code", "Keep this one"],

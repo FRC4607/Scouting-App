@@ -1,8 +1,9 @@
 // The list "Ready for no signal" in words, with one sentence of help for each point that is missing.
 import { computed, ref, watch } from "vue";
 import { list } from "../../shared/text.ts";
-import { bundle, outdated, ready, session } from "../phone/bundle.ts";
+import { bundle, online, outdated, ready, session } from "../phone/bundle.ts";
 import { build } from "../phone/update.ts";
+import { noSchedule } from "./lookup.ts";
 
 /**
  * iPhones and iPads give the app on the home screen a storage of its own, so there it matters where somebody joins.
@@ -46,7 +47,7 @@ export const points = computed<Point[]>(() => [
     isDone: ready.value.schedule,
     help: bundle.value?.event?.matches.length
       ? "They are those of an event that is over. The next ones come by themselves as soon as an admin has chosen the event."
-      : "There is no schedule yet. It comes by itself as soon as an admin has loaded it.",
+      : noSchedule.value + (online.value ? " It comes by itself as soon as an admin has loaded it." : ""),
     matters: false, // nor can a scout do anything about it
   },
   {

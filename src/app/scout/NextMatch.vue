@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import type { Design } from "../../shared/api.ts";
 import { matchName, seatName, sideOf, teamIn } from "../../shared/schedule.ts";
 import type { Seat } from "../../shared/types.ts";
-import { teamName, timeOf, titleOf } from "../common/lookup.ts";
+import { noSchedule, teamName, timeOf, titleOf } from "../common/lookup.ts";
 import { rest } from "../common/rest.ts";
 import { attempt } from "../common/said.ts";
 import Sheet from "../common/Sheet.vue";
@@ -93,7 +93,7 @@ const unskip = () => goOnFrom(skipped.value!.before, null);
           <Icon name="right" />
         </button>
       </template>
-      <p v-else>{{ lastMatch ? "That was the last match on the schedule." : "There is no schedule yet. Type the match and the team." }}</p>
+      <p v-else>{{ lastMatch ? "That was the last match on the schedule." : noSchedule + " Until then, type the match and the team." }}</p>
     </template>
 
     <p v-if="skipped" class="line" role="status">

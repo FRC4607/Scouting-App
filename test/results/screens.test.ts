@@ -38,24 +38,42 @@ test("Results opens the first screen about all teams, the others are tabs with a
   await end();
 });
 
-test("only an admin finds the way to the editor of the screen, and every screen leads to its own", async () => {
+test("on a wide screen the tiles stand on the lines of the header, as on the other screens", async () => {
+  const admin = await here.admin({ viewport: { width: 1280, height: 720 } });
+  for (const address of ["/results", "/results/board"]) {
+    await open(admin, here.url + address);
+    const [mark, first, chip] = await admin.evaluate(() => ["header :is(img, svg)", "[data-question]", ".chip"].map(place => {
+      const { left, right } = document.querySelector(place)!.getBoundingClientRect();
+      return { left, right };
+    }));
+    const [left, right] = [mark!.left - first!.left, chip!.right - first!.right];
+    assert.ok(Math.abs(left) < 3 && Math.abs(right) < 3, address + ": " + left + " and " + right);
+  }
+  await admin.context().close();
+});
+
+test("only an admin finds the way to the editor of the screen, and which phones hold something, and every screen leads to its own", async () => {
   const { page, end } = await begin(here), admin = await here.admin();
   for (const [slug, editor] of [["", "/edit/teams"], ["board", "/edit/board"], ["team/9974", "/edit/team"]] as const) {
     await open(page, here.url + "/results/" + slug);
     await open(admin, here.url + "/results/" + slug);
     assert.equal(await page.getByText("Edit this screen").count(), 0);
     assert.equal(await admin.getByRole("link", { name: "Edit this screen" }).getAttribute("href"), editor);
+    const phones = (one: Page) => one.getByRole("group", { name: "Take these to a signal" }).count();
+    assert.deepEqual([await phones(page), await phones(admin)], [0, slug === "board" ? 1 : 0]);
   }
   await admin.context().close();
   await end();
 });
 
-test("above every screen stands how many reports are still missing", async () => {
+test("above every screen about all teams stands how many reports are still missing", async () => {
   await here.fresh();
   await here.db.query("delete from app.reports where match = 'qm3' and seat like 'red%'");
   await here.db.query("delete from app.reports where match = 'qm6' and seat = 'blue1'");
   const { page, end } = await begin(here);
-  for (const address of ["/results/board", "/results/team/9974", "/results"]) {
+  await open(page, here.url + "/results/team/9974");
+  await until(page, AGE, ["Updated just now."]); // all of its reports are in, and here it would read as if four were missing
+  for (const address of ["/results/board", "/results"]) {
     await open(page, here.url + address);
     await until(page, AGE, ["Updated just now. 4 reports are not in yet."]);
   }
@@ -76,6 +94,7 @@ test("while there is nothing to see, one sentence says why and what to do", asyn
     await open(page, here.url + address);
     await until(page, CARD, [words]);
     assert.deepEqual([await page.locator("[data-question]").count(), await page.locator("h1").count()], [0, 1]);
+    assert.equal(await page.locator(".facts").count(), 0, "the head does not say it a second time");
     for (const [width, height] of [[320, 568], [1280, 800]] as const) {
       await resize(page, width, height);
       assert.deepEqual(await faultsOn(page), [], address + " " + width);
@@ -120,8 +139,8 @@ test("a robot that has missed its only match, was only ranked or has an empty re
   await until(page, ".facts", ["Did not play in 1 match: Q1."]);
   for (const team of ["9972", "9974"]) {
     await open(page, here.url + "/results/team/" + team);
-    await until(page, ".facts", ["Not watched yet."]);
-    assert.equal(await page.locator(CARD).count(), 0, team);
+    await page.locator("[data-question]").first().waitFor();
+    assert.equal(await page.locator(".facts").or(page.locator(CARD)).count(), 0, team);
   }
   await end();
 });
@@ -184,6 +203,15 @@ test("whoever comes back from a team finds the screen as it was: scrolled, sorte
   await end();
 });
 
+/** The number of the team and the tiles, as src/server/start has them. */
+const TILES: Record<string, string[]> = {
+  "Teams": ["All teams"],
+  "Event board": ["Reports by match", "Not in yet", "Take these to a signal", "Teleop cycles", "Latest comments"],
+  "Team 9974, Team page": [
+    "Team 9974", "Teleop cycles", "Auto cycles", "Teleop cycles by match", "Driver rank", "Broke down?",
+    "What scouts wrote", "Everything else", "Photos",
+  ],
+};
 test("a screen reader finds one title on every result screen, titles in the table, and a name on all that can be pressed", async () => {
   await here.fresh();
   const admin = await here.admin();
@@ -192,6 +220,8 @@ test("a screen reader finds one title on every result screen, titles in the tabl
     await admin.locator("[data-question]").first().waitFor();
     const spoken = await spokenOn(admin), titles = spoken.filter(({ role, states }) => role === "heading" && states.level === 1);
     assert.deepEqual(titles.map(({ name }) => name), [title]);
+    const tiles = spoken.filter(({ role, states }) => role === "heading" && states.level === 2).map(({ name }) => name);
+    assert.deepEqual(tiles, TILES[title], "and one for every tile, so that nobody has to listen to all of them");
     assert.deepEqual(spoken.filter(({ role, name }) => ["button", "link"].includes(role) && !name.trim()), [], title);
     if (title === "Teams") {
       assert.ok(spoken.some(({ role, name }) => role === "table" && name === "All teams"));

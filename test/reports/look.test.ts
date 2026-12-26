@@ -78,6 +78,15 @@ for (const [name, look] of Object.entries(looks))
     await page.context().close();
   });
 
+test("on a laptop the history stands beside the answers, and as close to them as all cards stand to each other", async () => {
+  const page = await here.admin({ viewport: { width: 1280, height: 800 } });
+  await openReports(page, here.url, ids.odd);
+  await shows(page, "[aria-label=History]", /^History/);
+  const [right, left] = await page.evaluate(() => [document.querySelector(".question")!.getBoundingClientRect().right, document.querySelector("[aria-label=History]")!.getBoundingClientRect().left]);
+  assert.equal(left! - right!, 10);
+  await page.context().close();
+});
+
 test("everything that can be pressed has a name of its own, and it begins with the words on it", async () => {
   const page = await here.admin();
   for (const id of ["", ids.odd, ids.pit]) {

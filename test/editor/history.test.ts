@@ -4,18 +4,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
-import { liveDesigns } from "../../src/server/db/designs.ts";
+import { designFile, liveDesigns } from "../../src/server/db/designs.ts";
 import { addEdits } from "../../src/server/db/drafts.ts";
 import type { Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
-import type { FormFile } from "../../src/shared/formfile.ts";
+import { fileText, type FormFile } from "../../src/shared/formfile.ts";
 import { hashOf, newId } from "../../src/shared/text.ts";
 import type { Doc, FormDoc, LookDoc } from "../../src/shared/types.ts";
 import { counter, sealed } from "../help/app.ts";
 import { resize } from "../help/measure.ts";
-import { faultsIn, lookNow, make, onServer, openEditor, saved, type Draft } from "../help/screens/draft.ts";
+import { draftOn, faultsIn, lookNow, make, nextNews, onServer, openEditor, saved, until, type Draft } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
-import { AUTO_ID, COMMENTS_ID } from "../help/screens/scout.ts";
+import { AUTO_ID, COMMENTS_ID, DRIVER_ID } from "../help/screens/scout.ts";
 import { button, sayYes, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -29,7 +29,7 @@ const labels = (doc: Doc) => itemsOf(doc as FormDoc).map(item => item.label);
 const FIRST = ["Auto cycles", "Teleop cycles", "Broke down?", "Driver rank", "Defense rank", "Comments"];
 
 const liveOf = async (slug: string) => (await liveDesigns(here.db)).find(design => design.slug === slug)!.live;
-const priyaMakes = (...edits: Edit[]) => addEdits(here.db, "match", edits.map(edit => ({ ...edit, id: newId("e") })), "Priya");
+const priyaMakes = (...edits: Edit[]) => addEdits(here.db, "match", { edits: edits.map(edit => ({ ...edit, id: newId("e") })) }, "Priya");
 /** Version 2 has another word for the comments and one more question. */
 const second = () => publishNow(here, "match", (doc: FormDoc) => {
   itemsOf(doc).find(({ id }) => id === COMMENTS_ID)!.help = "Only what the numbers do not say";
@@ -46,7 +46,8 @@ async function openHistory(page: Page): Promise<void> {
   await button(page, "History").click();
   await sheet(page).waitFor();
 }
-const said = (page: Page, text: string) => page.locator(".said").getByText(text + " Nothing is live before you publish.").waitFor();
+const said = (page: Page, text: string) => page.locator(".said").getByText(text, { exact: true }).waitFor();
+const DRAFT = " Nothing is live before you publish.";
 async function shown(page: Page, draft: Draft): Promise<string[]> {
   await saved(page, draft);
   return labels((await draft.evaluate(({ doc }) => doc.value))!);
@@ -70,16 +71,49 @@ test("every version says what was changed, by whom and when, and the live one is
 
 test("an earlier version comes back into the editor in one step, and Undo takes it away again", async () => {
   await second();
-  const { page, draft } = await editorOf(), before = await liveOf("match");
+  const { page, draft } = await editorOf(), before = await liveOf("match"), news = await nextNews(page);
   await openHistory(page);
   await button(page, "Go back to version 1").click();
-  await said(page, "This is version 1 again.");
-  await sheet(page).waitFor({ state: "detached" });
+  assert.deepEqual(await news(), ["This is version 1 again." + DRAFT, false], "and a screen reader hears it, because the sheet is gone");
   assert.deepEqual(await shown(page, draft), FIRST);
   assert.equal((await liveOf("match")).id, before.id);
   await draft.evaluate(draft => { draft.undo(); });
   assert.deepEqual((await shown(page, draft)).toSorted(), [...FIRST, "Fouls"].toSorted());
   assert.equal(await draft.evaluate(({ canUndo }) => canUndo.value), false);
+  await page.context().close();
+});
+
+test("after going back the note for the scouts says so, and never what the version before has said", async () => {
+  await second();
+  await here.db.query("alter table app.design_versions disable trigger all; update app.design_versions set note = 'Fouls are back' where number = 2");
+  const { page } = await editorOf(), box = page.getByRole("textbox", { name: "What did you change?" });
+  const noteNow = async () => { // what stands in the box, or in pale letters behind it
+    await button(page, "Publish").click();
+    const words = await box.inputValue() || "pale: " + (await box.getAttribute("placeholder"));
+    await button(page, "Keep editing").click();
+    await sheet(page).waitFor({ state: "detached" });
+    return words;
+  };
+  await openHistory(page);
+  await button(page, "Go back to version 1").click();
+  await said(page, "This is version 1 again." + DRAFT);
+  await page.getByRole("link", { name: "Pit", exact: true }).click(); // a look at another form changes nothing about it
+  await page.waitForFunction(() => document.title.startsWith("Edit Pit"));
+  await page.getByRole("link", { name: /^Match/ }).click();
+  await page.waitForFunction(() => document.title.startsWith("Edit Match"));
+  assert.equal(await noteNow(), "Version 1 is back.");
+  await button(page, "Undo").click();
+  await make(await draftOn(page), rename(AUTO_ID, "Auto fuel"));
+  assert.equal(await noteNow(), "pale: Auto cycles is now Auto fuel.", "somebody has thought again");
+
+  await openHistory(page);
+  await button(page, "Go back to version 1").click();
+  await sayYes(page, "Go back to version 1");
+  await said(page, "This is version 1 again." + DRAFT);
+  await button(page, "Publish").click();
+  await button(page, "Publish version 3").click();
+  await said(page, "Version 3 is live.");
+  assert.equal((await liveOf("match")).note, "Version 1 is back.");
   await page.context().close();
 });
 
@@ -104,18 +138,30 @@ test("what is not published goes only after a question, and that says how much o
   await openHistory(page);
   await button(page, "Throw away all changes").click();
   await sheet(page).getByText("1 change that is not published will go, and it is by Priya.").waitFor();
+  await button(page, "Keep it").click();
   await page.context().close();
 });
 
 test("a version that a phone has brought back is newer than the live one, so nobody goes back to it", async () => {
   const live = await liveOf("match"), mia = await here.scout("Mia"), doc: FormDoc = { ...(live.doc as FormDoc), title: "Matches" };
   const version = await sealed(here.db, { ...live, id: newId("v"), number: 2, doc, hash: await hashOf(doc), at: new Date().toISOString(), note: "Clearer", by: "Priya" });
-  assert.equal((await mia("PUT", "/api/versions/" + version.id, { version })).aside, undefined);
   const { page, draft } = await editorOf();
+  await saved(page, draft);
+  assert.equal((await mia("PUT", "/api/versions/" + version.id, { version })).aside, undefined); // the editor is open already
   await openHistory(page);
   await button(page, "Go to version 2").click();
-  await said(page, "This is version 2 again.");
+  await said(page, "This is version 2 again." + DRAFT);
   assert.equal(((await draft.evaluate(({ doc }) => doc.value)) as FormDoc).title, "Matches");
+  await page.context().close();
+});
+
+test("a version from a day when a clock was ahead is still an earlier one", async () => {
+  await second();
+  await here.db.query("alter table app.design_versions disable trigger all; update app.design_versions set at = now() + interval '5 hours' where number = 2");
+  await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+  const { page } = await editorOf();
+  await openHistory(page);
+  await button(page, "Go back to version 2").waitFor();
   await page.context().close();
 });
 
@@ -156,7 +202,7 @@ test("the draft is saved as a file, and of a file only what was changed in it co
   await page.waitForFunction(({ file, doc }) => file.value!.versions.length === 2 && JSON.stringify(doc.value).includes("Climbs"), draft);
   itemsOf(file.doc as FormDoc).find(({ id }) => id === AUTO_ID)!.label = "Auto fuel";
   await openFile(page, file);
-  await said(page, "The file is in the editor.");
+  await said(page, "The file is in the editor." + DRAFT);
   assert.deepEqual((await shown(page, draft)).toSorted(), ["Auto fuel", ...FIRST.slice(1), "Fouls", "Climbs"].toSorted());
   assert.equal((await liveOf("match")).number, 2);
 
@@ -167,6 +213,38 @@ test("the draft is saved as a file, and of a file only what was changed in it co
   await page.context().close();
 });
 
+test("a new question is afterwards as it is in the file, whatever has become of it since", async () => {
+  const { page, draft } = await editorOf();
+  await make(draft, add("Fouls"), rename(AUTO_ID, "Auto fuel"));
+  await openHistory(page);
+  const { file } = await save(page);
+  await button(page, "Keep editing").click();
+  await make(draft, rename("q_fouls_00", "Something else"), { do: "set", part: "q_fouls_00", key: "help", to: "Wrong" }, rename(AUTO_ID, "Something else"), add("Drops"));
+  await openHistory(page);
+  await openFile(page, file);
+  await said(page, "The file is in the editor." + DRAFT);
+  assert.deepEqual(await shown(page, draft), ["Fouls", "Drops", "Auto fuel", ...FIRST.slice(1)]);
+  assert.equal(itemsOf((await onServer(here)).doc as FormDoc)[0]!.help, undefined);
+  await page.context().close();
+});
+
+test("what a file changes about something that is gone by now is named, and nobody says that it came in", async () => {
+  const { base, doc } = (await designFile(here.db, "match"))!, form = structuredClone(doc) as FormDoc;
+  itemsOf(form).find(({ id }) => id === DRIVER_ID)!.label = "Driver skill";
+  const about = (doc: FormDoc) => fileText({ slug: "match", base, doc });
+  await publishNow(here, "match", (doc: FormDoc) => { doc.pages[1]!.items = doc.pages[1]!.items.filter(({ id }) => id !== DRIVER_ID); return doc; });
+  const { page, draft } = await editorOf();
+  await openHistory(page);
+  await openFile(page, about(form));
+  await sheet(page).getByText("Nothing came in. The file is only about Driver skill, and that is not here any more.").waitFor();
+  assert.equal(await draft.evaluate(({ canUndo }) => canUndo.value), false);
+  itemsOf(form)[0]!.label = "Auto fuel";
+  await openFile(page, about(form));
+  await said(page, "The file is in the editor, except what it says about Driver skill. That is not here any more." + DRAFT);
+  assert.deepEqual((await shown(page, draft))[0], "Auto fuel");
+  await page.context().close();
+});
+
 test("a file from another server takes the place of everything, so it asks first when something is not published", async () => {
   const { page, draft } = await editorOf(), { doc } = await liveOf("match");
   const other = { ...(doc as FormDoc), title: "Matches of another team" };
@@ -174,11 +252,12 @@ test("a file from another server takes the place of everything, so it asks first
   await openHistory(page);
   await openFile(page, { slug: "match", base: "v_another_server", doc: other });
   await sheet(page).getByText("1 change that is not published will go.").waitFor();
-  await button(page, "Keep them").click();
+  await button(page, "Keep it").click();
+  await until(() => page.getByLabel("Open a file").evaluate(box => box === document.activeElement), "the keyboard where the question came from");
   assert.ok((await shown(page, draft)).includes("Fouls"));
   await openFile(page, other); // the file of the command line holds only the form
   await sayYes(page, "Open the file");
-  await said(page, "The file is in the editor.");
+  await said(page, "The file is in the editor." + DRAFT);
   assert.deepEqual(await shown(page, draft), FIRST);
   assert.equal(((await onServer(here)).doc as FormDoc).title, "Matches of another team");
   await page.context().close();
@@ -190,7 +269,7 @@ test("a look is saved and opened in the same way", async () => {
   const { name, file } = await save(page);
   assert.equal(name, "look-version-1.json");
   await openFile(page, { ...file, doc: { ...file.doc, accent: "#336699" } });
-  await said(page, "The file is in the editor.");
+  await said(page, "The file is in the editor." + DRAFT);
   assert.equal(((await draft.evaluate(({ doc }) => doc.value)) as LookDoc).accent, "#336699");
   await page.context().close();
 });
@@ -203,6 +282,7 @@ test("a wrong file changes nothing and says what is wrong with it", async () => 
     ["{ broken", "This file is damaged or is not a form."],
     [{ name: "scouting", version: "1" }, "This is not a form, a result screen or a look."],
     [{ ...doc, pages: [{ id: "p_1", title: "Match", items: [{ id: "q_1", type: "counter" }] }] }, "This part of the file is missing, wrong or unknown: pages 1, items 1, label."],
+    [{ ...doc, pages: [{ id: "p_1", title: "Match", items: [{ id: "q_tank_test", type: "slider", label: "Fuel in the tank", width: "full", set: {} }] }] }, "Fuel in the tank has the type slider, which this app does not know."],
     [team, "This is the file of a result screen, and here is a form."],
     [{ slug: "pit", base: "v_1", doc: pit }, "This is the file of another form, called pit."],
     [{ slug: "match", base: id, doc }, "Nothing in this file is different from the version it was made from."],
@@ -228,7 +308,7 @@ test("a form that only phones still have is downloaded under Safety, opened here
   await page.getByRole("link", { name: "Edit Match" }).click();
   await openHistory(page);
   await openFile(page, upload);
-  await said(page, "The file is in the editor.");
+  await said(page, "The file is in the editor." + DRAFT);
   await button(page, "Publish").click();
   await button(page, "Publish version 2").click();
   await page.locator(".said").getByText("Version 2 is live.").waitFor();
@@ -267,7 +347,7 @@ test("the sheet is big enough and readable from 360 px on, with a question open,
   await openFile(page, file);
   await sheet(page).getByText("What stands here was never published, and it will go.").waitFor();
   await sayYes(page, "Open the file");
-  await said(page, "The file is in the editor.");
+  await said(page, "The file is in the editor." + DRAFT);
   assert.deepEqual(await shown(page, empty), labels(file));
   await page.context().close();
 });

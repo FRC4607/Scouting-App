@@ -12,10 +12,13 @@ export function settingsOf(item: Item, effect?: Effect): Record<string, any> {
   const those = (widgets.get(item.type)?.settings ?? []).filter(s => !effect || s.effect === effect);
   return Object.fromEntries(those.map(s => [s.id, item.set[s.id] ?? s.start]));
 }
-/** What people call it. A tile without words of its own has those of the question it shows, also after those have changed. */
-export function nameOf({ label, type, set }: Item, asked: Pick<Asked, "id" | "label">[]): string {
+/**
+ * What people call it. A tile without words of its own has those of the question it shows, also after those have changed.
+ * ids: a ranking has one for each alliance, and a tile may know it by either.
+ */
+export function nameOf({ label, type, set }: Item, asked: { id: string; ids?: string[]; label: string }[]): string {
   const widget = widgets.get(type), shows = widget?.settings.find(setting => setting.is === "question" && set[setting.id]);
-  return label.trim() || (shows && asked.find(({ id }) => id === set[shows.id])?.label) || widget?.name || type;
+  return label.trim() || (shows && asked.find(({ id, ids = [id] }) => ids.includes(set[shows.id]))?.label) || widget?.name || type;
 }
 /** Widget types an app must know to draw this. */
 export function needs(doc: Doc): string[] {
@@ -77,11 +80,14 @@ export function askedIn(versions: Version<FormDoc>[]): Asked[] {
     const now = new Map(questionsOf(v.doc).map(i => [i.id, i]));
     for (const row of rows.values()) if (now.has(row.id)) row.until = null; else row.until ??= v.number - 1;
     for (const item of now.values()) {
-      const widget = widgets.get(item.type)!, row = rows.get(item.id), old = row?.options ?? [];
+      const widget = widgets.get(item.type)!, row = rows.get(item.id), options = [...(item.options ?? [])];
+      // What is no longer offered keeps its place behind the one it stood behind, because a table sorts by it.
+      for (const [n, old] of (row?.options ?? []).entries())
+        if (!options.some(({ id }) => id === old.id)) options.splice(options.findIndex(({ id }) => id === row!.options[n - 1]?.id) + 1, 0, old);
       rows.set(item.id, {
         id: item.id, type: item.type, kind: widget.kind!, column: row?.column ?? item.column ?? item.id,
         label: item.label, extra: item.set.extra || row?.extra || "", words: settingsOf(item, "words"),
-        options: [...(item.options ?? []), ...old.filter(o => !item.options?.some(x => x.id === o.id))], // in today's order, and then those no longer offered
+        options,
         fixed: row?.fixed ?? settingsOf(item, "fixed"), since: row?.since ?? v.number, until: null,
       });
     }
@@ -91,8 +97,9 @@ export function askedIn(versions: Version<FormDoc>[]): Asked[] {
 
 /** Names that already mean something in the tables. */
 const RESERVED = ["report", "report_id", "event", "match", "team", "alliance", "seat", "scout", "outcome", "form", "form_version", "saved_at", "received_at", "not_tapped"];
-/** "Auto cycles" becomes auto_cycles. */
-export const slug = (label: string) => label.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(?=[0-9])/, "q").slice(0, 40).replace(/_+$/, "") || "question";
+/** "Auto cycles" becomes auto_cycles, and "Équipe" equipe. */
+export const slug = (label: string, otherwise = "question") => label.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "_")
+  .replace(/^_+|_+$/g, "").replace(/^(?=[0-9])/, "q").slice(0, 40).replace(/_+$/, "") || otherwise;
 
 /** Gives every new question its permanent column name. PostgreSQL cuts names at 63 characters, so they are kept much shorter. */
 export function nameColumns(doc: FormDoc, asked: Asked[]): FormDoc {

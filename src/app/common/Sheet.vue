@@ -45,4 +45,5 @@ h2 { font: 650 1.12em/1.3 var(--words); overflow-wrap: anywhere; }
   dialog { margin: auto; border-top: 0; border-radius: var(--radius); }
   .inside { padding: 18px; }
 }
+@media (forced-colors: active) { dialog { border: 2px solid; } } /* in a contrast theme the sheet and the page have the same ground */
 </style>

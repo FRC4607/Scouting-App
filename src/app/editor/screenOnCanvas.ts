@@ -2,9 +2,8 @@
 import { computed, ref } from "vue";
 import { nameOf } from "../../shared/form.ts";
 import { madeUpRows } from "../../shared/madeup.ts";
-import { resultsFrom, type Question } from "../../shared/results.ts";
+import { resultsFrom, tilesWithout, type Question } from "../../shared/results.ts";
 import type { Item, PageDoc } from "../../shared/types.ts";
-import { widgets } from "../../widgets/index.ts";
 import { bundle } from "../phone/bundle.ts";
 import { results } from "../results/data.ts";
 
@@ -16,15 +15,17 @@ export function useScreen(doc: () => PageDoc | null, questions: () => Question[]
     return isMadeUp.value ? resultsFrom(madeUpRows(designs, event), questions(), event) : results.value;
   });
 
-  /** A tile whose question no form asks any more has nothing to show. It says what to do instead. */
-  function told(item: Item): Item {
-    const setting = widgets.get(item.type)?.settings.find(({ is }) => is === "question"), id = setting && item.set[setting.id];
-    if (!id || questions().some(({ ids, until }) => ids.includes(id) && until === null)) return item;
-    return { ...item, type: "heading", label: nameOf(item, questions()), help: "No longer asked. Pick another question.", set: {} };
-  }
+  /** A tile about something that no phone asks has nothing to show, now or at the next event. It says what to do instead. */
   const screen = computed((): PageDoc | null => {
-    const now = doc();
-    return now && { ...now, items: now.items.map(told) };
+    const now = doc(), away = new Set((bundle.value?.away ?? []).map(({ id }) => id)), all = questions();
+    if (!now) return null;
+    const empty = tilesWithout(now, new Set(all.filter(({ form, until }) => until === null && !away.has(form)).flatMap(({ ids }) => ids)));
+    const told = (item: Item): Item => {
+      const old = all.find(({ ids }) => ids.some(id => Object.values(item.set).flat().includes(id)));
+      const why = old && away.has(old.form) ? old.title + " is off the phones" : "No longer asked";
+      return { ...item, type: "heading", label: nameOf(item, all), help: why + ". Pick another question.", set: {} };
+    };
+    return { ...now, items: now.items.map(item => (empty.includes(item) ? told(item) : item)) };
   });
 
   const chosen = ref<string | null>(null);

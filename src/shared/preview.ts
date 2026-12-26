@@ -2,6 +2,7 @@
 import { changesOf, reworded, type Change, type Reworded } from "./changes.ts";
 import { checkDoc, type Stop } from "./check.ts";
 import { nameColumns } from "./form.ts";
+import type { DesignFile } from "./api.ts";
 import type { Asked, Doc } from "./types.ts";
 
 export interface Preview {
@@ -19,3 +20,6 @@ export function previewOf(next: Doc, before: Doc | null, isLive: boolean, asked:
     changes: isFit ? changesOf(isLive ? before : null, doc, asked, saved) : [],
   };
 }
+/** The same for the editor, from what the server has given it. */
+export const previewIn = ({ doc: before, base, versions, asked, saved }: DesignFile, next: Doc): Preview =>
+  previewOf(next, versions.length ? before : null, base !== null, asked, saved);

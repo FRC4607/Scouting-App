@@ -1,7 +1,8 @@
-// Which robots of which matches have a report, and where the missing ones are. For the lead scout, who has to get them while the match
-// is fresh.
+// Which robots of which matches have a report, where the missing ones are, and which phones somebody has to find. For the lead scout, who
+// has to get them while the match is fresh.
 import type { NewResults, Row } from "./api.ts";
-import { byPlay, SEATS, sideOf, teamIn } from "./schedule.ts";
+import { byPlay, LASTS, SEATS, sideOf, teamIn } from "./schedule.ts";
+import { isSame } from "./text.ts";
 import type { EventInfo, Match, Seat } from "./types.ts";
 
 export type State =
@@ -28,7 +29,8 @@ export interface Cell {
 
 interface Known {
   event: Pick<EventInfo, "matches">;
-  rows: Row[]; // those of the match form
+  rows: Row[];
+  forms: string[]; // ids: the match form first, then those about robots that are off the phones by now
   held: NewResults["held"];
   phones: NewResults["phones"];
   seats: Partial<Record<Seat, string>>; // the plan, only for admins
@@ -45,7 +47,9 @@ export interface Coverage {
 const WRITING = 5 * 60_000; // ms after the first report about a match. Until then the other scouts may still be writing theirs
 const NIGHT = 8 * 60 * 60_000; // ms; no break during a day is as long
 
-export function coverageOf({ event, rows, held, phones, seats, asOf = NaN }: Known): Coverage {
+export function coverageOf({ event, rows: all, forms, held: everywhere, phones, seats, asOf = NaN }: Known): Coverage {
+  const counting = matchFormsIn(all, forms), isOne = ({ form }: { form: string }) => counting.has(form);
+  const rows = all.filter(isOne), held = everywhere.filter(isOne);
   const matches = matchesOf(event, rows), reports = matches.map(({ key }) => rows.filter(({ match }) => match === key));
   const played = playedSoFar(matches, reports);
 
@@ -82,6 +86,23 @@ export function coverageOf({ event, rows, held, phones, seats, asOf = NaN }: Kno
   return { matches: board, played, notIn: pick(NOT_IN), strange: pick(["twice", "other robot"]) };
 }
 
+/**
+ * A robot has one match report, and it can lie on another form than the one that is the match form now, because an admin has replaced that
+ * during the event or has taken all forms off the phones in the evening. Without those a whole day would be missing. An extra form is
+ * different: most of its reports are about robots that have a match report as well, and it must not hide that others have none.
+ */
+function matchFormsIn(rows: Row[], [now = "", ...away]: string[]): Set<string> {
+  const placesOn = (form: string) => rows.filter(row => row.form === form).map(({ match, team }) => match + " " + team);
+  const forms = new Set([now]), known = new Set(placesOn(now));
+  const others = away.map(form => ({ form, places: placesOn(form) })).sort((a, b) => b.places.length - a.places.length);
+  for (const { form, places } of others) {
+    if (places.filter(place => known.has(place)).length * 2 > places.length) continue;
+    forms.add(form);
+    for (const place of places) known.add(place);
+  }
+  return forms;
+}
+
 const isPlayoff = (key: string) => !/^(p|qm)\d/.test(key);
 /**
  * The schedule, and what scouts have typed because it was not in there. Many teams stop scouting when the alliances are picked, so the
@@ -95,11 +116,14 @@ function matchesOf({ matches }: Known["event"], rows: Row[]): Match[] {
 }
 
 /**
- * How many matches are over. The planned time is no measure, because events run late. A match is over when it has a score or reports from
- * two robots, and so are all before it. One report is not enough: a scout may have picked the wrong match.
+ * How many matches are over. The planned time is no measure, because events run late. A match is over when it has a score or reports about
+ * two robots, and so are all before it. One report is not enough, because a scout may have picked the wrong match. When two later matches
+ * have one as well, it is: then only one phone has signal, and all others have to be found.
  */
-const playedSoFar = (matches: Match[], reports: Row[][]): number =>
-  matches.findLastIndex(({ score }, n) => score !== undefined || new Set(reports[n]!.map(row => row.team)).size > 1) + 1;
+function playedSoFar(matches: Match[], reports: Row[][]): number {
+  const robots = reports.map(all => new Set(all.map(row => row.team)).size), oneAtLeast = robots.flatMap((count, n) => (count ? n : []));
+  return Math.max(matches.findLastIndex(({ score }, n) => score !== undefined || robots[n]! > 1), oneAtLeast.at(-3) ?? -1) + 1;
+}
 
 /**
  * Scouts take turns, so the plan of now says little about this morning. The report from the same seat that is nearest in time tells more.
@@ -117,5 +141,38 @@ function whoHasIt(was: (string | undefined)[], ends: number[], n: number, planne
 /** Somebody can have a phone and a tablet. The one that was heard of last is in use. */
 const phoneOf = (phones: Known["phones"], name: string) =>
   phones.filter(phone => isSame(phone.name, name)).sort((a, b) => (b.seenAt ?? "").localeCompare(a.seenAt ?? ""))[0];
-/** People write a name in more than one way. */
-export const isSame = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/* ---------- phones ---------- */
+
+const HOUR = 60 * 60_000; // ms
+/** likely: so many missing reports are probably on it. */
+export type Phone = NewResults["phones"][number] & { seenAt: string; likely: number };
+
+/**
+ * Phones that somebody has to take to a signal, the longest silent first. Before the others come those that hold something for sure, or
+ * most likely do because reports of their scout are missing. off: these are silent too, but since another day. Many of them are only
+ * switched off, because their scouts have gone home. Still nobody may read that they have sent everything: the server knows only what a
+ * phone has said last. notIn: what the board misses, which Setup does not know.
+ */
+export function phonesToFind(
+  phones: NewResults["phones"], event: Pick<EventInfo, "starts" | "matches"> | null, asOf: number, notIn: Cell[] = [],
+): { found: Phone[]; off: Phone[] } {
+  const dayBefore = Date.parse(event?.starts ?? "") - 24 * HOUR, until = silentBefore(event?.matches ?? [], asOf);
+  const likelyOn = (name: string) => notIn.filter(({ state, scout }) => state === "silent" && isSame(scout, name)).length;
+  const all = phones.flatMap((phone): Phone[] => (phone.seenAt ? [{ ...phone, seenAt: phone.seenAt, likely: likelyOn(phone.name) }] : []))
+    .sort((a, b) => a.seenAt.localeCompare(b.seenAt));
+  const holding = all.filter(({ waiting, likely }) => waiting + likely > 0); // also from the event before, or nobody ever gets it
+  const others = all.filter(phone => !holding.includes(phone) && !(Date.parse(phone.seenAt) < dayBefore));
+  const silent = others.filter(({ seenAt }) => Date.parse(seenAt) < until);
+  const isToday = ({ seenAt }: Phone) => new Date(seenAt).toDateString() === new Date(asOf).toDateString();
+  return { found: [...holding, ...silent.filter(isToday)], off: silent.filter(phone => !isToday(phone)) };
+}
+
+/**
+ * Whoever was last heard of before that, in ms, may well have saved something since. That takes an hour of silence. During a break between
+ * matches nobody has anything new, so nobody is silent. Before the first match is over scouts are in the pits, and only the hour counts.
+ */
+function silentBefore(matches: Match[], asOf: number): number {
+  const last = matches.findLast(({ time }) => time !== null && asOf / 1000 > time + LASTS)?.time;
+  return Math.min(asOf - HOUR, last ? last * 1000 : Infinity);
+}

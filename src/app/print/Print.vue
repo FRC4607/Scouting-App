@@ -5,7 +5,7 @@ import { count } from "../../shared/text.ts";
 import type { FormDoc, Version } from "../../shared/types.ts";
 import { nameWindow } from "../common/lookup.ts";
 import { resting } from "../common/rest.ts";
-import { bundle } from "../phone/bundle.ts";
+import { bundle, isAdmin } from "../phone/bundle.ts";
 import { Icon } from "../style/icons.ts";
 import Choices from "./Choices.vue";
 import { FIRST_CHOICE, inWords, itemsOnPaper, jobOf, type Choice, type Heights, type Job } from "./job.ts";
@@ -65,7 +65,7 @@ async function print() {
 <template>
   <div class="screen" :inert="resting">
     <header>
-      <a class="back" :href="bundle?.me.admin ? '/setup' : '/'" aria-label="Back"><Icon name="left" :size="26" /></a>
+      <a class="back" :href="isAdmin ? '/setup' : '/'" aria-label="Back"><Icon name="left" :size="26" /></a>
       <h1 tabindex="-1">{{ title }}</h1>
     </header>
 

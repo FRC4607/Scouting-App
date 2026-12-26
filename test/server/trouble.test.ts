@@ -127,7 +127,7 @@ onBoth("when everything goes wrong, an answer is still one plain sentence", asyn
   };
   const phone = new Phone(routes({
     db: failing, data, publicUrl: "https://scouting.test", tba: { base: "http://127.0.0.1:1", key: null }, build: "b", version: "1",
-    published: () => {},
+    room: async () => null, published: () => {},
   }));
   phone.cookie = boss.cookie;
   const id = uuid(), event = { key: "2027a", name: "A", starts: "2027-02-20", ends: "2027-02-20", teams: [], matches: [] };
@@ -152,6 +152,33 @@ onBoth("when everything goes wrong, an answer is still one plain sentence", asyn
   assert.ok(calls >= addresses.length);
   assert.doesNotMatch(said, /geheim/, "PostgreSQL puts whole rows into the details of an error");
   assert.match(said, /GET \/api\/bundle: Error: no space/, "whoever runs the server can find the reason");
+});
+
+onBoth("when nothing can be stored any more, the server says that it is not well, and it does not try more often than every ten seconds", async db => {
+  const { admin, data } = await makeApp(db), boss = await admin(), now = Date.now;
+  let isFull = true, tries = 0;
+  const query: Db["query"] = (sql, params) => {
+    if (!sql.startsWith("insert into app.settings")) return db.query(sql, params);
+    tries++;
+    return isFull ? Promise.reject(new Error("No space left on device")) : db.query(sql, params);
+  };
+  const phone = new Phone(routes({
+    db: { ...db, query }, data, publicUrl: "https://scouting.test", tba: { base: "", key: null }, build: "b", version: "1", room: async () => null, published: () => {},
+  }));
+  phone.cookie = boss.cookie;
+  const health = async () => { const { status, body } = await phone.call("GET", "/health"); return [status, body.ok, body.database]; };
+  await logged(async () => {
+    for (let n = 0; n < 5; n++) assert.deepEqual(await health(), [503, false, true]);
+    assert.equal(tries, 1);
+    assert.equal((await phone.call("GET", "/api/admin/status")).body.canStore, false, "and Setup can say it");
+  });
+  isFull = false;
+  try {
+    Date.now = () => now() + 11_000;
+    assert.deepEqual(await health(), [200, true, true]);
+  } finally {
+    Date.now = now;
+  }
 });
 
 test("a problem is logged with its reason, but never with what an error carries besides", async () => {

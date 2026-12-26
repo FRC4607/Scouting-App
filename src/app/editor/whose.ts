@@ -1,9 +1,11 @@
 // What a draft would change, and whose work that is. Nobody publishes or throws away what somebody else has done without reading so.
 import type { DesignFile, Made } from "../../shared/api.ts";
+import type { Change } from "../../shared/changes.ts";
 import { replay } from "../../shared/draft.ts";
-import { previewOf, type Preview } from "../../shared/preview.ts";
-import { canonical, list } from "../../shared/text.ts";
+import { previewIn, type Preview } from "../../shared/preview.ts";
+import { canonical, count, list, sentence } from "../../shared/text.ts";
 import type { Doc } from "../../shared/types.ts";
+import { ago } from "../common/times.ts";
 
 export interface Work extends Preview {
   doc: Doc; // the draft, with everything that is in it
@@ -13,13 +15,28 @@ export interface Work extends Preview {
 }
 
 /** me is the name of the admin who reads it. */
-export function workIn({ doc: before, base, versions, asked, saved, edits }: DesignFile, me: string): Work {
-  const docWith = (made: Made[]) => replay(before, made.map(({ edit }) => edit));
-  const lookAt = (doc: Doc) => previewOf(doc, versions.length ? before : null, base !== null, asked, saved);
-  const doc = docWith(edits), all = lookAt(doc), others = edits.filter(({ by }) => by !== me);
-  const mine = new Set(lookAt(docWith(edits.filter(({ by }) => by === me))).changes.map(canonical));
+export function workIn(file: DesignFile, me: string): Work {
+  const { edits } = file, docWith = (made: Made[]) => replay(file.doc, made.map(({ edit }) => edit));
+  const doc = docWith(edits), all = previewIn(file, doc), others = edits.filter(({ by }) => by !== me);
+  const mine = new Set(previewIn(file, docWith(edits.filter(({ by }) => by === me))).changes.map(canonical));
   return {
     ...all, doc, theirs: all.changes.filter(change => !mine.has(canonical(change))).length,
     who: list([...new Set(others.map(({ by }) => by))]), lastAt: others.at(-1)?.at ?? "",
   };
+}
+
+/** Whose work it is, in a sentence. isFirst: nothing is live yet, so nobody can count what has changed. */
+export function whoseWork({ changes: { length }, theirs, who, lastAt }: Work, isFirst: boolean, now: number): string {
+  const when = ago(lastAt, now);
+  if (!who || !length) return "";
+  if (!theirs || isFirst) return who + " worked on it too, last " + when + ".";
+  const which = theirs < length ? theirs + " of " + length + " changes " + (theirs > 1 ? "are" : "is") : "All of this is";
+  return which + " by " + who + ", the last one " + when + ".";
+}
+
+/** What scouts read when nobody writes a note: "Added Climb. Teleop cycles is now Teleop fuel. Now required: Climb. And 2 more changes." */
+export function noteFrom({ changes }: Work): string {
+  const inWords = ({ what, about }: Change) => (about.includes(" is now ") ? about : what + (what.includes(" ") ? ": " : " ") + about);
+  const more = changes.length > 3 ? ["And " + count(changes.length - 3, "more change")] : [];
+  return [...changes.slice(0, 3).map(inWords), ...more].map(sentence).join(" ");
 }

@@ -1,12 +1,14 @@
 // Reads what comes from outside. Nothing here trusts a type, because anybody can send anything. What does not fit is refused
 // with a sentence that says what to do. Only reports and published versions are never refused, see upload.ts.
 import type { Context } from "hono";
-import type { Begun, Held, Hello, Publish, SendFix, TypeEvent } from "../shared/api.ts";
+import { AT_ONCE } from "../shared/api.ts";
+import type { Begun, Held, Hello, Publish, SendEdits, SendFix, TypeEvent } from "../shared/api.ts";
 import type { Sent } from "../shared/draft.ts";
 import { SEATS } from "../shared/schedule.ts";
 import { clean, isObject } from "../shared/text.ts";
 import type { Seat } from "../shared/types.ts";
 import { refuse } from "./errors.ts";
+import { fingerprint } from "./signin.ts";
 
 type Body = Record<string, unknown>;
 
@@ -35,9 +37,19 @@ export const tooDeep = (x: unknown, levels = 20): boolean =>
 /** The browser has exactly this from the last time. On the way through compress() or a proxy, an etag can get a W/ in front. */
 export const hasAlready = (c: Context, etag: string): boolean => c.req.header("if-none-match")?.replace(/^W\//, "") === etag;
 
+/** What a person typed, on one line and without signs that nobody sees. With those a name could look empty, or turn round the words behind it. */
+export const plain = (x: unknown): string =>
+  (typeof x === "string" ? clean(x).replace(/\s+/g, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "").trim() : "");
+
+/** The answer, or only that it is still the same. The browser keeps it and asks every time. So a screen that stays open needs little of a weak signal. */
+export function sparing(c: Context, answer: object, tag = fingerprint(JSON.stringify(answer)).slice(0, 20)): Response {
+  const headers = { "etag": '"' + tag + '"', "cache-control": "private, no-cache" };
+  return hasAlready(c, headers.etag) ? c.body(null, 304, headers) : c.json(answer, 200, headers);
+}
+
 /** A short text that a person typed. When there is none, the sentence says what to do. */
 export function typed(x: unknown, most: number, otherwise: string): string {
-  const text = typeof x === "string" ? clean(x).replace(/\s+/g, " ").trim() : "";
+  const text = plain(x);
   if (!text || text.length > most) refuse(400, otherwise);
   return text;
 }
@@ -51,16 +63,23 @@ export function readPerson({ name, installation }: Body): { name: string; instal
   return refuse(400, "This browser did not say which phone it is. Reload the page and try again.");
 }
 
-/** Takes only what makes sense. A phone with an odd list still has to get an answer. name is the one the server knows so far. */
+const MOST = 5000; // in one list; all phones together do not hold so many at an event
+
+/**
+ * Takes only what makes sense. A phone with an odd list still has to get an answer. name is the one the server knows so far.
+ * But no list is ever cut: what the answer does not name is stored here, as the phone understands it, and one day it deletes its own copy.
+ */
 export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" | "versions" | "reports" | "photos" | "begun"> {
-  const text = (x: unknown) => (isText(x) ? x : ""), place = (x: unknown) => (isText(x) ? x : null);
+  if ([body.reports, body.photos, body.versions, body.begun].some(all => Array.isArray(all) && all.length > MOST))
+    refuse(413, "This phone lists more than the server can compare.");
+  const text = (x: unknown) => (isText(x, 80) ? x : "");
   const begun = (r: Body): Begun => ({
     id: text(r.id),
     form: text(r.form),
     event: text(r.event),
-    match: place(r.match),
-    team: place(r.team),
-    seat: place(r.seat) as Held["seat"],
+    match: isMatchKey(r.match) ? r.match : null,
+    team: isText(r.team, 10) ? r.team : null,
+    seat: SEATS.find(seat => seat === r.seat) ?? null,
   });
   const report = (r: Body): Held => ({
     ...begun(r),
@@ -70,8 +89,8 @@ export function readHello(body: Body, name: string): Pick<Hello, "app" | "name" 
   });
   return {
     app: text(body.app),
-    name: (isText(body.name, 40) && body.name.trim()) || name,
-    versions: Array.isArray(body.versions) ? body.versions.filter(id => isText(id)) : [],
+    name: (isText(body.name, 40) && plain(body.name)) || name,
+    versions: Array.isArray(body.versions) ? body.versions.filter(id => isText(id, 80)) : [],
     reports: objectsIn(body.reports).map(report),
     photos: objectsIn(body.photos).map(p => ({ id: text(p.id), report: text(p.report), sha256: text(p.sha256) })),
     begun: objectsIn(body.begun).map(begun),
@@ -89,18 +108,23 @@ export function readPublish({ doc, base, same, note, edits }: Body): Publish {
   };
 }
 
+/** All there is in a change, by what it does. */
+const EDITS = new Map<unknown, string[]>([["set", ["part", "key", "to"]], ["add", ["value", "home", "after"]], ["move", ["part", "home", "after"]], ["remove", ["part"]]]);
+
 /** Each needs an id of its own. What a change says is checked together with the whole draft, see db/drafts.ts. */
-export function readEdits(edits: unknown): Sent[] {
-  const all = objectsIn(edits), isGood = Array.isArray(edits) && all.length === edits.length && all.every(({ id }) => isText(id, 80) && /^[\w-]{8,}$/.test(id));
-  return isGood ? (all as unknown as Sent[]) : refuse(400, "The server could not read this change.");
+export function readEdits({ edits, design, known }: Body): SendEdits {
+  const all = objectsIn(edits), isGood = Array.isArray(edits) && all.length === edits.length && all.length <= AT_ONCE
+    && all.every(({ id, do: what, ...rest }) => isText(id, 80) && /^[\w-]{8,}$/.test(id) && Object.keys(rest).every(key => EDITS.get(what)?.includes(key)));
+  if (!isGood) return refuse(400, "The server could not read this change.");
+  return { edits: all as unknown as Sent[], design: isText(design) ? design : undefined, known: isText(known) ? known : undefined };
 }
 
 /** Only real seats, and only those that have a name. */
 export function readSeats(given: unknown): Partial<Record<Seat, string>> {
   const out: Partial<Record<Seat, string>> = {};
   for (const seat of SEATS) {
-    const name = isObject(given) ? given[seat] : null;
-    if (isText(name, 40) && name.trim()) out[seat] = name.trim();
+    const name = plain(isObject(given) && given[seat]);
+    if (name && name.length <= 40) out[seat] = name;
   }
   return out;
 }
@@ -120,7 +144,7 @@ export function readEvent(body: Body): TypeEvent {
 }
 
 const dayFrom = (x: unknown) => (isDay(x) ? x : refuse(400, "The event needs a first and a last day, for example 2027-03-14."));
-const nameFrom = (x: unknown) => (typeof x === "string" ? x.trim().slice(0, 100) : ""); // half a long name is better than none
+const nameFrom = (x: unknown) => plain(x).slice(0, 100); // half a long name is better than none
 const teamFrom = (x: unknown) => typed(x, 10, "Every team needs a number, for example 9980 or 9980B.").toUpperCase();
 
 function matchFrom({ key, time, red, blue }: Body): TypeEvent["matches"][number] {

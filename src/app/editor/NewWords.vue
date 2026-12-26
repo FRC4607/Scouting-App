@@ -2,7 +2,7 @@
 // New words on something that was asked before. Only a person can say whether it still means the same.
 import { computed, useId } from "vue";
 import type { Reworded } from "../../shared/changes.ts";
-import { count } from "../../shared/text.ts";
+import { count, sentence } from "../../shared/text.ts";
 
 const { ask, inside } = defineProps<{
   ask: Reworded;
@@ -26,12 +26,12 @@ const words = computed(() => (ask.option ? {
 
 <template>
   <div class="new-words" role="group" :aria-labelledby="id">
-    <p :id="id"><template v-if="inside">In {{ inside }}, </template><b>{{ ask.was }}</b> is now <b>{{ ask.now }}</b>. {{ words.asks }}</p>
+    <p :id="id"><template v-if="inside">In {{ inside }}, </template><b>{{ ask.was }}</b> is now <b>{{ sentence(ask.now) }}</b> {{ words.asks }}</p>
     <div class="choices">
-      <button type="button" :aria-pressed="isSame" :aria-label="words.same + ', ' + ask.now + '. ' + words.keeps" @click="emit('same')">
+      <button type="button" :aria-pressed="isSame" :aria-label="words.same + ', ' + sentence(ask.now) + ' ' + words.keeps" @click="emit('same')">
         <b>{{ words.same }}</b>{{ words.keeps }}
       </button>
-      <button type="button" :aria-label="words.different + ', ' + ask.now + '. ' + words.retires" @click="emit('different')">
+      <button type="button" :aria-label="words.different + ', ' + sentence(ask.now) + ' ' + words.retires" @click="emit('different')">
         <b>{{ words.different }}</b>{{ words.retires }}
       </button>
     </div>
@@ -40,8 +40,8 @@ const words = computed(() => (ask.option ? {
 
 <style scoped>
 .new-words {
-  display: grid; gap: 10px; padding: 10px 12px 12px; border-radius: calc(var(--radius) * .75);
-  background: var(--accent); color: var(--on-accent);
+  display: grid; gap: 10px; padding: 10px 12px 12px; border: 2px solid; border-radius: calc(var(--radius) * .75);
+  background: var(--accent); color: var(--on-accent); /* the accent can be as light as the sheet, so the edge has the color of the words */
   overflow-wrap: anywhere;
 }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }

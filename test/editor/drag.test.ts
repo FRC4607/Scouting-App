@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Locator, Page } from "playwright-core";
 import { placeAt } from "../../src/app/editor/drag.ts";
-import { begin, change, draftOf, fillPanel, inSight, itemOn, itemsOn, PHONE, saved, turnTo } from "../help/screens/canvas.ts";
+import { begin, change, draftOf, fillPanel, inSight, itemOn, itemsOn, LAPTOP, PHONE, saved, turnTo } from "../help/screens/canvas.ts";
 import { fingersOn, middleOf, scrollFrom } from "../help/hands.ts";
+import { lookNow } from "../help/screens/draft.ts";
 import { button, setup } from "../help/screens/setup.ts";
 
 /* ---------- where an item goes ---------- */
@@ -29,7 +30,7 @@ after(() => assert.deepEqual(here.problems, []));
 
 /** The team page as the first version has it: two tiles side by side, a wide one, two side by side again, and three wide ones. */
 const TILES = [
-  "Teleop cycles", "Auto cycles", "Teleop cycles", "Driver rank", "Broke down?", "What scouts wrote", "Everything else", "Photos",
+  "Teleop cycles", "Auto cycles", "Teleop cycles by match", "Driver rank", "Broke down?", "What scouts wrote", "Everything else", "Photos",
 ];
 
 /** The mouse goes down on one item and moves to a place in another one, given as shares of its width and height. It is not let go yet. */
@@ -66,11 +67,12 @@ test("one drag with the mouse is one change, and the item is picked after it", a
 test("while an item moves the others make room, also side by side, and nothing has changed before it is dropped", async () => {
   const page = await begin(here, "team", [], { viewport: { width: 1280, height: 900 } }); // so high that it does not scroll meanwhile
   await carry(page, itemOn(page, "Auto cycles"), itemOn(page, "Broke down?"), [0.5, 0.5]);
-  assert.deepEqual((await rowsOn(page)).slice(0, 4), ["Teleop cycles", "Teleop cycles", "Driver rank + Auto cycles", "Broke down?"]);
+  const moved = ["Teleop cycles", "Teleop cycles by match", "Driver rank + Auto cycles", "Broke down?"];
+  assert.deepEqual((await rowsOn(page)).slice(0, 4), moved);
   const { x, y } = await middleOf(itemOn(page, "Teleop cycles").first());
   await page.mouse.move(x, y, { steps: 10 }); // back into the first row, on the other side
   await page.waitForTimeout(250);
-  const rows = ["Auto cycles + Teleop cycles", "Teleop cycles", "Driver rank + Broke down?"];
+  const rows = ["Auto cycles + Teleop cycles", "Teleop cycles by match", "Driver rank + Broke down?"];
   assert.deepEqual((await rowsOn(page)).slice(0, 3), rows);
   assert.deepEqual(await draftOf(here, "team"), []);
   assert.deepEqual(await itemsOn(page), TILES, "the page itself is as it was");
@@ -87,7 +89,8 @@ test("only the item that moves has a frame and tools, and it is picked wherever 
   assert.equal(await tools.isVisible(), false);
   // Chrome sends the click after a drag to the item. Other browsers send it to what lies below the mouse by then, as it is done here.
   await page.evaluate(() => {
-    addEventListener("pointerup", () => document.querySelector<HTMLElement>(".canvas")!.click(), { once: true });
+    const click = new MouseEvent("click", { bubbles: true, detail: 1 });
+    addEventListener("pointerup", () => document.querySelector(".canvas")!.dispatchEvent(click), { once: true });
     addEventListener("click", event => { if (event.isTrusted) event.stopImmediatePropagation(); }, { capture: true });
   });
   await page.mouse.up();
@@ -118,7 +121,8 @@ test("Escape takes the item back to its place, and a hand that trembles only pic
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await page.waitForTimeout(250);
-  assert.deepEqual(await rowsOn(page), ["Teleop cycles + Auto cycles", "Teleop cycles", "Driver rank + Broke down?", ...TILES.slice(5)]);
+  const before = ["Teleop cycles + Auto cycles", "Teleop cycles by match", "Driver rank + Broke down?", ...TILES.slice(5)];
+  assert.deepEqual(await rowsOn(page), before);
   const { x, y } = await middleOf(itemOn(page, "Driver rank"));
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -127,6 +131,23 @@ test("Escape takes the item back to its place, and a hand that trembles only pic
   assert.equal(await itemOn(page, "Driver rank").getAttribute("aria-current"), "true");
   assert.deepEqual(await draftOf(here, "team"), []);
   assert.equal(await page.locator("[data-dragged], .cell[style*=order], .cell[style*=translate]").count(), 0, "nothing of it stays behind");
+});
+
+test("for people who have asked for less motion nothing slides", async () => {
+  const page = await begin(here, "team", [], { ...LAPTOP, reducedMotion: "reduce" });
+  const slides = await page.evaluateHandle(() => {
+    const slides: Element[] = [], real = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      slides.push(this);
+      return real.apply(this, how);
+    };
+    return slides;
+  });
+  await carry(page, itemOn(page, "Photos"), itemOn(page, "What scouts wrote"), [0.5, 0.1]);
+  await page.mouse.up();
+  await saved(page);
+  assert.equal((await itemsOn(page))[5], "Photos");
+  assert.equal(await slides.evaluate(slides => slides.length), 0);
 });
 
 test("big buttons can be dragged too", async () => {
@@ -140,22 +161,32 @@ test("big buttons can be dragged too", async () => {
 });
 
 test("what somebody else changes while an item is dragged stays, and the drag goes on as long as the item is there", async () => {
-  const page = await begin(here, "team"), [comments, rest] = ["t_e72e962e805a", "t_1de1814efaaa"];
+  const page = await begin(here, "team"), [comments, rest, photos] = ["t_e72e962e805a", "t_1de1814efaaa", "t_24d55fe06b3e"];
   await carry(page, itemOn(page, "Driver rank"), itemOn(page, "Teleop cycles").first(), [0.5, 0.5]);
   await change(here, "team", [{ do: "remove", part: rest }, { do: "set", part: comments, key: "label", to: "Words" }], "Priya");
+  await lookNow(page);
   await itemOn(page, "Words").waitFor();
   await page.mouse.up();
   await saved(page);
-  const now = ["Driver rank", "Teleop cycles", "Auto cycles", "Teleop cycles", "Broke down?", "Words", "Photos"];
+  const now = ["Driver rank", "Teleop cycles", "Auto cycles", "Teleop cycles by match", "Broke down?", "Words", "Photos"];
   assert.deepEqual(await itemsOn(page), now);
 
   await carry(page, itemOn(page, "Words"), itemOn(page, "Broke down?"), [0.5, 0.1]);
   await change(here, "team", [{ do: "remove", part: comments }], "Priya");
+  await lookNow(page);
   await itemOn(page, "Words").waitFor({ state: "detached" });
   await page.mouse.up();
   await page.waitForTimeout(250);
   assert.deepEqual(await itemsOn(page), now.filter(name => name !== "Words"));
   assert.equal(await page.locator("[data-dragged], .cell[style*=order]").count(), 0);
+
+  await carry(page, itemOn(page, "Photos"), itemOn(page, "Broke down?"), [0.5, 0.1]);
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the mouse is let go before the next frame could see it
+  await change(here, "team", [{ do: "remove", part: photos }], "Priya");
+  await lookNow(page);
+  await itemOn(page, "Photos").waitFor({ state: "detached" });
+  await page.mouse.up();
+  assert.deepEqual(await itemsOn(page), now.slice(0, 5));
 });
 
 /* ---------- with a finger ---------- */
@@ -187,7 +218,7 @@ test("a finger drags an item by its handle, over the whole screen, and everywher
   assert.equal((await rowsOn(page))[0], "Driver rank + Teleop cycles");
   await finger.up();
   await saved(page);
-  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Driver rank", "Teleop cycles", "Auto cycles", "Teleop cycles"]);
+  assert.deepEqual((await itemsOn(page)).slice(0, 4), ["Driver rank", "Teleop cycles", "Auto cycles", "Teleop cycles by match"]);
   assert.equal(await panel.isVisible(), true);
 });
 

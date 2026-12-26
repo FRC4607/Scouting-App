@@ -31,7 +31,7 @@ function answerNo() {
 </script>
 
 <template>
-  <div ref="box" class="confirm" role="group" :aria-labelledby="id" tabindex="-1" @keydown.esc="answerNo">
+  <div ref="box" class="confirm" role="group" :aria-labelledby="id" tabindex="-1" @keydown.esc.stop.prevent="answerNo">
     <p :id="id"><slot /></p>
     <div class="keys">
       <button type="button" class="key" :aria-disabled="busy" @click="answerNo">{{ no }}</button>
@@ -43,8 +43,8 @@ function answerNo() {
 
 <style scoped>
 .confirm {
-  display: grid; gap: 10px; padding: 10px 12px 12px; border-radius: calc(var(--radius) * .75);
-  background: var(--accent); color: var(--on-accent);
+  display: grid; gap: 10px; padding: 8px 10px 10px; border: 2px solid; border-radius: calc(var(--radius) * .75);
+  background: var(--accent); color: var(--on-accent); /* the accent can be as light as the card, so the edge has the color of the words */
 }
 .confirm:focus { outline: 0; }
 .confirm .keys { align-items: stretch; }

@@ -7,8 +7,8 @@ import { SEATS, teamIn } from "../shared/schedule.ts";
 import { hashOf, uuid } from "../shared/text.ts";
 import type { EventInfo, FormDoc, Match, Report, Seat, Version } from "../shared/types.ts";
 import type { Config } from "./config.ts";
-import { designBy, liveDesigns } from "./db/designs.ts";
-import { eventInfo, saveTyped } from "./db/events.ts";
+import { freeSlug, hasFirst, liveDesigns, renewAsked } from "./db/designs.ts";
+import { chooseEvent, eventInfo, saveTyped } from "./db/events.ts";
 import { openEmbedded, openServer, waitUntilReady, type Db } from "./db/open.ts";
 import { publish } from "./db/publish.ts";
 import { keepReport, resultsOf } from "./db/reports.ts";
@@ -80,7 +80,7 @@ function madeUpEvent(key: string, name: string, day: string, timeOf: (match: num
   return { key, name, starts: day, ends: day, teams, matches } satisfies Partial<EventInfo>;
 }
 
-/** When it was finished before, it only adds what is new since. When it stopped halfway, it goes on. */
+/** When it was finished before, it only adds what is new since. When it stopped halfway, it goes on. A backup that was put back needs it too. */
 export async function firstStart(db: Db): Promise<void> {
   if (!(await setting(db, "sealKey"))) await saveSetting(db, "sealKey", makeSecret()); // also in a database from before there was one
   const isFirst = !(await setting(db, "started"));
@@ -88,16 +88,17 @@ export async function firstStart(db: Db): Promise<void> {
     await saveSetting(db, "store", uuid());
     await saveSetting(db, "teamCode", makeTeamCode());
   }
+  // Whatever does not fit what is here already, the server has to start all the same.
+  await renewAsked(db).catch(e => logProblem("The questions of the forms could not be worked out again", e));
   for (const slug of FIRST) {
-    if (await designBy(db, "slug", slug)) continue;
     const doc = JSON.parse(readFileSync(join(import.meta.dirname, "start", slug + ".json"), "utf8"));
-    const work = publish(db, slug, { doc, base: null, same: [], note: "First version" }, "First start");
-    // A newer release can bring more of them. When one does not fit what is here, the server has to start all the same.
-    await (isFirst ? work : work.catch(e => logProblem("The first version of " + slug + " could not be published", e)));
+    if (await hasFirst(db, slug, doc.kind)) continue;
+    const work = publish(db, await freeSlug(db, slug), { doc, base: null, same: [], note: "First version" }, "First start");
+    await (isFirst ? work : work.catch(e => logProblem("The first version of " + slug + " could not be published", e))); // a newer release can bring more of them
   }
   if (!isFirst) return;
   await saveTyped(db, { ...madeUpEvent("practice", "Practice", new Date().toISOString().slice(0, 10), () => null), practice: true });
-  await saveSetting(db, "event", "practice"); // so that the app can be tried at once
+  await chooseEvent(db, "practice"); // so that the app can be tried at once
   await saveSetting(db, "started", true);
 }
 
@@ -114,7 +115,7 @@ export async function startDemo(db: Db): Promise<void> {
   const today = new Date().toISOString().slice(0, 10), now = Math.floor(Date.now() / 60_000) * 60; // in seconds, a full minute
   const timeOf = (match: number) => now + (match - PLAYED - 0.5) * MINUTES * 60;
   await saveTyped(db, { ...madeUpEvent(EVENT, "Demo event", today, timeOf), practice: false });
-  await saveSetting(db, "event", EVENT);
+  await chooseEvent(db, EVENT);
   await saveSetting(db, "teamCode", DEMO_CODE);
   await saveSetting(db, "seats", SCOUTS);
 

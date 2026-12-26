@@ -6,6 +6,7 @@ import Outcome from "../common/Outcome.vue";
 import { change, now, status } from "../common/status.ts";
 import { moment } from "../common/times.ts";
 import { useWork } from "../common/work.ts";
+import { inGB, serverProblem } from "./rightNow.ts";
 
 const backup = computed(() => status.value!.backup);
 const aside = computed(() => status.value!.aside);
@@ -27,7 +28,9 @@ const at = (time: string | null) => (time ? moment(time, now.value) : "none yet"
       <dl>
         <div><dt>Last backup</dt><dd>{{ at(backup.at) }}</dd></div>
         <div><dt>Last copy on the second machine</dt><dd>{{ at(backup.copiedAt) }}</dd></div>
+        <div v-if="status!.room !== null"><dt>Room left on the server</dt><dd>{{ inGB(status!.room) }}</dd></div>
       </dl>
+      <p v-if="serverProblem(status!)">Whoever runs the server finds in its README what can be deleted when the disk is full.</p>
       <Outcome v-if="backup.problem" :outcome="{ good: false, text: backup.problem }" />
       <p><small>
         The server saves everything every night at 3 and soon after a form is published.

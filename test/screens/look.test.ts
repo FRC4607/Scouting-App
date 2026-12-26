@@ -1,10 +1,11 @@
 // Every screen in every size and every look: big enough, readable, nothing cut off, nothing sideways.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import { faultsOn } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
 import { publishNow, withEvent } from "../help/screens/event.ts";
+import { begin, open, press, tap, TELEOP, undo } from "../help/screens/scout.ts";
 import { PHONE, stage } from "../help/screens/stage.ts";
 import { tour } from "../help/screens/tour.ts";
 
@@ -56,6 +57,44 @@ test("with letters twice as large everything is still inside the screen, and eve
   });
   assert.deepEqual(faults, []);
   await page.context().close();
+});
+
+/* ---------- low windows ---------- */
+
+/** Whether the whole of it can be seen at once, when somebody has scrolled there or without that. */
+const isWhole = (place: Locator, scrolls = true) => place.evaluate((element, scrolls) => {
+  if (scrolls) element.scrollIntoView({ block: "center" });
+  const { left, top, right, bottom } = element.getBoundingClientRect();
+  return [[left + 4, top + 4], [right - 4, bottom - 4]].every(([x, y]) => element.contains(document.elementFromPoint(x!, y!)));
+}, scrolls);
+
+test("shown four times as large, header and bar scroll away, so whole questions and lines of a table can be seen", async () => {
+  await publishNow(here, "look", () => looks.dunes);
+  const { page, end } = await begin(here, { more: { viewport: { width: 320, height: 180 } } }); // 1280 by 720 px
+  const places = { "/": ".likely", "/pits": "li button", "/results": "tbody th", "/results/team/9974": ".stat", "/mine": ".who" };
+  for (const [address, place] of Object.entries(places)) {
+    await open(page, here.url + address);
+    assert.ok(await isWhole(page.locator(place).first()), address);
+  }
+  await press(page, "Scout");
+  await press(page, /^Q9 /);
+  for (const button of await page.locator(".big-key").all()) assert.ok(await isWhole(button), "a big button");
+  await tap(page, TELEOP, 2);
+  await undo(page, "Teleop cycles 2");
+  await press(page, "Next: Finish");
+  assert.ok(await isWhole(page.locator(".check h3"), false), "the next page begins at its top");
+  assert.ok(await isWhole(page.locator(".question").first()), "a question");
+  await press(page, "Save report");
+  assert.ok(await isWhole(page.locator(".said"), false), "what was said stays in sight");
+  await end();
+});
+
+test("on a phone that lies on its side in a browser, all big buttons are in sight and nothing scrolls below two thumbs", async () => {
+  const { page, end } = await begin(here, { more: { ...PHONE, viewport: { width: 640, height: 280 } } });
+  await press(page, /^Q9 /);
+  for (const button of await page.locator(".big-key").all()) assert.ok(await isWhole(button, false));
+  assert.equal(await page.locator(".screen").evaluate(screen => screen.scrollHeight - screen.clientHeight), 0);
+  await end();
 });
 
 test("the longest names and numbers fit on the smallest phone and on a laptop", async () => {

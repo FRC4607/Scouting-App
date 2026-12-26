@@ -1,12 +1,13 @@
 // What is open in the editor: the page of the form, the picked item and the panel. None of it is stored.
-import { computed, nextTick, ref, type InjectionKey } from "vue";
+import { computed, nextTick, ref, watch, type InjectionKey } from "vue";
 import type { Preview } from "../../shared/preview.ts";
 import { partIn, type Place } from "../../shared/draft.ts";
-import { questionsOf } from "../../shared/form.ts";
+import { titleOf } from "../../shared/doc.ts";
+import { nameOf, questionsOf } from "../../shared/form.ts";
 import type { Question } from "../../shared/results.ts";
 import type { Doc, FormPage, Item } from "../../shared/types.ts";
 import type { OpenDraft } from "./draft.ts";
-import { pageOf, placeFor, type Made } from "./parts.ts";
+import { pageOf, placeFor, type Action } from "./parts.ts";
 
 /**
  * What the panel shows. whole: the form or the screen itself. add: the widgets that can be added at this place.
@@ -20,6 +21,8 @@ export const EDITING: InjectionKey<Editing> = Symbol("editing");
 
 /** How wide the canvas draws where there is room for both. It stays when somebody goes to another form. */
 export const size = ref<"phone" | "tablet">("phone");
+/** The version to which somebody has gone back, by the id of the form, and the one that was live then. Publish says so to the scouts. */
+export const broughtBack = new Map<string, { number: number; doc: Doc; live: string | null }>();
 
 /* ---------- places for the keyboard ---------- */
 
@@ -27,6 +30,7 @@ export const size = ref<"phone" | "tablet">("phone");
 export const buttonOf = (id: string | null): HTMLElement | null => document.getElementById("item-" + id);
 const inPanel = (what: string) => document.querySelector<HTMLElement>(".panel " + what);
 const firstBox = () => inPanel(":is(input, select, textarea)") ?? inPanel("button");
+const MENUS: Partial<Record<Panel["shows"], string>> = { add: "Pick what to add", type: "Pick another type" };
 
 export function useEditing(draft: OpenDraft, known: { questions: () => Question[]; preview: () => Preview }) {
   const { doc } = draft;
@@ -43,6 +47,10 @@ export function useEditing(draft: OpenDraft, known: { questions: () => Question[
     (["item", "type"].includes(wanted.value?.shows ?? "") && !item.value ? null : wanted.value));
   const isMenu = computed(() => ["add", "type"].includes(panel.value?.shows ?? ""));
 
+  // Somebody else can put the picked item on another page, or take its page away. The canvas goes along, because the panel is about it.
+  const home = computed(() => item.value && partIn(doc.value!, item.value.id)?.home);
+  watch(home, now => { openPage.value = now || openPage.value; }, { flush: "sync" });
+
   /* ---------- opening ---------- */
 
   let opener: HTMLElement | null = null; // where the keyboard was before the panel was opened
@@ -50,9 +58,8 @@ export function useEditing(draft: OpenDraft, known: { questions: () => Question[
   /** Opens the page an item stands on, and picks it. With the keyboard the focus goes into the first box of the panel. */
   function pick(id: string, withKeyboard = false): void {
     if (!doc.value || !partIn(doc.value, id)) return;
-    const next = turnTo(id, doc.value);
-    open({ shows: next ? "item" : "whole" }, withKeyboard);
-    picked.value = next;
+    picked.value = turnTo(id, doc.value);
+    open({ shows: picked.value ? "item" : "whole" }, withKeyboard);
     void nextTick(() => reveal());
   }
   function open(next: Panel | null, withKeyboard = false): void {
@@ -60,7 +67,10 @@ export function useEditing(draft: OpenDraft, known: { questions: () => Question[
     wanted.value = next;
     if (next?.shows === "whole" || !next) picked.value = null;
     if (next && withKeyboard) void nextTick(() => firstBox()?.focus());
+    // The press of a screen reader looks like that of a mouse, and leaves the keyboard where it is. These words are all there is to hear.
+    else if (next) said.value = MENUS[next.shows] ?? "Settings of " + name() + " are open";
   }
+  const name = () => (item.value ? nameOf(item.value, known.questions()) : titleOf(doc.value!));
   /** One step back: from a menu to the picked item, and from the item to the whole. The keyboard goes back to the canvas. */
   function close(): void {
     const id = picked.value;
@@ -92,16 +102,19 @@ export function useEditing(draft: OpenDraft, known: { questions: () => Question[
     else open(asksNothing ? { shows: "add", place: placeFor(now, null, page.value!.id) } : { shows: "whole" });
     return () => inPanel((isPage ? "[data-part=" + JSON.stringify(part) + "]" : "") + "[aria-invalid=true]") ?? document.querySelector(".panel");
   }
-  /** Brings an item into sight, on a narrow screen above the panel: with the room for its tools, and when that is too much, at least all of it. */
+  /**
+   * Brings an item into sight, on a narrow screen above the panel: with the room for its tools, and when that is too much, at least all of
+   * it. The tools have the last word, because some items are higher than the screen.
+   */
   function reveal(id = picked.value): void {
-    const button = buttonOf(id);
-    for (const place of [button, button?.closest("[data-question]")]) place?.scrollIntoView({ block: "nearest" });
+    const button = buttonOf(id), tools = id === picked.value ? document.querySelector(".tools") : null;
+    for (const place of [button, button?.closest("[data-question]"), tools]) place?.scrollIntoView({ block: "nearest" });
   }
 
   /* ---------- changing ---------- */
 
   /** Makes the changes, picks what is new, and says what has happened. A new question waits for its words. */
-  function make({ edits, id }: Made, words: string): void {
+  function make({ edits, id }: Action, words: string): void {
     const isNameless = doc.value?.kind === "form" && edits.some(edit => edit.do === "add" && "type" in edit.value && !edit.value.label);
     draft.make(edits);
     pick(id);

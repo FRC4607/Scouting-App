@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fingersOn, middleOf, scrollFrom, tap } from "../help/hands.ts";
+import { fingersOn, middleOf, pressByVoice, scrollFrom, tap } from "../help/hands.ts";
 import { answersOf, LAPTOP, PHONE, turnPage, useGallery } from "../help/widgets/stage.ts";
 
 const { open, openForm, stored, example, button } = useGallery();
@@ -50,6 +50,23 @@ test("a counter counts once for a press with the mouse, the keyboard and a scree
   await press(MORE).press("Space");
   await press(MORE).evaluate((element: HTMLElement) => element.click());
   assert.equal(await countOf(JUMP), 16);
+});
+
+test("a screen reader that presses like a mouse counts once: on a big button, on a small one, and at the check before saving", async () => {
+  const page = await openForm("every", {}, LAPTOP);
+  await pressByVoice(button("Big count, add one"));
+  await turnPage(page, "Next: Small");
+  for (const name of ["One more, Big count", "One more, Small count", "+5, Small count", "One less, Small count"])
+    await pressByVoice(button(name));
+  const seen = await stored();
+  assert.deepEqual([seen.q_counter_big_count, seen.q_counter_small_count], [2, 5]);
+});
+
+test("when the page moves under a finger, the click that comes down on another button counts nothing", async () => {
+  await open("", PHONE);
+  await tap(press(MORE));
+  await press(FIVE).dispatchEvent("click", { detail: 1 });
+  assert.equal(await countOf(JUMP), 13);
 });
 
 test("a mouse that is only let go over a counter does not count", async () => {

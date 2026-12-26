@@ -24,7 +24,7 @@
     {
       "id": "t_6d11dfd33204",
       "type": "trend",
-      "label": "",
+      "label": "Teleop cycles by match",
       "width": "full",
       "set": {
         "question": "q_c7dba2f1fc3d"

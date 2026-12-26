@@ -1,7 +1,8 @@
 // Is this a form, a result page or a look at all? What comes from a file can be anything,
 // and the rules in check.ts expect that at least the shape is right.
+import type { Edit } from "./draft.ts";
 import { clean, isObject } from "./text.ts";
-import type { Doc } from "./types.ts";
+import type { Doc, Item } from "./types.ts";
 
 type Test = (x: unknown) => boolean;
 /** One entry for each part. A question mark at the end of the name: it may be missing. A list in brackets: any number of these. */
@@ -9,19 +10,24 @@ interface Shape {
   [name: string]: Test | [Shape];
 }
 
-const text: Test = x => typeof x === "string";
+// Far more than the boxes of the editor take. What is too long for them is said by check.ts, and this only keeps out what nobody has typed.
+const text: Test = x => typeof x === "string" && x.length <= 2000;
+const picture: Test = x => typeof x === "string" && x.length <= 200_000;
 const number: Test = x => typeof x === "number" && Number.isFinite(x);
 const flag: Test = x => typeof x === "boolean";
+/** What a setting can hold. The words about it are put together from that, and with anything else no admin could open Setup or the editor. */
+const setting: Test = x => x === null || text(x) || number(x) || flag(x) || (Array.isArray(x) && x.every(text));
+const settings: Test = x => isObject(x) && Object.values(x).every(setting);
 
 const ITEM: Shape = {
-  "id": text, "type": text, "label": text, "width": text, "set": isObject,
+  "id": text, "type": text, "label": text, "width": text, "set": settings,
   "help?": text, "required?": flag, "column?": text, "options?": [{ id: text, label: text }],
 };
 const SHAPES: Record<Doc["kind"], Shape> = {
   form: { kind: text, title: text, about: text, pages: [{ "id": text, "title": text, "big?": flag, "items": [ITEM] }] },
   page: { kind: text, title: text, about: text, items: [ITEM] },
   look: {
-    kind: text, app: text, logo: text, preset: text, ground: text, panel: text, ink: text, soft: text, line: text, accent: text,
+    kind: text, app: text, logo: picture, preset: text, ground: text, panel: text, ink: text, soft: text, line: text, accent: text,
     radius: number, size: text, edge: number,
   },
 };
@@ -47,13 +53,22 @@ function misfit(x: unknown, shape: Shape, at = ""): string | null {
   return null;
 }
 
+const MOST = 600; // pages, questions and options together, more than twice as many as in the longest form anybody has made
+
 /** The document, or a sentence that says why this is none. */
 export function readDoc(x: unknown): Doc | string {
   const kind = isObject(x) ? x.kind : null;
   if (kind !== "form" && kind !== "page" && kind !== "look") return "This is not a form, a result screen or a look";
   const place = misfit(x, SHAPES[kind]);
-  return place ? "This part of the file is missing, wrong or unknown: " + place.replace(/, $/, "") : clean(x as unknown as Doc);
+  if (place) return "This part of the file is missing, wrong or unknown: " + place.replace(/, $/, "");
+  const doc = clean(x as unknown as Doc), pages = doc.kind === "form" ? doc.pages : [], items = doc.kind === "page" ? doc.items : pages.flatMap(page => page.items);
+  const parts = pages.length + items.length + items.flatMap(({ options = [] }) => options).length;
+  return parts > MOST ? "This has " + parts + " pages, questions and options, and more than " + MOST + " do not work" : doc;
 }
+
+/** False for a change that brings what no setting can hold. The server refuses it now, but a draft can have one from before. */
+export const isSound = (edit: Edit): boolean =>
+  (edit.do === "set" ? !edit.key.startsWith("set.") || setting(edit.to) : edit.do !== "add" || settings((edit.value as Item | null)?.set ?? {}));
 
 /** What it is called in the lists of an admin. */
 export const titleOf = (doc: Doc): string => (doc.kind === "look" ? "Look" : doc.title);

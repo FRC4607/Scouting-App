@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // All reports of an event, for admins: to find a wrong one, to see which ones need a look, and to move those that lie in the wrong event.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { cell } from "../../shared/answers.ts";
 import type { ReportLine } from "../../shared/api.ts";
-import { matchName, seatName, sideOf } from "../../shared/schedule.ts";
+import { beganAt, matchName, seatName, sideOf } from "../../shared/schedule.ts";
 import { count, list } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
 import { noEvent, teamName, titleOf } from "../common/lookup.ts";
@@ -10,9 +11,11 @@ import { rest } from "../common/rest.ts";
 import { say, sentenceOf } from "../common/said.ts";
 import ScreenHead from "../common/ScreenHead.vue";
 import { keepFresh, now, status } from "../common/status.ts";
-import { dateOf, moment } from "../common/times.ts";
+import { moment } from "../common/times.ts";
+import { tryAgain } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle, matchForm } from "../phone/bundle.ts";
+import { refreshResults, results } from "../results/data.ts";
 import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
 import { newFix, sendFix } from "./correct.ts";
@@ -29,6 +32,7 @@ const trouble = ref(""); // why there is nothing newer
 async function load() {
   const from = event.value;
   if (!from) return;
+  void refreshResults(); // the answers in the lines
   try {
     const { reply } = await call<ReportLine[]>("GET", "/api/admin/reports?event=" + encodeURIComponent(from));
     if (from === event.value) Object.assign(view, { lines: reply, from });
@@ -46,7 +50,10 @@ const FIRST = 50; // lines; a phone needs seconds to draw 500 of them
 const PICKS: [only: typeof view.only, words: string, is: (line: ReportLine) => boolean][] = [
   ["look", "Needs a look", needsLook], ["out", "Left out", line => !line.counted],
 ];
-if (location.hash === "#look") view.only = "look"; // Setup has counted them
+// Setup has counted those that need a look, or those in another event. Whoever comes back from a report has picked something since.
+const wanted = view.opened ? "" : location.hash.slice(1);
+if (wanted === "look") view.only = wanted;
+else if (wanted && wanted !== active.value?.key) view.event = wanted;
 
 const lines = computed(() => {
   const forms = [...(bundle.value?.designs ?? []), ...(bundle.value?.away ?? [])], all = view.from === event.value ? view.lines : [];
@@ -64,6 +71,19 @@ const says = computed(() => {
   if (!found.value.length) return view.typed.trim() ? "Nothing fits." : "There is none any more.";
   return (found.value.length < lines.value.length ? found.value.length + " of " : "") + count(lines.value.length, "report");
 });
+
+/** The first answers of a report, so that a wrong number is seen at once. Only what counts in the active event is on this device. */
+const rows = computed(() => new Map(results.value.rows.map(row => [row.id, row])));
+function answersOf({ id, form, outcome }: ReportLine): { label: string; says: string }[] {
+  const row = outcome === "played" && rows.value.get(id);
+  const first = results.value.questions.filter(q => q.form === form && ["number", "yesno", "choice"].includes(q.kind)).slice(0, 3);
+  return row ? first.map(q => ({ label: q.label, says: cell(row.answers[q.id], q) })) : [];
+}
+
+/** With a finger the key for searching closes the keyboard, which lies over what was found. */
+function closeKeyboard(event: KeyboardEvent) {
+  if (matchMedia("(pointer: coarse)").matches) (event.target as HTMLElement).blur();
+}
 
 /** The button goes away with the tap, so the keyboard goes on at the first line that was not there before. */
 async function showAll() {
@@ -88,12 +108,12 @@ onBeforeUnmount(() => {
 /** Saved since the active event has begun, and yet in another one: nobody had chosen the event in the morning. They are the newest ones. */
 const strays = computed(() => {
   const now = active.value, isWrong = now && !now.practice && now.key !== event.value;
-  return isWrong ? found.value.filter(({ savedAt }) => Date.parse(savedAt) >= dateOf(now.starts).getTime()) : [];
+  return isWrong ? found.value.filter(({ savedAt }) => Date.parse(savedAt) >= beganAt(now)) : [];
 });
 async function move() {
   const { key, name } = active.value!, those = strays.value;
   try {
-    for (const { id } of those) await sendFix(newFix(id, "event", key, event.value));
+    for (const { id, savedIn } of those) await sendFix(newFix(id, "event", key, savedIn));
   } finally {
     await load(); // when the signal was lost halfway, the rest is still offered
   }
@@ -120,7 +140,10 @@ async function move() {
         <label class="labeled">
           Find
           <span class="field">
-            <input v-model="view.typed" type="search" placeholder="Team, scout or match" autocomplete="off" enterkeyhint="search">
+            <input
+              v-model="view.typed" type="search" placeholder="Team, scout or match" autocomplete="off" enterkeyhint="search"
+              @keydown.enter="closeKeyboard"
+            >
           </span>
         </label>
         <div class="keys">
@@ -148,7 +171,7 @@ async function move() {
 
       <div v-if="trouble" class="keys">
         <p>{{ trouble }}</p>
-        <button type="button" class="key" @click="load">Try again</button>
+        <button type="button" class="key" @click="tryAgain(load)">Try again</button>
       </div>
       <p role="status">{{ says }}</p>
       <ul v-if="shown.length" class="card rows">
@@ -163,6 +186,9 @@ async function move() {
               </span>
             </span>
             <span class="who">{{ line.scout }} <small>{{ moment(line.savedAt, now) }}</small></span>
+            <small class="answers">
+              <span v-for="({ label, says }, n) in answersOf(line)" :key="n">{{ label }} <b>{{ says }}</b></span>
+            </small>
             <small class="marks"><Icon v-if="needsLook(line)" name="alert" :size="16" /><span>{{ marksOf(line, lines) }}</span></small>
           </a>
         </li>
@@ -186,6 +212,9 @@ a { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height
 .what b { flex: none; min-width: 2.2em; } /* so that the seats stand below each other */
 .name { flex: 1 1 60px; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; }
 .who { flex: 1 1 210px; min-width: 0; }
-.marks { flex: 2 1 320px; min-width: 0; display: flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600; }
+.answers { flex: 2 1 420px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; }
+.answers b { color: var(--ink); }
+.marks { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 600; }
 .marks .icon { flex: none; color: var(--wrong); }
+@media (max-width: 639px) { .answers { display: none; } } /* a line on a phone is full already */
 </style>

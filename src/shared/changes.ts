@@ -1,4 +1,5 @@
 // What a publish would do, in sentences, and which new words need an answer from a person first.
+import { widgets } from "../widgets/index.ts";
 import type { Effect } from "../widgets/widget.ts";
 import { itemsOf, kindOf, nameOf, settingsOf } from "./form.ts";
 import { canonical, count } from "./text.ts";
@@ -23,26 +24,28 @@ export interface Reworded {
 /** Number of saved answers, by question id or by "question/option". */
 type Saved = Readonly<Record<string, number>>;
 
-/** "3 saved answers", or with a verb "1 saved answer stays" */
-const answers = (n: number, verb = "") => count(n, "saved answer") + (verb && " " + verb + (n === 1 ? "s" : ""));
+/** Below everything that only changes what people see. */
+const UNTOUCHED = "Saved answers stay as they are.";
 const same = (a: unknown, b: unknown) => canonical(a ?? "") === canonical(b ?? "");
 type WithId = Pick<Option, "id">;
 /** What both lists have, in the order of the first one. */
 const inBoth = (a: WithId[], b: WithId[]) => a.filter(o => b.some(x => x.id === o.id)).map(o => o.id).join();
 
-/** "in", "1 Weak, 5 Strong, No defense" */
-const ends = (set: Record<string, any>) =>
-  [set.unit, set.low && "1 " + set.low, set.high && "5 " + set.high, set.extra].filter(Boolean).join(", ") || "nothing added";
+/** All words of a question besides its label: "in", or "1 is Weak, 5 is Strong, No defense". */
+const ends = (type: string, set: Record<string, any>) => (widgets.get(type)?.settings ?? [])
+  .flatMap(({ id, effect, says }) => (effect === "words" && set[id] ? says?.(set[id], set) ?? set[id] : [])).join(", ") || "nothing added";
 
 export function reworded(next: FormDoc, asked: Asked[], saved: Saved = {}): Reworded[] {
   const out: Reworded[] = [];
   for (const item of itemsOf(next)) {
     const old = asked.find(a => a.id === item.id);
     if (!old) continue;
-    const now = settingsOf(item, "words"), changed = !same(now, old.words);
+    // An extra button that was taken off has left answers behind. When it comes back with other words, those answers would get them.
+    const now = settingsOf(item, "words"), was = { ...old.words, ...(now.extra && old.extra && { extra: old.extra }) };
+    const changed = !same(now, was);
     if (changed || item.label !== old.label) {
-      const more = (words: Record<string, any>) => (changed ? " (" + ends(words) + ")" : "");
-      out.push({ key: item.id, option: false, was: old.label + more(old.words), now: item.label + more(now), answers: saved[item.id] ?? 0 });
+      const more = (words: Record<string, any>) => (changed ? " (" + ends(item.type, { ...settingsOf(item), ...words }) + ")" : "");
+      out.push({ key: item.id, option: false, was: old.label + more(was), now: item.label + more(now), answers: saved[item.id] ?? 0 });
     }
     for (const o of item.options ?? []) {
       const was = old.options.find(x => x.id === o.id), key = item.id + "/" + o.id;
@@ -59,7 +62,7 @@ export function reworded(next: FormDoc, asked: Asked[], saved: Saved = {}): Rewo
 export function changesOf(live: Doc | null, next: Doc, asked: Asked[], saved: Saved): Change[] {
   if (next.kind === "form") return formChanges(live as FormDoc | null, next, asked, saved);
   return (next.kind === "page" ? pageChanges(live as PageDoc | null, next, asked) : lookChanges(live as LookDoc | null, next))
-    .map(([what, about]) => ({ what, about, data: "Screens only." }));
+    .map(([what, about]) => ({ what, about, data: UNTOUCHED }));
 }
 
 /* ---------- result screens and the look ---------- */
@@ -97,9 +100,12 @@ function lookChanges(live: LookDoc | null, next: LookDoc): Line[] {
 /* ---------- forms ---------- */
 
 function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved: Saved): Change[] {
-  if (!live) return [{ what: "First version", about: next.title, data: "It has no answers yet." }];
+  // A form that a phone has brought back after a restored backup has none that is live, and yet there can be reports.
+  if (!live) return [{ what: "First version", about: next.title, data: Object.keys(saved).length ? "Its saved answers line up again." : "It has no answers yet." }];
   const out: Change[] = [], add = (what: string, about: string, data: string) => out.push({ what, about, data });
-  const kept = (id: string, verb = "") => answers(saved[id] ?? 0, verb);
+  /** "3 saved answers". When none are here, phones can still hold some, so no number is named. */
+  const kept = (id: string) => (saved[id] ? count(saved[id], "saved answer") : "answers");
+  const its = (id: string, verb: string, more: string) => (saved[id] ? "Its " + kept(id) + " " + verb + (saved[id] === 1 ? "s " : " ") + more : "It has no answers yet.");
   const before = placed(live), after = placed(next);
   const untapped = (item: Item, was: FormPage, now: FormPage) =>
     kindOf(item) !== "yesno" || !was.big === !now.big ? "Layout only."
@@ -110,7 +116,7 @@ function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved:
     const old = before.get(id), question = kindOf(item) !== null;
     if (!old) {
       add("Added", item.label, !question ? "Shown on screen. Stores nothing."
-        : asked.some(a => a.id === id) ? "Back in the form. Its " + kept(id, "line") + " up again."
+        : asked.some(a => a.id === id) ? "Back in the form. " + its(id, "line", "up again.")
         : "A new column, " + item.column + ". Reports saved before this show it as not asked.");
       continue;
     }
@@ -124,8 +130,8 @@ function formChanges(live: FormDoc | null, next: FormDoc, asked: Asked[], saved:
   }
   for (const [id, { item }] of before) {
     if (after.has(id)) continue;
-    if (kindOf(item) === null) add("Retired", item.label, "Taken off the page.");
-    else out.push({ what: "Retired", about: item.label, data: "No longer asked. Its " + kept(id, "stay") + " in the data.", retired: id });
+    if (kindOf(item) === null) add("Removed", item.label, UNTOUCHED);
+    else out.push({ what: "Retired", about: item.label, data: "No longer asked. " + its(id, "stay", "in the data."), retired: id });
   }
   for (const page of next.pages) {
     const old = live.pages.find(p => p.id === page.id);
@@ -160,7 +166,8 @@ function optionChanges(was: Item, now: Item, add: Add, old: Asked | undefined) {
 
 function settingChanges(was: Item, now: Item, add: Add, kept: string) {
   const changed = (effect: Effect) => !same(settingsOf(was, effect), settingsOf(now, effect));
-  if (changed("words")) add("Changed words", now.label + " (" + ends(now.set) + ")", "Same column, with its " + kept + ".");
+  const words = " (" + ends(now.type, settingsOf(now)) + ")";
+  if (changed("words")) add("Changed words", now.label + words, "Same column, with its " + kept + ".");
   if (changed("new")) add("Changed settings", now.label, "New reports only.");
-  if (changed("look") || (was.help ?? "") !== (now.help ?? "")) add("Changed how it looks", now.label, "Screens only.");
+  if (changed("look") || (was.help ?? "") !== (now.help ?? "")) add("Changed how it looks", now.label, UNTOUCHED);
 }

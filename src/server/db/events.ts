@@ -1,11 +1,11 @@
 // Events. What The Blue Alliance says and what a person typed are kept apart, and what was typed wins.
 import type { Status, TypeEvent } from "../../shared/api.ts";
-import { byPlay } from "../../shared/schedule.ts";
+import { byNumber, byPlay } from "../../shared/schedule.ts";
 import { canonical } from "../../shared/text.ts";
 import type { EventInfo, Match, Team } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import type { Db, Sql } from "./open.ts";
-import { setting } from "./settings.ts";
+import { noteChange, saveSetting, setting } from "./settings.ts";
 
 export interface Loaded {
   name: string;
@@ -29,8 +29,6 @@ interface EventRow {
   typed: Typed | null;
   updated_at: string | null;
 }
-
-const byNumber = (a: Team, b: Team) => Number.parseInt(a.number) - Number.parseInt(b.number) || a.number.localeCompare(b.number);
 
 function infoOf({ key, practice, loaded, typed, updated_at }: EventRow): EventInfo {
   const teams = new Map(loaded?.teams.map(t => [t.number, t])), matches = new Map(loaded?.matches.map(m => [m.key, m]));
@@ -77,6 +75,21 @@ function onlyTyped(given: TypeEvent, loaded: Loaded | null): Typed {
   return typed;
 }
 
+/** When forms, screens, the look, the active event, its teams or who plays in its matches have changed last. */
+export async function lastNews(db: Sql): Promise<string | null> {
+  const [row] = await db.query(`
+    select greatest((select max(at) from app.design_versions where at <= now()), $1::timestamptz) as at`, [await setting(db, "changedAt")]);
+  return row!.at;
+}
+/** The Blue Alliance has other times and scores all day. A phone without signal does well without them, so they are no news. */
+const planOf = (loaded: Loaded | null): string =>
+  canonical(loaded && { ...loaded, matches: loaded.matches.map(({ key, red, blue }) => ({ key, red, blue })) });
+
+/** From now on all phones scout this one. */
+export async function chooseEvent(db: Sql, key: string): Promise<void> {
+  await saveSetting(db, "event", key);
+  await noteChange(db);
+}
 export async function saveTyped(db: Db, given: TypeEvent): Promise<void> {
   await db.tx(async tx => {
     await tx.query("insert into app.events (key) values ($1) on conflict (key) do nothing", [given.key]);
@@ -87,6 +100,7 @@ export async function saveTyped(db: Db, given: TypeEvent): Promise<void> {
       refuse(409, "There are reports in this event that were only practice, and they would count. Save it as a new event instead.");
     await tx.query("update app.events set typed = $2, practice = coalesce($3, practice), updated_at = now() where key = $1",
       [given.key, JSON.stringify(onlyTyped(given, row!.loaded)), given.practice ?? null]);
+    if (given.key === (await setting(tx, "event"))) await noteChange(tx);
   });
 }
 
@@ -101,6 +115,7 @@ export async function loadedBefore(db: Sql, key: string): Promise<LoadedBefore> 
 }
 
 export async function saveLoaded(db: Sql, key: string, { loaded, etags }: LoadedBefore): Promise<void> {
+  if (planOf(loaded) !== planOf((await loadedBefore(db, key)).loaded)) await noteChange(db);
   await db.query(`insert into app.events (key, loaded, etags, updated_at) values ($1, $2, $3, now())
     on conflict (key) do update set loaded = excluded.loaded, etags = excluded.etags, updated_at = now()`,
     [key, JSON.stringify(loaded), JSON.stringify(etags)]);

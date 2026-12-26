@@ -1,8 +1,10 @@
 <script setup lang="ts">
-// The event at a glance: a square for every report, above them how many are missing and why, and below them what is known about one.
+// The event at a glance: a square for every report, above them how many are missing and why, and below them what is known about one, or the
+// six robots of a match.
 import { computed, inject, nextTick, useTemplateRef, watch } from "vue";
 import { placeOf, STATES } from "../../app/results/board.ts";
-import { ON_PAGE, stays } from "../../app/results/onPage.ts";
+import MatchRobots from "../../app/results/MatchRobots.vue";
+import { ON_PAGE, stays, SWIPE } from "../../app/results/onPage.ts";
 import Squares from "../../app/results/Squares.vue";
 import Where from "../../app/results/Where.vue";
 import { Icon } from "../../app/style/icons.ts";
@@ -18,6 +20,7 @@ const counts = computed(() => (Object.keys(STATES) as State[]).filter(state => s
   .map(state => ({ ...STATES[state], n: all.value.filter(cell => cell.state === state).length })).filter(({ n }) => n));
 
 const picked = stays(item.id, ""), shown = computed(() => all.value.find(cell => placeOf(cell) === picked.value));
+const match = computed(() => onPage.coverage?.matches.find(({ key }) => key === picked.value));
 /** On a phone it can lie below the edge of the screen. */
 const said = useTemplateRef("said");
 watch(picked, async () => {
@@ -41,7 +44,8 @@ watch(picked, async () => {
       <Squares v-model="picked" :coverage="onPage.coverage!" />
       <div ref="said" role="status">
         <Where v-if="shown" :cells="[shown]" />
-        <small v-else>Tap a square to see who has the report, and swipe for other matches.</small>
+        <MatchRobots v-else-if="match" :match="match" />
+        <small v-else>Tap a match for its six robots, or a square for one report. {{ SWIPE }} for other matches.</small>
       </div>
     </template>
   </div>

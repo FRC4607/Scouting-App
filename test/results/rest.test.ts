@@ -33,7 +33,7 @@ const showing = (id: string) => (doc: PageDoc): PageDoc =>
 test("a question without a tile stands there with what the reports say, and a form nobody has filled in about this team takes one line", async () => {
   const page = await openTeam("9974"), [title, defense, ...others] = await lines(page, LINES);
   assert.equal(title, "Match");
-  assert.match(defense!, /^Defense rank [\d., ]+(Early, )?\d( of \d)? match(es)?, 5 is Best$/);
+  assert.match(defense!, /^Defense rank [\d., ]+\d( of \d)? match(es)?, 5 is Best$/);
   assert.deepEqual(others, ["Pit: No report yet", "Ranking: No report yet"]);
   await send(here, { red: { 9974: { place: 1 } } }, { match: "qm7" }, "ranking");
   await lookAtServer(page);
@@ -63,7 +63,7 @@ test("a new question shows up by itself, and one that gets a tile of its own lea
   await publishNow(here, "match", asking(fouls));
   for (const match of ["qm7", "qm8", "qm9"]) await send(here, { fouls: 2 }, { match, seat: "red1", team: "9974" });
   const page = await openTeam("9974");
-  assert.ok((await lines(page, LINES)).includes("Fouls 2.0 Early, 3 matches"));
+  assert.ok((await lines(page, LINES)).includes("Fouls 2.0 Average of only 3 matches so far"));
   await publishNow(here, "team", showing(fouls.id));
   await page.reload();
   await page.getByRole("group", { name: "Fouls" }).waitFor();

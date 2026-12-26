@@ -1,5 +1,5 @@
 // What Setup and the editor do in the same way: one thing a person asked for, a new place for the keyboard, a file to take along.
-import { nextTick, ref, type Ref } from "vue";
+import { nextTick, onUnmounted, ref, watch, type Ref } from "vue";
 import { sentenceOf } from "./said.ts";
 
 /** What came of it, for the person. Outcome.vue shows it beside the button. */
@@ -48,6 +48,11 @@ export async function focusOn(place: () => HTMLElement | null | undefined): Prom
   await nextTick();
   place()?.focus();
 }
+/** For the button Try again. It is gone when that has worked, so the focus goes to the title of the screen. */
+export async function tryAgain(load: () => Promise<unknown>): Promise<void> {
+  await load();
+  await focusOn(() => (document.activeElement === document.body ? document.querySelector("h1") : null));
+}
 
 /**
  * For what happens when somebody leaves a box. A press on something else has taken the focus away and is still going on. When the page
@@ -61,6 +66,31 @@ export function afterPress(work: () => void): void {
   };
   addEventListener("mouseup", once, { once: true, capture: true }); // it comes after a tap with a finger, too
   setTimeout(once, 300); // the Tab key has moved the focus
+}
+
+/**
+ * People close what lies over a screen with the button of the phone that goes back. So while it is open it has a step of its own in the
+ * history of the browser. Call it in the setup of a component.
+ */
+export function closeWithBack(isOpen: () => boolean, close: () => void): void {
+  let hasStep = false, isLeaving = false; // isLeaving: it was closed in another way, and the browser is still on its way out of that step
+  function adjust(): void {
+    if (isLeaving || isOpen() === hasStep) return;
+    isLeaving = hasStep;
+    if (hasStep) history.back();
+    else history.pushState(null, "");
+    hasStep = true;
+  }
+  function wentBack(): void {
+    if (!hasStep) return;
+    hasStep = false;
+    if (isLeaving) isLeaving = false;
+    else close();
+    adjust(); // it can be open again, or still
+  }
+  watch(isOpen, adjust);
+  addEventListener("popstate", wentBack);
+  onUnmounted(() => removeEventListener("popstate", wentBack));
 }
 
 /** Gives the person a file. */

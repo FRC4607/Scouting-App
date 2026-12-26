@@ -4,7 +4,7 @@
 import { computed, inject } from "vue";
 import { ON_PAGE } from "../../app/results/onPage.ts";
 import TeamLink from "../../app/results/TeamLink.vue";
-import { FEWER, NO_QUESTION, wordsAbove, type Ranked } from "../../shared/results.ts";
+import { FEWER, NO_QUESTION, wordsAbove } from "../../shared/results.ts";
 import type { Item } from "../../shared/types.ts";
 
 const { item } = defineProps<{ item: Item }>();
@@ -15,11 +15,9 @@ const teams = computed(() => {
   if (!question.value) return [];
   const { results, team: own } = onPage, { how, worst, most } = item.set;
   const all = results.ranked(question.value, how, worst && question.value.kind !== "ranking"); // there the lowest is the best anyway
-  // Teams that are equal have the same place. Behind the line for few matches a place would mean nothing.
-  const placeOf = ({ value, isFew }: Ranked) => (isFew ? "" : all.findIndex(other => other.value === value) + 1);
-  const shown = all.filter(({ number }, n) => n < most || number === own).map(team => ({ ...team, place: placeOf(team) }));
+  const shown = all.filter(({ number }, n) => n < most || number === own);
   if (!own || shown.some(({ number }) => number === own)) return shown;
-  return [...shown, { ...results.sum(own, question.value, how), number: own, share: 0, isFew: false, place: "" }]; // it has no number yet
+  return [...shown, { ...results.sum(own, question.value, how), number: own, share: 0, isFew: false, place: 0 }]; // it has no number yet
 });
 const few = computed(() => teams.value.findIndex(({ isFew }) => isFew));
 </script>
@@ -31,7 +29,7 @@ const few = computed(() => teams.value.findIndex(({ isFew }) => isFew));
       <template v-for="({ number, place, value, share, text, note }, n) in teams" :key="number">
         <li v-if="n === few" class="few"><small>{{ FEWER }}</small></li>
         <li :class="{ own: number === onPage.team }" :aria-current="number === onPage.team || undefined">
-          <small class="place">{{ place }}</small>
+          <small class="place">{{ place || "" }}</small>
           <TeamLink :team="number">{{ onPage.results.watched(number).text }}</TeamLink>
           <span class="room">
             <i v-if="value !== null" :style="{ width: 100 * share + '%' }" />
@@ -54,10 +52,10 @@ li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-i
 .place { text-align: end; }
 .team { max-width: 6.5em; }
 .room { line-height: 1.2; }
-i { display: block; min-width: 3px; height: 14px; border-radius: 0 4px 4px 0; background: var(--soft); }
+i { display: block; min-width: 3px; height: 14px; border: 1px solid var(--soft); border-radius: 0 4px 4px 0; background: var(--soft); }
 b { text-align: end; font-variant-numeric: tabular-nums; }
 
-/* The team of this screen: a frame, and the color that its own bars have. */
-.own { border-radius: calc(var(--radius) * .5); background: var(--ground); box-shadow: inset 0 0 0 2px var(--ink); }
-.own i { border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--ink)); background: var(--accent); }
+/* The team of this screen: a frame, and the color that its own bars have. Contrast themes take away colors and shadows, but no lines. */
+.own { border-radius: calc(var(--radius) * .5); background: var(--ground); outline: 2px solid var(--ink); outline-offset: -2px; }
+.own i { border-color: color-mix(in srgb, var(--accent) 55%, var(--ink)); background: var(--accent); }
 </style>

@@ -43,7 +43,10 @@ const name = computed(() => (cells.length > 1 ? "" : onPage.results.teams.find((
       </component>
       <small v-if="says[1]">{{ says[1] }}</small>
       <div v-if="only && (only.state === 'missing' || only.reports.length)" class="keys">
-        <button v-if="only.state === 'missing'" type="button" class="key" @click="fillIn(only)">Fill it in</button>
+        <template v-if="only.state === 'missing'">
+          <button v-if="matchForm" type="button" class="key" @click="fillIn(only)">Fill it in</button>
+          <small v-else>For that, put the match form back on the phones in Setup.</small>
+        </template>
         <a v-for="{ id, scout } in only.reports" :key="id" class="link" :href="'/reports/' + id">Open {{ scout }}’s report</a>
       </div>
     </div>
@@ -57,5 +60,6 @@ b { display: block; text-wrap: balance; } /* no word stands alone in the second 
 .those { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 44px; }
 .one { display: inline-flex; align-items: center; gap: 4px; }
 .name { flex: 1 1 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+.key { margin-top: 8px; }
 summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
 </style>

@@ -1,6 +1,6 @@
 // Every address the app calls, with what it sends and what comes back.
 import type { Sent } from "./draft.ts";
-import type { Answers, Asked, Doc, EventInfo, Fix, FormDoc, Item, Report, Seat, Version } from "./types.ts";
+import type { About, Answers, Asked, Doc, EventInfo, Fix, FormDoc, Item, Report, Seat, Version } from "./types.ts";
 
 /** Errors always come back as JSON with a sentence a person can read. Anything else did not come from our server. */
 export interface ApiError {
@@ -151,6 +151,7 @@ export interface OpenInvite {
   invite: string;
   installation: string;
   name: string;
+  sameName?: boolean; // as in Join
 }
 
 export interface Device {
@@ -182,7 +183,11 @@ export interface Status {
     hasNewer: boolean; // a phone has brought back a version that is newer than the live one
     isAway: boolean; // no phone offers it, also when it was never published
     changes: number; // made in the editor and not published yet
+    draft: { by: string; at: string } | null; // who has made the last one of these, and when
+    about: About | "event" | null; // what one report or one screen is about; null for the look
+    gaps: number; // tiles of a live result screen about a question that no form on the phones asks
   }[];
+  changedAt: string | null; // when forms, screens, the look, the event or its schedule have changed last. A device that was not heard of since then still has the old ones
   aside: { id: number; what: string; why: string; at: string }[]; // uploads nobody has looked at yet, the newest first
   backup: { at: string | null; copiedAt: string | null; problem: string | null } | null; // null in development, which makes none
   tables: { problem: string | null }; // the views for outside tools
@@ -190,6 +195,9 @@ export interface Status {
   links: boolean; // there are links to the tables that work without signing in
   exportKey?: string; // only in the answer to a change that asked for a new one, because the server keeps no copy it could show later
   odd: number; // reports of the active event that a person should look at, see ReportLine
+  strays: { event: string; count: number } | null; // reports that were saved since the active event has begun and lie in this other one, because a phone did not know better
+  canStore: boolean; // false: the server can read but not write, for example because its disk is full
+  room: number | null; // free bytes where the photos lie; null when the server cannot tell
 }
 
 /** POST /api/admin/event loads an event from The Blue Alliance and makes it the active one. */
@@ -251,6 +259,7 @@ export interface Publish {
  * GET /api/admin/designs/:slug: everything the editor needs. With ?version=ID the document is the one of that version.
  */
 export interface DesignFile {
+  id: string;
   slug: string;
   base: string | null; // id of the live version, for Publish.base; null when nothing is live
   doc: Doc; // the live one, or the newest when nothing is live, or the one that was asked for; empty when it was never published
@@ -272,11 +281,14 @@ export interface Made {
  * An empty list only asks what others have changed. The answer is Draft.
  */
 export interface SendEdits {
-  edits: Sent[];
+  edits: Sent[]; // AT_ONCE at most
+  design?: string; // its id. When the short name belongs to another one by now, the answer is 404 and nothing is added
+  known?: string; // id of the last change in the draft as this editor has it
 }
+export const AT_ONCE = 500;
 export interface Draft {
   base: string | null; // as in DesignFile. When it is another one, somebody has published
-  edits: Made[]; // all of them, in the order that counts
+  edits: Made[] | null; // all of them, in the order that counts. null: still the ones that the editor knows
 }
 
 /**
@@ -290,9 +302,13 @@ export interface Named {
   slug: string;
 }
 
-/** PUT /api/admin/designs/:slug takes a form or a result screen off the phones or puts it back. Reports stay, and those that still come are accepted. */
-export interface PutAway {
-  isAway: boolean;
+/**
+ * PUT /api/admin/designs/:slug takes a form or a result screen off the phones or puts it back, or moves it up by one place in its list. Reports
+ * stay, and those that still come are accepted. Start scouting opens the first form about a robot, and Results the first screen about all teams.
+ */
+export interface ChangeDesign {
+  isAway?: boolean;
+  up?: true;
 }
 
 /** GET /api/admin/reports?event=KEY: every report of an event, also those that do not count, the newest first. */
@@ -305,6 +321,7 @@ export interface ReportLine {
   scout: string;
   outcome: Report["outcome"];
   savedAt: string; // by the clock of the server
+  savedIn: string; // key of the event the scout has saved it in, before any correction
   counted: boolean;
   takenBack: boolean; // by its scout
   fixes: number; // so many things about it are corrected now. Whether it counts is one of them
@@ -316,6 +333,7 @@ export interface ReportLine {
 export interface ReportFile {
   sent: Report; // exactly as the scout saved it last
   now: Report; // with every correction
+  savedAt: string; // when the scout has saved it last, by the clock of the server
   version: Version<FormDoc> | null; // the form it was filled in with, or the live one when the server has lost that. null: neither is here
   counted: boolean;
   problems: Record<string, string>; // a sentence for each answer that does not fit, by question id

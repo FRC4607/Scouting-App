@@ -5,8 +5,8 @@ import type { Page } from "playwright-core";
 import { doubleTap } from "../help/hands.ts";
 import { publishNow } from "../help/screens/event.ts";
 import {
-  AUTO, AUTO_ID, BROKE_ID, bumper, COMMENTS_ID, countsOn, DEFENSE_ID, DRIVER_ID, named, open, openForm, press, settled, shows, tap, TELEOP,
-  TELEOP_ID, title, undo,
+  AUTO, AUTO_ID, begin, BROKE_ID, bumper, COMMENTS_ID, countsOn, DEFENSE_ID, DRIVER_ID, named, open, openForm, press, settled, shows, tap,
+  TELEOP, TELEOP_ID, title, undo,
 } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 import { untilStored, untilTyped } from "../help/screens/storage.ts";
@@ -72,6 +72,107 @@ test("Undo takes back the latest change of a count, also one from the last page,
   await undo(page, "Teleop cycles 4");
   await press(page, "Next: Finish");
   assert.match(await countsOn(page), /^Auto cycles Not tapped 0, Teleop cycles 4,/);
+  await end();
+});
+
+/* ---------- the screen stays on ---------- */
+
+interface Locks {
+  asked: number;
+  held: number; // while it is more than 0, the phone keeps its screen on
+  isRefused: boolean;
+  answer: Promise<void>; // of the browser, which can take its time
+}
+/** The Scout screen in a browser whose answers a test can choose. */
+async function beginWithLocks() {
+  const phone = await begin(here);
+  await phone.page.addInitScript(standInForLocks);
+  await phone.page.reload();
+  await settled(phone.page);
+  return phone;
+}
+/** Runs in the page. */
+function standInForLocks(): void {
+  const locks: Locks = { asked: 0, held: 0, isRefused: false, answer: Promise.resolve() };
+  const request = async () => {
+    locks.asked++;
+    await locks.answer;
+    if (locks.isRefused || document.hidden) throw new DOMException("The phone wants to save its battery.", "NotAllowedError");
+    locks.held++;
+    let isHeld = true;
+    const release = async () => { if (isHeld) locks.held--; isHeld = false; };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) void release(); });
+    return { release, get released() { return !isHeld; } };
+  };
+  Object.defineProperty(navigator, "wakeLock", { value: { request } });
+  Object.assign(window, { locks });
+}
+type WithLocks = Window & { locks: Locks };
+/** Waits until the browser was asked so often, and so many locks are held: "2 asked, 1 held". */
+async function locksAre(page: Page, wanted: string, why?: string): Promise<void> {
+  const said = () => page.evaluate(() => {
+    const { asked, held } = (window as unknown as WithLocks).locks;
+    return asked + " asked, " + held + " held";
+  });
+  for (const end = Date.now() + 20_000; Date.now() < end && await said() !== wanted;) await page.waitForTimeout(20);
+  assert.equal(await said(), wanted, why);
+}
+/** Another app comes to the front, or this one again. */
+const putAway = (page: Page, isAway: boolean) => page.evaluate(isAway => {
+  Object.defineProperty(document, "hidden", { configurable: true, value: isAway });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, isAway);
+
+test("the screen stays on while a report is open, also after another app was in front, and may go dark as soon as it is left", async () => {
+  const { page, end } = await beginWithLocks();
+  await locksAre(page, "0 asked, 0 held", "not between two matches");
+  await press(page, /^Q9 /);
+  await tap(page, TELEOP, 3);
+  await locksAre(page, "1 asked, 1 held");
+  await putAway(page, true);
+  await locksAre(page, "1 asked, 0 held");
+  await putAway(page, false);
+  await locksAre(page, "2 asked, 1 held");
+  await press(page, "Next: Finish");
+  await press(page, "Save report");
+  await locksAre(page, "2 asked, 0 held");
+  await press(page, /^My reports/);
+  await press(page, /^Q9 Red 2/);
+  await locksAre(page, "2 asked, 0 held", "nor while somebody only reads");
+  await press(page, "Correct this report");
+  await locksAre(page, "3 asked, 1 held");
+  await press(page, "Back");
+  await locksAre(page, "3 asked, 0 held");
+  await end();
+});
+
+test("a browser that does not keep the screen on is asked again with the next tap, and the scout hears nothing of it", async () => {
+  const { page, end } = await beginWithLocks(), refuse = (isRefused: boolean) =>
+    page.evaluate(isRefused => { (window as unknown as WithLocks).locks.isRefused = isRefused; }, isRefused);
+  await refuse(true);
+  await press(page, /^Q10 /);
+  await tap(page, TELEOP, 2);
+  await undo(page, "Teleop cycles 2");
+  await locksAre(page, "3 asked, 0 held");
+  assert.equal(await page.locator(".said").innerText(), "");
+  await refuse(false);
+  await tap(page, TELEOP, 2);
+  await locksAre(page, "4 asked, 1 held");
+  await end();
+});
+
+test("when the scout has left before the browser answers, the screen does not stay on for the rest of the day", async () => {
+  const { page, end } = await beginWithLocks();
+  const letGo = await page.evaluateHandle(() => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    (window as unknown as WithLocks).locks.answer = promise;
+    return resolve;
+  });
+  await press(page, /^Q9 /);
+  await press(page, "Back");
+  await letGo.evaluate(answer => answer());
+  await page.waitForTimeout(100);
+  await locksAre(page, "1 asked, 0 held");
   await end();
 });
 

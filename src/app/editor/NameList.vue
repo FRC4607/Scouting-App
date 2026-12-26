@@ -2,6 +2,7 @@
 // Names one below the other, to type, to sort and to take out: the pages of a form, the options of a question, the columns of a table.
 // An empty box below them takes the next name, so five options are five words and Enter.
 import { inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { ignoreClicks } from "../common/rest.ts";
 import { afterPress, focusOn } from "../common/work.ts";
 import { Icon } from "../style/icons.ts";
 import { EDITING } from "./editing.ts";
@@ -47,7 +48,16 @@ function moveUp(n: number, event: MouseEvent) {
   emit("up", names[n]!.id);
   void focusOn(() => button);
 }
-watch(() => names.length, async () => {
+/** The next one moves up under the finger, and a double tap must not take off both. */
+function takeOut(n: number) {
+  if (names.length <= least) return;
+  ignoreClicks();
+  emit("remove", names[n]!.id);
+}
+watch(() => names, async (now, before) => {
+  if (now.length === before.length) return;
+  const gone = before.find(({ id }) => !now.some(other => other.id === id));
+  if (gone) said.value = (gone.label.trim() || one) + " is removed";
   await nextTick();
   const { activeElement } = document;
   if (activeElement === document.body) heading.value!.focus(); // the button went away together with its line
@@ -63,7 +73,7 @@ watch(() => names.length, async () => {
         <span v-if="add" class="field">
           <TextBox
             :model-value="label" :data-part="id" :aria-label="one + ' ' + (n + 1)" :aria-invalid="!label.trim()" :maxlength="LONGEST"
-            @update:model-value="emit('rename', id, $event)" @focus="emit('enter', id)"
+            @update:model-value="emit('rename', id, $event)" @click="emit('enter', id)"
           />
         </span>
         <span v-else>{{ label }}</span>
@@ -72,9 +82,9 @@ watch(() => names.length, async () => {
         </button>
         <button
           type="button" class="key" :aria-label="'Remove ' + nameOf(n)" :aria-disabled="names.length <= least"
-          @click="names.length > least && emit('remove', id)"
+          @click="takeOut(n)"
         >
-          <Icon name="x" :size="18" />
+          <Icon name="archive" :size="18" />
         </button>
       </li>
     </ul>

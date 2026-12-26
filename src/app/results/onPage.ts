@@ -10,17 +10,18 @@ export interface OnPage {
   results: Results; // of all reports of the event that count
   team: string | null; // the one the screen is about
   coverage: Coverage | null; // which match reports are in and where the others are. null without an event
-  held: NewResults["held"];
   phones: NewResults["phones"];
   seats: Partial<Record<Seat, string>>; // who watches which robot, by the plan
   isAdmin: boolean;
-  now: number; // ms, by the clock of the server. It goes on while the screen is open
   asOf: number; // ms, when the server said all this. Without signal it stays behind, or every phone would seem silent because this one is
   /** The address of a picture for an <img>, or null when it cannot be had now. */
   picture(id: string): Promise<string | null>;
 }
 /** All of it can change while the screen is open, so a tile reads it inside of computed(). */
 export const ON_PAGE: InjectionKey<OnPage> = Symbol("page");
+
+/** What somebody does to see what lies beside: with a finger, or with a mouse. */
+export const SWIPE = matchMedia("(pointer: coarse)").matches ? "Swipe" : "Scroll";
 
 const stayed = new Map<string, Ref>();
 /**

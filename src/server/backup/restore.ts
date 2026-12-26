@@ -2,13 +2,14 @@
 import { existsSync } from "node:fs";
 import { uuid } from "../../shared/text.ts";
 import { allPhotos } from "../db/photos.ts";
-import { keepPeople, moveAside, moveBack } from "../db/replace.ts";
+import { countLost, keepPeople, moveAside, moveBack } from "../db/replace.ts";
 import { saveSetting, writeLog } from "../db/settings.ts";
 import { hasTables, runSteps } from "../db/steps.ts";
 import { prepareTools, updateViews } from "../db/views.ts";
 import { logProblem } from "../errors.ts";
 import { hasPhoto, makePhotoFolder, photoFile, writeSafely } from "../files.ts";
 import { fingerprint } from "../signin.ts";
+import { firstStart } from "../start.ts";
 import type { BackupParts } from "./backup.ts";
 import { databaseName, isDump, makeDump } from "./dumps.ts";
 import { getFile } from "./webdav.ts";
@@ -18,6 +19,7 @@ interface Restored {
   photosBack: number; // brought back from the second machine
   photosMissing: number; // phones that still have them will be asked
   peopleFromBackup: boolean; // who may come in is as old as the backup too, because this machine knew nobody
+  lost: Awaited<ReturnType<typeof countLost>>; // made since the backup, and only in the file from before
 }
 
 export async function restore(parts: BackupParts, file: string): Promise<Restored> {
@@ -33,6 +35,7 @@ export async function restore(parts: BackupParts, file: string): Promise<Restore
     // First of all a new store id. Phones see by it that they have to compare everything again, and dumps get new names, see dumpName.
     await saveSetting(db, "store", uuid());
     await runSteps(db); // the backup may be older than this release
+    await firstStart(db); // and at once, before a phone hands back a screen of this release: that would never go live by itself
   } catch (e) {
     await moveBack(db);
     await updateViews(db);
@@ -43,10 +46,14 @@ export async function restore(parts: BackupParts, file: string): Promise<Restore
     logProblem("The list of devices is the one from the backup", e);
     return false;
   });
+  const lost = await countLost(db).catch(e => {
+    logProblem("What was made since the backup could not be counted", e);
+    return { fixes: 0, edits: 0 };
+  });
   await prepareTools(db).catch(e => logProblem("The role for outside tools could not be set up", e));
   await writeLog(db, "Command line", "Put back a backup");
   await updateViews(db);
-  return { before, peopleFromBackup: !keptPeople, ...(await bringBackPhotos(parts)) };
+  return { before, peopleFromBackup: !keptPeople, lost, ...(await bringBackPhotos(parts)) };
 }
 
 /** Under a name of its own: it must not take the place of a nightly dump, because that may be the very file that is put back now. */

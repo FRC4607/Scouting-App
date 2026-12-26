@@ -1,5 +1,6 @@
 // Small things the server remembers, and the log of who changed what.
 import type { Seat } from "../../shared/types.ts";
+import { logProblem } from "../errors.ts";
 import type { Sql } from "./open.ts";
 
 export interface BackupState {
@@ -18,6 +19,8 @@ interface Settings {
   sealKey: string; // makes the seal of every version, see sealOf. It is in every backup, because phones bring back what came after it
   teamCode: string; // the one secret admins must be able to read
   event: string; // key of the active event
+  changedAt: string; // when an admin has changed something that phones download, apart from a publish and an event that was loaded or typed
+  checkedAt: string; // when somebody has last seen that the database takes changes
   seats: Partial<Record<Seat, string>>;
   exportKey: string; // fingerprint of the key in links to the tables
   toolsMayEnter: boolean; // the role for outside tools has a password
@@ -33,6 +36,20 @@ export async function setting<K extends keyof Settings>(db: Sql, key: K): Promis
 export async function saveSetting<K extends keyof Settings>(db: Sql, key: K, value: Settings[K] | null): Promise<void> {
   await db.query(`insert into app.settings (key, value) values ($1, $2)
     on conflict (key) do update set value = excluded.value`, [key, JSON.stringify(value)]);
+}
+
+/** Setup says which devices were not heard of since. */
+export const noteChange = (db: Sql): Promise<void> => saveSetting(db, "changedAt", new Date().toISOString());
+
+/** Reading goes on when the disk is full, so only trying tells. */
+export async function canStore(db: Sql): Promise<boolean> {
+  try {
+    await saveSetting(db, "checkedAt", new Date().toISOString());
+    return true;
+  } catch (e) {
+    logProblem("The database takes no changes", e);
+    return false;
+  }
 }
 
 /** One line for each thing somebody may ask about later. */

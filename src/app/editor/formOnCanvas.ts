@@ -8,6 +8,7 @@ import type { Answer, Answers, FormDoc, Item } from "../../shared/types.ts";
 import { teamName } from "../common/lookup.ts";
 import { AROUND } from "../form/around.ts";
 import { bundle } from "../phone/bundle.ts";
+import { freshlyUntapped } from "../phone/states.ts";
 import { placeholderOf } from "./parts.ts";
 
 /** doc: null while something else than a form is open. */
@@ -34,7 +35,8 @@ export function useForm(doc: () => FormDoc | null, openPage: Ref<string | null>,
   const given = ref<Answers>({}), taps = ref<[question: string, before: Answer][]>([]);
   const answers = computed((): Answers => (form.value ? { ...startAnswers(form.value), ...given.value } : {}));
   const bigOnes = computed(() => (form.value?.pages ?? []).flatMap(({ big, items }) => (big ? items.map(({ id }) => id) : [])));
-  const untapped = computed(() => bigOnes.value.filter(id => !taps.value.some(([tapped]) => tapped === id)));
+  const untapped = computed(() => (form.value ? freshlyUntapped(form.value) : [])
+    .filter(id => bigOnes.value.includes(id) && !taps.value.some(([tapped]) => tapped === id)));
 
   function answer(question: string, value: Answer): void {
     if (bigOnes.value.includes(question)) taps.value.push([question, answers.value[question] ?? null]); // for Undo, below the big buttons

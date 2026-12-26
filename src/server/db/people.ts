@@ -53,13 +53,19 @@ export async function makeInvite(db: Sql, name: string): Promise<string> {
 export const inviteLink = async (db: Sql, publicUrl: string, name: string): Promise<string> =>
   publicUrl + "/open#" + (await makeInvite(db, name));
 
-/** Works once. Only the phone that opened it may ask again, in case the answer got lost. null when the link is used, too old or wrong. */
-export async function openInvite(db: Db, invite: string, installation: string, name: string): Promise<Joined | null> {
+/**
+ * Works once. Only the phone that opened it may ask again, in case the answer got lost. null when the link is used, too old or wrong.
+ * "taken" when another device has this name already and nobody has said that this is fine.
+ */
+export async function openInvite(
+  db: Db, invite: string, { installation, name }: Pick<Me, "installation" | "name">, isFine: boolean,
+): Promise<Joined | "taken" | null> {
   const [id, given] = invite.split("."), secret = makeSecret();
   return db.tx(async tx => {
     const [link] = await tx.query("select invite, installation from app.devices where id = $1 and invite_ends > now() for update", [id]);
     if (!link?.invite || !sameText(link.invite, fingerprint(given ?? ""))) return null;
     if (link.installation && link.installation !== installation) return null;
+    if (!isFine && (await isNameTaken(tx, name, installation))) return "taken";
     // The phone may have joined as a scout before. It has only one place in the list.
     await tx.query("delete from app.devices where installation = $1 and id <> $2", [installation, id]);
     const [d] = await tx.query(`
@@ -70,11 +76,13 @@ export async function openInvite(db: Db, invite: string, installation: string, n
   });
 }
 
+const MOST = 500; // things on one phone that the others hear of. A scout who has watched every match and all pits has half as many
+
 /** What a phone said about itself at its last contact. */
 export async function sawDevice(
   db: Sql, id: string, hello: Pick<Hello, "app" | "name" | "reports" | "begun">, waiting: number,
 ): Promise<void> {
-  const holds = [...hello.reports, ...hello.begun.map(one => ({ ...one, begun: true }))];
+  const holds = [...hello.reports, ...hello.begun.map(one => ({ ...one, begun: true }))].slice(0, MOST);
   await db.query("update app.devices set seen_at = now(), app = $2, name = $3, waiting = $4, holds = $5, unfinished = $6 where id = $1",
     [id, hello.app, hello.name, waiting, JSON.stringify(holds), hello.begun.length]);
 }

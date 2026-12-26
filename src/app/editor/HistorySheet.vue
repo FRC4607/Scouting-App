@@ -1,81 +1,114 @@
 <script setup lang="ts">
 // All versions, with a way back to each of them, and the draft as a file. All of it only changes the draft, so Undo takes it back,
 // and nothing is live before somebody publishes.
-import { computed, inject, onMounted, shallowRef } from "vue";
+import { computed, inject, onMounted, shallowRef, useTemplateRef } from "vue";
 import type { DesignFile } from "../../shared/api.ts";
+import { NAMES } from "../../shared/check.ts";
 import { readDoc } from "../../shared/doc.ts";
-import { editsTo, type Edit } from "../../shared/draft.ts";
+import { editsTo, partIn, replay, type Edit } from "../../shared/draft.ts";
+import { itemsOf, nameOf } from "../../shared/form.ts";
 import { fileText, readFormFile } from "../../shared/formfile.ts";
-import { count } from "../../shared/text.ts";
+import { canonical, count, list } from "../../shared/text.ts";
 import type { Doc } from "../../shared/types.ts";
+import { widgets } from "../../widgets/index.ts";
 import Ask from "../common/Ask.vue";
 import Confirm from "../common/Confirm.vue";
 import Outcome from "../common/Outcome.vue";
+import { afterRest } from "../common/rest.ts";
 import { say } from "../common/said.ts";
 import Sheet from "../common/Sheet.vue";
 import { load as loadStatus, now } from "../common/status.ts";
 import { moment } from "../common/times.ts";
-import { saveFile, useWork } from "../common/work.ts";
-import { call, Failed } from "../phone/api.ts";
+import { focusOn, saveFile, useWork } from "../common/work.ts";
+import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
-import { EDITING } from "./editing.ts";
+import { isGone } from "./drawer.ts";
+import { broughtBack, EDITING } from "./editing.ts";
 import PickFile from "./PickFile.vue";
 import { workIn } from "./whose.ts";
 
 const emit = defineEmits<{ close: [] }>();
-const { draft } = inject(EDITING)!, { file } = draft, doc = computed(() => draft.doc.value!);
+const { draft, questions } = inject(EDITING)!, { file } = draft, doc = computed(() => draft.doc.value!);
 const { busy, outcome, run } = useWork();
-onMounted(() => { void Promise.allSettled([draft.save(), loadStatus()]); }); // so that it counts what others have changed just now, and knows what day it is
+// So that it shows what others have changed and published just now, and knows what day it is.
+onMounted(() => { void Promise.allSettled([draft.load(), loadStatus()]); });
 
 type Line = DesignFile["versions"][number];
 const live = computed(() => file.value!.versions.find(({ id }) => id === file.value!.base));
 
+const work = computed(() => workIn(file.value!, bundle.value!.me.name));
 /** What would be lost, in a sentence. Empty when everything is published. */
 const going = computed(() => {
-  const { changes: { length }, theirs, who } = workIn(file.value!, bundle.value!.me.name);
+  const { changes: { length }, theirs, who } = work.value;
   if (!file.value!.versions.length) return "What stands here was never published, and it will go" + (who && ", also what " + who + " did") + ".";
   const whose = theirs && ", " + (theirs < length ? theirs + " of them" : length > 1 ? "all of them" : "and it is") + " by " + who;
   return length ? count(length, "change that is", "changes that are") + " not published will go" + (whose || "") + "." : "";
 });
+const them = computed(() => (work.value.changes.length > 1 ? "them" : "it"));
 
 /* ---------- going back ---------- */
 
+const DRAFT = " Nothing is live before you publish.";
 function bring(edits: Edit[], words: string): void {
   draft.make(edits);
-  say(words + " Nothing is live before you publish.");
   emit("close");
+  afterRest(() => say(words));
 }
 /** null when the server does not know this version. */
 async function docOf(version: string): Promise<Doc | null> {
   const address = "/api/admin/designs/" + draft.slug + "?version=" + encodeURIComponent(version);
   return call<DesignFile>("GET", address).then(({ reply }) => reply.doc, e => {
-    if (e instanceof Failed && e.ours && e.status === 404) return null;
+    if (isGone(e)) return null;
     throw e;
   });
 }
-async function goTo({ id, number }: Line): Promise<void> {
-  const words = id === file.value!.base ? "All changes are gone." : "This is version " + number + " again.";
-  bring(editsTo(doc.value, (await docOf(id))!), words);
+async function goTo({ id: version, number }: Line): Promise<void> {
+  const to = (await docOf(version))!, { id, base } = file.value!, isLive = version === base;
+  if (isLive) broughtBack.delete(id);
+  else broughtBack.set(id, { number, doc: to, live: base });
+  bring(editsTo(doc.value, to), isLive ? "All changes are gone." : "This is version " + number + " again." + DRAFT);
 }
-/** After a restored backup a phone can bring one that is newer than the live one. */
-const wayTo = ({ at, number }: Line) => (live.value && at > live.value.at ? "Go to version " : "Go back to version ") + number;
+/** After a restored backup a phone can bring one that is newer than the live one. The time alone proves nothing, because a clock can be wrong. */
+const wayTo = ({ at, number }: Line) =>
+  (live.value && at > live.value.at && number >= live.value.number ? "Go to version " : "Go back to version ") + number;
 
 /* ---------- files ---------- */
 
-const NAMES: Record<Doc["kind"], string> = { form: "form", page: "result screen", look: "look" };
 const opened = shallowRef<Doc | null>(null); // from a file that would take the place of everything here
+const files = useTemplateRef<HTMLElement>("files");
+function keep(): void {
+  opened.value = null;
+  void focusOn(() => files.value?.querySelector("input"));
+}
 
 const openFile = (picked: File) => run(async () => {
   const { slug, base, doc: content } = readFormFile(new Uint8Array(await picked.arrayBuffer())), next = readDoc(content);
   if (typeof next === "string") throw new Error(next + ".");
   if (next.kind !== doc.value.kind) throw new Error("This is the file of a " + NAMES[next.kind] + ", and here is a " + NAMES[doc.value.kind] + ".");
   if (slug && slug !== draft.slug) throw new Error("This is the file of another " + NAMES[next.kind] + ", called " + slug + ".");
+  const strange = (next.kind === "form" ? itemsOf(next) : next.kind === "page" ? next.items : []).find(({ type }) => !widgets.has(type));
+  if (strange) throw new Error(nameOf(strange, []) + " has the type " + strange.type + ", which this app does not know.");
   const from = base && (await docOf(base)), edits = editsTo(from || doc.value, next);
   if (!edits.length) return "Nothing in this file is different from " + (from ? "the version it was made from." : "what is here.");
   // With the version it was made from, only what was changed in the file comes in. All other changes stay.
-  if (from || !going.value) bring(edits, "The file is in the editor.");
+  if (from || !going.value) take(edits, next);
   else opened.value = next;
 });
+/** What the file adds and the draft has already is as in the file afterwards. What finds no place in the draft is named. */
+function take(edits: Edit[], from: Doc): void {
+  const all = edits.flatMap((edit): Edit[] =>
+    (edit.do === "add" && partIn(doc.value, edit.value.id) ? [{ do: "remove", part: edit.value.id }, edit] : [edit]));
+  const then = replay(doc.value, all), ids = all.map(edit => (edit.do === "add" ? edit.value.id : edit.do === "remove" ? "" : edit.part));
+  const nameIn = (id: string): string => {
+    const { home, part } = partIn(from, id)!;
+    if (home && !partIn(then, home)) return nameIn(home); // all of the question is gone, and not only the option
+    return "title" in part ? part.title : "type" in part ? nameOf(part, questions.value) : part.label;
+  };
+  const lost = list([...new Set(ids.filter(id => id && !partIn(then, id)).map(nameIn))]);
+  if (lost && canonical(then) === canonical(doc.value))
+    throw new Error("Nothing came in. The file is only about " + lost + ", and that is not here any more.");
+  bring(all, "The file is in the editor" + (lost && ", except what it says about " + lost + ". That is not here any more") + "." + DRAFT);
+}
 function saveAs(): void {
   const name = draft.slug + (going.value || !live.value ? "-draft" : "-version-" + live.value.number) + ".json";
   const text = fileText({ slug: draft.slug, base: file.value!.base, doc: doc.value });
@@ -94,17 +127,23 @@ function saveAs(): void {
           <small class="under">{{ version.by }}, {{ moment(version.at, now) }}</small>
         </p>
         <template v-if="version === live">
-          <Ask v-if="going" label="Throw away all changes" yes="Throw them away" no="Keep them" :work="() => goTo(version)">{{ going }}</Ask>
+          <Ask
+            v-if="going" label="Throw away all changes" :yes="'Throw ' + them + ' away'" :no="'Keep ' + them" :work="() => goTo(version)"
+          >
+            {{ going }}
+          </Ask>
         </template>
-        <Ask v-else-if="going" :label="wayTo(version)" :yes="wayTo(version)" no="Keep them" :work="() => goTo(version)">{{ going }}</Ask>
+        <Ask v-else-if="going" :label="wayTo(version)" :yes="wayTo(version)" :no="'Keep ' + them" :work="() => goTo(version)">
+          {{ going }}
+        </Ask>
         <button v-else type="button" class="key" :aria-disabled="busy" @click="run(() => goTo(version))">{{ wayTo(version) }}</button>
       </li>
     </ul>
 
-    <Confirm v-if="opened" yes="Open the file" no="Keep them" :work="async () => bring(editsTo(doc, opened!), 'The file is in the editor.')" @close="opened = null">
+    <Confirm v-if="opened" yes="Open the file" :no="'Keep ' + them" :work="async () => take(editsTo(doc, opened!), opened!)" @close="keep">
       {{ going }}
     </Confirm>
-    <div v-else class="keys files">
+    <div v-else ref="files" class="keys files">
       <small>To keep it somewhere else, or to bring it to another server:</small>
       <button type="button" class="key" @click="saveAs">Save as a file</button>
       <PickFile accept=".json,application/json" @pick="openFile">Open a file</PickFile>

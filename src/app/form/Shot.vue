@@ -1,6 +1,11 @@
+<script lang="ts">
+/** Width by height of every picture that was shown, by its id. So the place for a large one has its shape before the picture is there. */
+const shapes = new Map<string, number>();
+</script>
+
 <script setup lang="ts">
 // One picture of a report. In a form it has a button that takes it out. That asks first, because the picture is gone for good then.
-import { nextTick, onUnmounted, ref, watch } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { online } from "../phone/api.ts";
 import { Icon } from "../style/icons.ts";
 
@@ -13,9 +18,24 @@ const { id, name, picture, canChange = false } = defineProps<{
 const emit = defineEmits<{ remove: [] }>();
 defineSlots<{ default?(): unknown }>(); // what stands there when there is no picture
 
-const address = ref<string | null>(); // undefined while it is looked up, null when there is no picture to show
-const look = async () => { address.value = await picture(id).catch(() => null); };
-void look();
+const address = ref<string | null>(); // undefined until the picture can be drawn, null when there is none to show
+const look = async () => { address.value = await picture(id).then(loaded).catch(() => null); };
+/** An <img> without its picture has no height, and a sheet around it would open, fall shut and open again. */
+async function loaded(address: string | null): Promise<string | null> {
+  if (!address) return null;
+  const image = Object.assign(new Image(), { src: address });
+  await image.decode();
+  shapes.set(id, image.naturalWidth / image.naturalHeight);
+  return address;
+}
+const root = ref<HTMLElement>();
+/** Only when somebody gets there. A browser loads pictures far below the screen as well, and a weak signal is needed for the reports. */
+const observer = new IntersectionObserver(seen => {
+  if (!seen.at(-1)!.isIntersecting) return;
+  observer.disconnect();
+  void look();
+});
+onMounted(() => observer.observe(root.value!));
 
 watch(online, isBack => {
   if (!isBack || address.value !== null) return;
@@ -24,9 +44,11 @@ watch(online, isBack => {
 });
 const AGAIN = 20_000; // ms; another phone may have sent it by now
 const clock = setInterval(() => { if (address.value === null) void look(); }, AGAIN);
-onUnmounted(() => clearInterval(clock));
+onUnmounted(() => {
+  clearInterval(clock);
+  observer.disconnect();
+});
 
-const root = ref<HTMLElement>();
 const asking = ref(false);
 
 /** The button that was pressed is gone then, so the keyboard needs a new place to stand. */
@@ -39,13 +61,13 @@ async function ask(now: boolean) {
 
 <template>
   <figure ref="root" @keydown.esc="asking && ask(false)">
-    <img v-if="address" :src="address" :alt="name" loading="lazy" @error="address = null">
+    <img v-if="address" :src="address" :alt="name">
     <p v-else-if="address === null" class="missing">
       <slot>
         <Icon name="alert" /><span>This photo is not on this phone.</span> <span v-if="canChange" class="to-do">Take it again.</span>
       </slot>
     </p>
-    <div v-else class="blank" />
+    <div v-else class="blank" :style="{ '--shape': shapes.get(id) }" />
     <template v-if="canChange">
       <div v-if="asking" class="question" role="group" aria-label="Remove this photo?">
         <b>Remove this photo?</b>

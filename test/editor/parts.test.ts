@@ -2,14 +2,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  add, bringBack, canTake, changeType, copy, endOf, heirOf, missingFrom, moveBy, newForm, newItem, newPage, optionFrom, optionsGone, placeFor, removePage,
-  showQuestion, startAnew, toPage, whyNotBig, type Made,
+  add, bringBack, canTake, changeType, copy, heirOf, missingFrom, moveBy, newForm, newItem, newPage, optionFrom, optionsGone, placeFor, placeIn, removePage,
+  showQuestion, startAnew, toPage, whyNotBig, type Action,
 } from "../../src/app/editor/parts.ts";
 import { checkDoc } from "../../src/shared/check.ts";
 import { partIn, replay, type Edit } from "../../src/shared/draft.ts";
 import { askedIn, itemsOf } from "../../src/shared/form.ts";
 import type { Question } from "../../src/shared/results.ts";
-import type { FormDoc, Item, Kind, PageDoc, Version } from "../../src/shared/types.ts";
+import type { Doc, FormDoc, Item, Kind, Option, PageDoc, Version } from "../../src/shared/types.ts";
 import { widgets } from "../../src/widgets/index.ts";
 import match from "../../src/server/start/match.json" with { type: "json" };
 
@@ -19,7 +19,7 @@ const [auto, teleop, broke] = big.items as [Item, Item, Item], [driver, defense,
 const question = (id: string, kind: Kind = "number", until: number | null = null) =>
   ({ id, ids: [id], kind, until, label: id, about: "robot" }) as unknown as Question;
 const labels = (doc: FormDoc) => doc.pages.map(page => page.title + ": " + page.items.map(item => item.label || "?").join(", "));
-const after = (made: Made | Edit[], doc = form) => replay(doc, Array.isArray(made) ? made : made.edits) as FormDoc;
+const after = (made: Action | Edit[], doc = form) => replay(doc, Array.isArray(made) ? made : made.edits) as FormDoc;
 
 test("up and down go one place, and nothing happens at the ends", () => {
   assert.deepEqual(labels(after(moveBy(form, teleop.id, -1)))[0], "Match: Teleop cycles, Auto cycles, Broke down?");
@@ -94,17 +94,21 @@ test("a tile that shows another question loses its own words, because they would
   assert.deepEqual(shown(null), ["Comments", {}], "with all comments there is no question whose words it could have");
 });
 
-test("an option that was offered before comes back as the same one, also when somebody types it again", () => {
+test("an option that was offered before comes back as the same one and to its old place, also when somebody types it again", () => {
   const climb: Item = { id: "q_climb", type: "choice", label: "Climb", width: "full", set: {}, options: ["None", "Level 1", "Level 2"].map((label, n) => ({ id: "o_" + n, label })) };
   const first: FormDoc = { kind: "form", title: "Match", about: "robot", pages: [{ ...newPage("Finish"), items: [climb] }] };
   const asked = askedIn([{ number: 1, doc: first } as Version<FormDoc>]), now = replay(first, [{ do: "remove", part: "o_1" }]), item = partIn(now, "q_climb")!.part as Item;
   const gone = optionsGone(item, asked), typed = (label: string) => optionFrom(label, gone);
   assert.deepEqual(gone, [{ id: "o_1", label: "Level 1" }]);
   assert.deepEqual([typed("level 1").id, typed("Level 3").label, optionsGone(climb, asked), optionsGone({ ...climb, id: "q_new" }, asked)], ["o_1", "Level 3", [], []]);
-  const next = replay(now, add(typed("Level 1"), endOf(item)).edits);
-  assert.deepEqual((partIn(next, "q_climb")!.part as Item).options!.map(option => option.label), ["None", "Level 2", "Level 1"]);
-  assert.deepEqual(endOf({ ...climb, options: [] }), { home: "q_climb", after: null });
-  assert.deepEqual((partIn(replay(next, moveBy(next, "o_1", -1)), "q_climb")!.part as Item).options!.map(option => option.id), ["o_0", "o_1", "o_2"], "options are sorted like questions");
+  const after = (label: string) => replay(now, add(typed(label), placeIn(item, typed(label), asked)).edits);
+  const labels = (doc: Doc) => (partIn(doc, "q_climb")!.part as Item).options!.map(option => option.label).join();
+  assert.equal(labels(after("Level 1")), "None,Level 1,Level 2", "a table sorts by this list");
+  assert.equal(labels(after("Level 3")), "None,Level 2,Level 3", "a new one comes last");
+  const [none, one, two] = climb.options!;
+  const back = (option: Option, ...left: Option[]) => placeIn({ ...climb, options: left }, option, asked).after;
+  assert.deepEqual([back(none!, one!, two!), back(two!, none!), back(one!, two!), back(one!)], [null, "o_0", null, null]);
+  assert.equal(labels(replay(now, moveBy(now, "o_2", -1))), "Level 2,None", "options are sorted like questions");
 });
 
 test("a page says why it cannot have big buttons", () => {

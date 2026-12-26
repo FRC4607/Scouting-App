@@ -1,12 +1,13 @@
-// What the reports of an event say about its teams. It depends on the kind of an answer, never on the widget that asked for it.
+// What the reports of an event say about its teams. It depends on the kind of an answer, never on the widget that asked for it. A widget
+// only says how the words of its settings read, such as "5 is Best".
 // Every number says what it stands on, and nothing here may let a robot look better or worse than what scouts have seen.
 import { widgets } from "../widgets/index.ts";
 import { isEmpty, isNA, kinds, WAYS, type Given } from "./answers.ts";
 import type { Design, Row } from "./api.ts";
 import { questionsOf } from "./form.ts";
-import { byPlay } from "./schedule.ts";
+import { byNumber, byPlay } from "./schedule.ts";
 import { count } from "./text.ts";
-import type { About, Asked, EventInfo, FormDoc, PageDoc, Ranking, Team } from "./types.ts";
+import type { About, Asked, EventInfo, FormDoc, Item, PageDoc, Ranking, Team } from "./types.ts";
 
 /** A question of any form, as result tiles pick them. */
 export interface Question extends Asked {
@@ -28,7 +29,7 @@ export interface Told {
 export interface Sum {
   value: number | null; // to sort by; null when there is nothing to sort by
   text: string; // "4.3", or "4, 6" while there are so few that an average would only mislead
-  from: string; // all there is to say about it: "From 8 matches, 5 is Best", or why there is nothing: "Not asked"
+  from: string; // all there is to say about it: "Average of 8 matches, 5 is Best", or why there is nothing: "Not asked"
   /**
    * For a list of teams that has wordsAbove() above it and in each line how often the team was watched. Only what those two do not say,
    * such as "3 of 8 matches", and mostly nothing. So a long table stays quiet, and still no number hides that it stands on less.
@@ -41,6 +42,7 @@ export interface Sum {
 export interface Ranked extends Sum {
   number: string;
   name: string;
+  place: number; // teams that are equal have the same one. 0 when isFew, because there it would mean nothing
   share: number; // 0 to 1, for a bar
   isFew: boolean; // it stands on fewer than three matches, and so behind all others
 }
@@ -60,12 +62,20 @@ export const questionsIn = (designs: Design[]): Question[] => designs.flatMap(({
   if (kind !== "form") return [];
   const { title, about } = live.doc as FormDoc, order = questionsOf(live.doc as FormDoc).map(({ id }) => id);
   const place = (q: Asked) => (order.includes(q.id) ? order.indexOf(q.id) : order.length);
-  const all = asked.toSorted((a, b) => place(a) - place(b)).map((q): Question => ({ ...q, form, title, about, ids: [q.id] }));
-  // A form ranks red and blue apart. For somebody who reads about a team that is one question.
-  const [first, ...others] = all.filter(({ kind }) => kind === "ranking");
-  if (!first || !others.length) return all;
-  const both = { ...first, label: title, ids: [first, ...others].map(({ id }) => id) };
-  return all.filter(q => !others.includes(q)).map(q => (q === first ? both : q));
+  const all = asked.toSorted((a, b) => place(a) - place(b)).map((q): Question => ({ ...q, form, title, about, ids: [q.id] }))
+    .filter(({ kind }) => about !== "match" || kind === "ranking" || kind === "text"); // of a whole match, so of no team
+  // A form ranks red and blue apart. For somebody who reads about a team the first red and the first blue are one question, and the second
+  // ones another. What is no longer asked makes pairs of its own, or old answers would count for a question that means something else now.
+  const rankings = all.filter(({ kind }) => kind === "ranking"), sideOf = ({ fixed, until }: Question) => fixed.side + (until === null);
+  const nthOf = (q: Question) => rankings.filter(other => sideOf(other) === sideOf(q)).indexOf(q);
+  const pairs = [...groups(rankings, q => [q.until === null, nthOf(q)].join()).values()];
+  return all.flatMap(q => {
+    const pair = pairs.find(those => those.includes(q));
+    if (!pair) return q;
+    // The only ranking of a form is called like the form. With several, each has the words of both sides, because red alone would be wrong.
+    const words = pairs.length === 1 && pair.length === 2 ? title : [...new Set(pair.map(({ label }) => label))].join(" / ");
+    return pair[0] === q ? { ...q, label: words, ids: pair.map(({ id }) => id) } : [];
+  });
 });
 
 /** What scouts write during a match. In the pits a text is an answer like all others, such as the name of a drive train. */
@@ -84,6 +94,13 @@ export function shownOn({ items }: PageDoc, questions: Question[]): Set<string> 
   })));
 }
 
+/** Tiles that show only what nobody is asked any more. asked: ids of the questions of all forms that are on the phones. */
+export const tilesWithout = ({ items }: PageDoc, asked: ReadonlySet<string>): Item[] => items.filter(({ type, set }) =>
+  (widgets.get(type)?.settings ?? []).some(({ id, is }) => {
+    const picked = is === "question" || is === "questions" ? [set[id] ?? []].flat() as string[] : [];
+    return picked.length > 0 && !picked.some(question => asked.has(question));
+  }));
+
 /* ---------- small helpers ---------- */
 
 function groups<K, T>(all: T[], keyOf: (one: T) => K): Map<K, T[]> { // Map.groupBy is too new for older iPads
@@ -92,38 +109,45 @@ function groups<K, T>(all: T[], keyOf: (one: T) => K): Map<K, T[]> { // Map.grou
   return out;
 }
 const matches = (n: number) => count(n, "match", "matches");
+/** "1st", "12th", "23rd" */
+const nth = (n: number) => n + ((n % 100 > 10 && n % 100 < 14 ? "" : ["", "st", "nd", "rd"][n % 10]) || "th");
 const listed = (...parts: (string | number | false)[]) => parts.filter(Boolean).join(", ");
 const exact = (x: number) => String(Math.round(x * 100) / 100); // "4", "4.5"
 const isPlayed = (row: Row) => row.outcome === "played";
 const matchesIn = (all: { row: Row }[]) => new Set(all.map(({ row }) => row.match));
-/** Robots only try things in practice matches. As soon as there is a real one, those no longer count. */
-function withoutPractice<T>(all: T[], matchOf: (one: T) => string | null): T[] {
-  const real = all.filter(one => !matchOf(one)?.startsWith("p"));
-  return real.length ? real : all;
-}
+const isReal = (row: Row) => !row.match?.startsWith("p");
+/** The newest first, by the clock of the server. The number of a report also goes up when somebody corrects it, so that comes second. */
+const byTime = (a: Row, b: Row) => b.savedAt.localeCompare(a.savedAt) || b.number - a.number;
 /** How long a bar is. In a ranking 1 is best, and the last place still has a bar. Below 0 there is none. */
 const shareOf = (q: Question, value: Given, most: number) =>
   (q.kind === "ranking" ? (4 - (value as number)) / 3 : most > 0 ? Math.max(0, Number(value)) / most : 0);
-/** By number, and 9980B behind 9980. */
-const byNumber = (a: Team, b: Team) =>
-  (Number.parseInt(a.number) || 0) - (Number.parseInt(b.number) || 0) || a.number.localeCompare(b.number);
 
 /* ---------- in words ---------- */
 
-const FEW = 3, EARLY = 6; // matches. Below the first number an average would mislead, and below the second one it says that it is early
+const FEW = 3, EARLY = 6; // matches. Below the first number an average would mislead, and below the second one it says "only"
 /** The line in a list of teams before those whose number stands on too little. The team itself may have been watched often. */
 export const FEWER = "Fewer than " + FEW + " matches with an answer";
 
-/** Which end is the good one, when the number alone does not tell. */
-export const scaleOf = ({ kind, words }: Question): string => (kind === "ranking" ? "1 is best" : words.high ? "5 is " + words.high : "");
-const wayOf = (how: string) => (how in WAYS ? how : "Average"); // a newer app may know more of them
+/** Which end is the good one, when the number alone does not tell. The settings of a widget know how their words read. */
+export function scaleOf({ kind, type, words, fixed }: Question): string {
+  if (kind === "ranking") return "1 is best";
+  const set = { ...fixed, ...words }, settings = widgets.get(type)?.settings ?? [];
+  return settings.flatMap(({ id, says }) => (says && set[id] ? says(set[id], set) : [])).at(-1) ?? "";
+}
+/** In a ranking 1 is best, so there the highest place is the lowest number. */
+const PLACES: Record<string, [way: string, word: string]> = { Highest: ["Lowest", "Best"], Lowest: ["Highest", "Worst"] };
+/** How a tile counts, and the word for it. A newer app may know more ways than this one. */
+const wayOf = ({ kind }: Question, how: string): [way: string, word: string] =>
+  (kind === "ranking" && PLACES[how]) || (how in WAYS ? [how, how] : ["Average", "Average"]);
 
 /** In a tile that has no question to show. Only the editor draws such a tile, a result screen leaves it out. */
 export const NO_QUESTION = "Pick a question.";
 
 /** Above a list of teams about one question: what holds for all of them, so that no line has to repeat it. */
 export function wordsAbove(q: Question, how = ""): string {
-  const isCounted = q.kind === "number" || q.kind === "ranking", what = q.about === "team" ? q.title : isCounted && wayOf(how);
+  const isCounted = q.kind === "number" || q.kind === "ranking", [, word] = wayOf(q, how);
+  // While there are only one or two matches their numbers stand there as they are. "Per match" is true for them and for an average.
+  const what = q.about === "team" ? q.title : isCounted && (word === "Average" ? "Per match" : word);
   return listed(what, scaleOf(q), q.until !== null && "no longer asked");
 }
 
@@ -137,7 +161,7 @@ const nothing = (why: string): Said => ({ value: null, text: "–", from: why, n
  */
 function inWords(q: Question, all: Told[], how: string, asked: number, seen: number): Said {
   const n = all.length, last = all.at(-1)!, on = (n < asked ? n + " of " : "") + matches(asked), isOne = q.about === "team";
-  const from = isOne ? "From the pits" : n < FEW ? on : (n < EARLY ? "Early, " : "From ") + on;
+  const from = isOne ? "From the pits" : on, soFar = n === asked && n < EARLY ? " so far" : "";
   const note = isOne || (n === asked && n === seen) ? "" : on;
   if (q.kind === "text") return { value: null, text: last.text, from: isOne ? from : "The last of " + n, note };
   if (q.kind === "photos") return { value: null, text: count(all.flatMap(({ value }) => value as string[]).length, "photo"), from, note };
@@ -146,13 +170,17 @@ function inWords(q: Question, all: Told[], how: string, asked: number, seen: num
     const yes = all.filter(({ value }) => value).length, gap = n < asked ? "No answer in " + (asked - n) : "";
     if (isOne) return { value: yes, text: last.text, from, note };
     // Many scouts only tap Yes. So an answer that is missing must not make the rest look like 100 percent.
-    return { value: yes / asked, text: yes + " of " + asked, from: gap || from, note: gap };
+    const words = (asked === 1 ? "match" : "matches") + soFar; // they go on after "1 of 4"
+    return { value: yes / asked, text: yes + " of " + asked, from: listed(words, gap.toLowerCase()), note: gap };
   }
-  const numbers = all.map(({ value }) => value as number), way = wayOf(how), value = WAYS[way]!(numbers), { unit } = q.words;
+  const numbers = all.map(({ value }) => value as number), [way, word] = wayOf(q, how), result = WAYS[way]!(numbers), { unit } = q.words;
   const isExact = isOne || way === "Highest" || way === "Lowest";
-  const text = isExact ? exact(value) : n < FEW ? numbers.map(exact).join(", ") : value.toFixed(1);
-  const isNamed = way !== "Average" && !isOne && (isExact || n >= FEW); // or nobody knows what the number is
-  return { value, text: unit ? text + " " + unit : text, from: isNamed ? way + (n < asked ? ", from " : " of ") + on : from, note };
+  const text = isExact ? exact(result) : n < FEW ? numbers.map(exact).join(", ") : result.toFixed(1).replace("-0.0", "0.0");
+  const isNamed = !isOne && (isExact || n >= FEW); // else the numbers stand there as they are
+  const named = word + (n < asked ? ", from " : " of ") + (n < EARLY ? "only " : "") + on + soFar;
+  // Rounded far behind the point. Else 0.1, 0.1 and 0.4 make more than 0.4, 0.1 and 0.1, and two equal teams would not share their place.
+  const value = Math.round(result * 1e9) / 1e9;
+  return { value, text: unit ? text + " " + unit : text, from: isNamed ? named : from, note };
 }
 
 /** "Level 3" and "5 of 8 matches". Several when they were picked equally often. It sorts by the place in the list of options. */
@@ -205,8 +233,7 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     const kind = q.kind === "ranking" ? "number" : q.kind, { join } = kinds[kind];
     const show = (value: Given) => (kind === "number" ? exact(value as number) : kinds[kind].show(value, q));
     if (q.about === "team") { // somebody has looked again in the pits, so the newest answer counts. Of photos all do
-      const newest = given.toSorted((a, b) => b.row.savedAt.localeCompare(a.row.savedAt) || b.row.number - a.row.number)
-        .map(({ value }) => value);
+      const newest = given.toSorted((a, b) => byTime(a.row, b.row)).map(({ value }) => value);
       const value = q.kind === "photos" ? join(newest) : newest[0]!;
       return newest.length ? [{ match: null, value, text: show(value), share: 1 }] : [];
     }
@@ -226,14 +253,15 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     const share = q.about === "team" ? "" : " in " + extra + " of " + matches(matchesIn(asked).size);
     if (extra) return (q.extra || "No answer possible") + share;
     if (asked.length) return "No answer";
-    const reports = (byTeam.get(team) ?? []).filter(row => row.form === q.form);
+    const reports = (q.about === "team" ? byTeam.get(team) ?? [] : fromMatches(team)).filter(row => row.form === q.form);
     if (!reports.length) return "No report yet";
     return reports.some(isPlayed) ? "Not asked" : "Did not play in " + matches(new Set(reports.map(row => row.match)).size);
   }
 
   function sum(team: string, q: Question, how = "Average"): Sum {
-    const reports = withoutPractice(answersOn(team, q), ({ row }) => row.match), those = tell(reports, q), asked = matchesIn(reports).size;
-    const seen = new Set(fromMatches(team).filter(isPlayed).map(row => row.match)).size;
+    const its = answersOn(team, q), watched = fromMatches(team), isOnlyPractice = ![...watched, ...its.map(({ row }) => row)].some(isReal);
+    const reports = its.filter(({ row }) => isOnlyPractice || isReal(row)), those = tell(reports, q), asked = matchesIn(reports).size;
+    const seen = new Set(watched.filter(isPlayed).map(row => row.match)).size;
     const { value, text, from, note } = those.length ? inWords(q, those, how, asked, seen) : nothing(whyNone(team, q, reports));
     const out = matchesIn(reports.filter(({ isOut }) => isOut)).size, stopped = out && "could not play on in " + out;
     const scale = those.length && scaleOf(q), old = q.until !== null && "no longer asked";
@@ -244,7 +272,14 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     };
   }
 
-  const fromMatches = (team: string) => withoutPractice((byTeam.get(team) ?? []).filter(row => row.match !== null), row => row.match);
+  /**
+   * What was reported about this team in its matches, also that it did not turn up. Robots only try things in practice matches, so those no
+   * longer count as soon as there is a real one.
+   */
+  function fromMatches(team: string): Row[] {
+    const all = (byTeam.get(team) ?? []).filter(row => row.match !== null), real = all.filter(isReal);
+    return real.length ? real : all;
+  }
 
   /** The matches in which somebody has watched this team, and those it did not turn up for. */
   function watched(team: string): { played: string[]; missed: string[]; text: string } {
@@ -255,8 +290,11 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     return { played, missed, text: missed.length ? "Did not play in " + matches(missed.length) : "Not watched yet" };
   }
 
-  /** All teams of the event, and those that somebody has reported all the same. By number. */
-  const teams: Team[] = [...new Set([...names.keys(), ...rows.flatMap(row => row.team ?? [])])]
+  /** All teams of the event, also those that only play in the schedule, and whoever was reported or ranked all the same. By number. */
+  const planned = event?.matches.flatMap(({ red, blue }) => [...red, ...blue]) ?? [];
+  const ranks = questions.filter(({ kind }) => kind === "ranking").flatMap(({ ids }) => ids);
+  const reported = rows.flatMap(({ team, answers }) => [team ?? [], ...ranks.map(id => Object.keys(answers[id] ?? {}))].flat());
+  const teams: Team[] = [...new Set([...names.keys(), ...planned, ...reported])]
     .map(number => ({ number, name: names.get(number) ?? "" })).sort(byNumber);
 
   /**
@@ -267,21 +305,31 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     const up = isTurned === (q.kind === "ranking") ? -1 : 1; // there 1 is best
     const all = teams.map(team => ({ ...team, ...sum(team.number, q, how) })).filter(({ value }) => value !== null);
     const most = q.kind === "yesno" ? 1 : Math.max(...all.map(({ value }) => value!));
-    return all.map((team): Ranked => ({ ...team, share: shareOf(q, team.value!, most), isFew: q.about !== "team" && team.basis < FEW }))
+    const sorted = all.map(team => ({ ...team, share: shareOf(q, team.value!, most), isFew: q.about !== "team" && team.basis < FEW }))
       .sort((a, b) => Number(a.isFew) - Number(b.isFew) || up * (a.value! - b.value!) || b.basis - a.basis);
+    return sorted.map(team => ({ ...team, place: team.isFew ? 0 : sorted.findIndex(({ value }) => value === team.value) + 1 }));
+  }
+
+  /** "12th highest of 36", in a ranking "3rd of 36". Empty where it would mean nothing: after few matches, for a yes or no or a choice. */
+  function place(team: string, q: Question, how?: string): string {
+    if (q.kind !== "number" && q.kind !== "ranking") return "";
+    const all = ranked(q, how).filter(({ isFew }) => !isFew), its = all.find(({ number }) => number === team)?.place;
+    if (!its || all.length < 2) return "";
+    if (q.kind === "ranking") return nth(its) + " of " + all.length;
+    return (its === 1 ? "the" : nth(its)) + " highest of " + all.length;
   }
 
   return {
-    event, rows, questions, teams, told, sum, watched, ranked,
+    event, rows, questions, teams, told, sum, watched, ranked, place,
     question: (id: unknown): Question | undefined => byId.get(id as string),
 
-    /** What scouts have written: about one team with the last match first, or about all teams with the newest report first. */
+    /** What scouts have written: about one team with the last match first, or about all teams with what was saved last first. */
     comments(team: string | null, only?: Question): Comment[] {
       const texts = only ? [only] : questions.filter(isComment), isOneOfMany = new Set(texts.map(({ form }) => form)).size < texts.length;
       const those = team === null ? rows : byTeam.get(team) ?? [];
       const written = ({ answers, team, match, scout, form }: Row) => texts.filter(q => q.form === form && !isEmpty(answers[q.id]))
         .map(({ id, label }) => ({ team, match, scout, text: answers[id] as string, question: isOneOfMany ? label : "" }));
-      return those.toSorted((a, b) => (team === null ? 0 : byPlay(b.match, a.match)) || b.number - a.number).flatMap(written);
+      return those.toSorted((a, b) => (team === null ? 0 : byPlay(b.match, a.match)) || byTime(a, b)).flatMap(written);
     },
   };
 }

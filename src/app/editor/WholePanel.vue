@@ -12,6 +12,7 @@ import { bundle } from "../phone/bundle.ts";
 import { EDITING } from "./editing.ts";
 import Field from "./Field.vue";
 import NameList from "./NameList.vue";
+import Note from "./Note.vue";
 import PanelHead from "./PanelHead.vue";
 import { ABOUT, add, bringBack, heirOf, missingFrom, moveBy, newPage, pageName, removePage, whyNotBig } from "./parts.ts";
 
@@ -42,6 +43,11 @@ onMounted(() => {
 /* ---------- pages ---------- */
 
 const list = ref<InstanceType<typeof NameList>>(), asks = ref<HTMLElement>();
+/** Whoever types its name wants to see it. Somebody who only walks past the box with the Tab key does not. */
+function rename(id: string, title: string) {
+  openPage.value = id;
+  set(id, "title", title, true);
+}
 const addPage = (title: string) => make(add(newPage(title), { home: "", after: form.value!.pages.at(-1)?.id ?? null }), "");
 
 const leaving = ref<string | null>(null); // the page that somebody wants to remove, while it is asked what happens to its questions
@@ -55,7 +61,6 @@ function remove(id: string) {
 }
 /** to: the page that takes its questions. */
 function takeOff(to: FormPage | null) {
-  said.value = pageName(form.value!, left.value!) + " is removed";
   draft.make(removePage(form.value!, left.value!.id, to));
   if (to) openPage.value = to.id;
   close();
@@ -77,8 +82,8 @@ const comeBack = (item: Item) => make(bringBack(form.value!, item, page.value!.i
 
 <template>
   <PanelHead :title="whole.title || (form ? 'New form' : 'New screen')" />
-  <div class="stack">
-    <p v-if="taker" class="taken">{{ taker }} has taken off what was open here.</p>
+  <div class="screen-body stack">
+    <Note v-if="taker" icon="alert" now>{{ taker }} has taken off what was open here.</Note>
     <p v-if="items.length">Pick a {{ form ? "question" : "tile" }} to change it.</p>
     <Field :setting="TITLE" :value="whole.title" is-needed placeholder="Not named yet" @change="set('', 'title', $event ?? '', true)" />
     <p v-if="file!.versions.length">{{ about.asks }} <b>{{ words[whole.about]?.toLowerCase() }}</b>. That never changes.</p>
@@ -89,7 +94,7 @@ const comeBack = (item: Item) => make(bringBack(form.value!, item, page.value!.i
     <template v-if="form">
       <NameList
         ref="list" title="Pages" one="Page" add="Add a page" :least="1" :names="form.pages.map(({ id, title }) => ({ id, label: title }))"
-        @rename="(id, title) => set(id, 'title', title, true)" @up="draft.make(moveBy(form, $event, -1))" @remove="remove" @add="addPage"
+        @rename="rename" @up="draft.make(moveBy(form, $event, -1))" @remove="remove" @add="addPage"
         @enter="openPage = $event"
       />
       <div v-if="left" ref="asks" class="card stack" role="group" :aria-label="'Remove ' + pageName(form, left)" tabindex="-1">
@@ -129,7 +134,6 @@ const comeBack = (item: Item) => make(bringBack(form.value!, item, page.value!.i
 
 <style scoped>
 h3 { font: 650 1em/1.35 var(--words); overflow-wrap: anywhere; }
-.taken { padding: 9px 10px; border-radius: calc(var(--radius) * .75); background: var(--accent); color: var(--on-accent); }
 .stack { gap: 14px; }
 .rows > li { padding: 0; } /* the buttons in it are high enough */
 .gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; }

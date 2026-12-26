@@ -8,9 +8,10 @@ import { widgets } from "../../src/widgets/index.ts";
 import type { Widget } from "../../src/widgets/widget.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
+import { change, forgetDrafts, itemsOn, openEditor, turnTo } from "../help/screens/canvas.ts";
 import { publishNow, withEvent } from "../help/screens/event.ts";
 import { lines, send, until } from "../help/screens/results.ts";
-import { AUTO_ID, BROKE_ID, COMMENTS_ID, DEFENSE_ID, DRIVER_ID, join, open, TELEOP_ID } from "../help/screens/scout.ts";
+import { AUTO_ID, BROKE_ID, COMMENTS_ID, DEFENSE_ID, DRIVER_ID, join, lookAtServer, open, TELEOP_ID } from "../help/screens/scout.ts";
 import { setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -97,9 +98,49 @@ test("a big number says on what it stands, and there is room for words as well",
     await report("qm3", "9980B", { teleop_cycles: 6, defense_rank: "na" });
     const page = await scout("/results/team/9980B");
     assert.deepEqual(await lines(page, "[data-question]"), [
-      "Teleop cycles 5.7 Early, 3 matches", "Broke down? 1 of 3 Early, 3 matches", "Defense rank – No defense in 3 of 3 matches",
+      "Teleop cycles 5.7 Average of only 3 matches so far", "Broke down? 1 of 3 matches so far",
+      "Defense rank – No defense in 3 of 3 matches",
       "Ranking – No report yet", // red and blue are one question with one name
     ]);
+    await page.context().close();
+  });
+});
+
+test("a big number says which place it is among all teams with enough matches, and equal teams share one", async () => {
+  const tiles = [
+    tile("stat", { question: TELEOP_ID }), tile("stat", { question: BROKE_ID }, "", "two"), tile("stat", { question: RED_ID }, "", "three"),
+  ];
+  await onScreen("team", tiles, async () => {
+    for (const [team, count] of [["9971", 4], ["9972", 8], ["10234", 4], ["9974", 2]] as const) await cycles(team, count, count, count);
+    await cycles("9975", 20);
+    for (const match of ["qm1", "qm2", "qm3"]) await rank(match, { 9971: 2, 9972: 1, 9974: 3 });
+    const page = await scout("/results/team/9972"), places = async (team: string) => {
+      await open(page, here.url + "/results/team/" + team);
+      return page.locator("[data-question]").evaluateAll(all => all.map(one => one.querySelector(".place")?.textContent ?? ""));
+    };
+    assert.deepEqual(await places("9972"), ["the highest of 4", "", "1st of 3"], "a yes or no has no place");
+    assert.deepEqual(await places("9971"), ["2nd highest of 4", "", "2nd of 3"]);
+    assert.deepEqual(await places("10234"), ["2nd highest of 4", "", ""], "nobody has ranked it");
+    assert.deepEqual(await places("9974"), ["4th highest of 4", "", "3rd of 3"]);
+    assert.deepEqual(await places("9975"), ["", "", ""], "after one match a place would mean nothing");
+    await page.context().close();
+  });
+});
+
+test("the words below two big numbers side by side stand on one line, however long the numbers are", async () => {
+  const half = (question: string, name: string) => ({ ...tile("stat", { question }, "", name), width: "half" as const });
+  await onScreen("team", [half(DRIVER_ID, "one"), half(BROKE_ID, "two")], async () => {
+    for (const match of ["qm1", "qm2", "qm3"]) await report(match, "9974", { driver_rank: 4 });
+    const page = await scout("/results/team/9974");
+    for (const width of [360, 390, 1280]) {
+      await resize(page, width, 844);
+      const [short, long] = await page.locator(".stat").evaluateAll(tiles => tiles.map(tile => {
+        const [number, words] = ["b", "small"].map(place => tile.querySelector(place)!.getBoundingClientRect());
+        return { height: number!.height, below: words!.top };
+      }));
+      assert.equal(short!.below, long!.below, width + " px");
+      if (width === 360) assert.ok(short!.height > long!.height + 2, "the longer number is smaller");
+    }
     await page.context().close();
   });
 });
@@ -135,11 +176,35 @@ test("match by match shows the last matches first when there are more than fit, 
     assert.deepEqual((await faultsOn(page)), []);
     await report("qm1", "9975", {}, { outcome: "no_show" });
     await open(page, here.url + "/results/team/9975");
-    assert.deepEqual(await lines(page, "[data-question] :is(li, .under)"), ["out Q1"]);
+    await until(page, "[data-question] :is(li, .under)", ["out Q1"]);
     await send(here, {}, { event: "2027other", team: "9973" }, "pit");
     await send(here, { height: 20 }, { event: "2027other", team: "9973" }, "pit");
     await open(page, here.url + "/results/team/9973");
-    assert.deepEqual(await lines(page, "[data-question] .widget"), ["No report yet"]);
+    await until(page, "[data-question] .widget", ["No report yet"]);
+    await page.context().close();
+  });
+});
+
+test("the last matches stay in sight when the phone is turned and when new ones come in, unless somebody has scrolled away", async () => {
+  await onScreen("team", [tile("trend", { question: TELEOP_ID })], async () => {
+    await cycles("9974", ...Array.from({ length: 14 }, (_, n) => n));
+    const page = await scout("/results/team/9974"), row = page.locator(".trend ol");
+    const inSight = () => row.evaluate(row => [...row.children].filter(one => {
+      const { left, right } = one.getBoundingClientRect(), edge = row.getBoundingClientRect();
+      return left > edge.left - 2 && right < edge.right + 2;
+    }).map(one => one.querySelector(".match")!.textContent));
+    const [first] = await inSight();
+    for (const [width, height] of [[844, 390], [390, 844]] as const) await resize(page, width, height);
+    assert.deepEqual([(await inSight())[0], (await inSight()).at(-1)], [first, "Q14"]);
+    await report("qm15", "9974", { teleop_cycles: 3 });
+    await lookAtServer(page);
+    await row.getByText("Q15").waitFor({ state: "attached" });
+    assert.equal((await inSight()).at(-1), "Q15");
+    await row.evaluate(row => row.scrollTo(0, 0));
+    await report("qm16", "9974", { teleop_cycles: 3 });
+    await lookAtServer(page);
+    await row.getByText("Q16").waitFor({ state: "attached" });
+    assert.equal((await inSight())[0], "Q1");
     await page.context().close();
   });
 });
@@ -159,10 +224,11 @@ test("the bars show the best first, those with few matches below a line, and alw
     assert.deepEqual(widths.map(width => Math.round((width / widths[0]!) * 100)), [100, 50, 25]);
 
     await open(page, here.url + "/results/team/9975");
-    assert.deepEqual(await shown(), ["1 9972 3 matches 8.0", "2 10234 4 matches 4.0", "Fewer than 3 matches with an answer", "9975 1 match 20"]);
+    const first = ["1 9972 3 matches 8.0", "2 10234 4 matches 4.0"];
+    await until(page, "[data-question] li", [...first, "Fewer than 3 matches with an answer", "9975 1 match 20"]);
     await report("qm1", "9973", { teleop_cycles: null });
     await open(page, here.url + "/results/team/9973");
-    assert.deepEqual((await shown()).at(-1), "9973 1 match No answer –", "a team without a number says why");
+    await until(page, "[data-question] li", [...first, "9973 1 match No answer –"]); // a team without a number says why
     assert.equal(await page.locator("[data-question] li").last().locator("i").count(), 0, "and nobody may take that for a 0");
 
     await publishNow(here, "team", (doc: PageDoc) => ({ ...doc, items: [bars({ worst: true })] }));
@@ -195,8 +261,8 @@ test("the table begins by number, and a tap on a title sorts it, the best first 
       "9975 1 match | 20", "9980B 1 match | 30", "10234 3 matches | 6.0",
     ]);
     assert.deepEqual(await lines(page, "thead th"), [
-      "Team", "Auto cycles Average", "Teleop cycles Average", "Broke down?", "Driver rank Average, 5 is Best",
-      "Defense rank Average, 5 is Best",
+      "Team", "Auto cycles Per match", "Teleop cycles Per match", "Broke down?", "Driver rank Per match, 5 is Best",
+      "Defense rank Per match, 5 is Best",
     ]);
     await sortBy(page, /^Teleop cycles/);
     assert.deepEqual(await teamsIn(page), ["9972", "10234", "9971", "Fewer", "9980B", "9975", "9973", "9974"]);
@@ -227,7 +293,7 @@ test("the table shows the columns somebody has picked, says what is special abou
     await report("qm2", "9971", { driver_rank: "na" });
     for (const match of ["qm1", "qm2", "qm3"]) await rank(match, { 9971: 2, 9972: 1 });
     const page = await scout("/results/board");
-    assert.deepEqual(await lines(page, "thead th"), ["Team", "Driver rank Highest, 5 is Best", "Ranking Highest, 1 is best"]);
+    assert.deepEqual(await lines(page, "thead th"), ["Team", "Driver rank Highest, 5 is Best", "Ranking Best, 1 is best"]);
     assert.equal((await table(page, 1))[0], "9971 2 matches | 4 1 of 2 matches");
     await sortBy(page, /^Ranking/);
     assert.deepEqual((await table(page, 2)).slice(0, 2), ["9972 Not watched yet | 1 3 matches", "9971 2 matches | 2 3 matches"]);
@@ -240,9 +306,65 @@ test("the table shows the columns somebody has picked, says what is special abou
 const without = (question: string) => (doc: FormDoc): FormDoc =>
   ({ ...doc, pages: doc.pages.map(page => ({ ...page, items: page.items.filter(({ id }) => id !== question) })) });
 
+test("below a table that goes on to the right stands how many columns are out of sight, until somebody has swiped to its end", async () => {
+  await onScreen("board", [tile("table", {}, "All teams")], async () => {
+    const page = await scout("/results/board"), hint = "[data-question] .sideways + small", box = page.locator(".sideways");
+    const cut = () => page.locator("thead span").evaluateAll(titles => titles.filter(title => {
+      const words = document.createRange();
+      words.selectNodeContents(title);
+      return words.getBoundingClientRect().right > title.closest(".sideways")!.getBoundingClientRect().right;
+    }).length);
+    for (const [width, more] of [[320, 3], [360, 2], [390, 2], [430, 1]] as const) {
+      await resize(page, width, 844);
+      assert.equal(await cut(), more, width + " px");
+      await until(page, hint, ["Swipe for " + more + " more column" + (more > 1 ? "s" : "") + ". Tap a title to sort."]);
+    }
+    await box.evaluate(one => one.scrollTo(9999, 0));
+    await until(page, hint, ["Tap a title to sort."]);
+    await page.context().close();
+    const laptop = await here.admin({ viewport: { width: 430, height: 700 } });
+    await open(laptop, here.url + "/results/board");
+    await until(laptop, hint, ["Scroll for 1 more column. Tap a title to sort."]);
+    await laptop.context().close();
+  });
+});
+
+test("when new reports move the line of a team, the keyboard goes with it", async () => {
+  await onScreen("board", [tile("table", {}, "All teams")], async () => {
+    await cycles("9971", 5, 5, 5);
+    const page = await scout("/results/board");
+    await sortBy(page, /^Teleop cycles/);
+    await page.locator("tbody a", { hasText: "9974" }).focus();
+    await cycles("9974", 9, 9, 9);
+    await lookAtServer(page);
+    await page.locator("tbody tr:first-child a", { hasText: "9974" }).waitFor();
+    assert.match(await page.evaluate(() => document.activeElement!.textContent!), /^9974/);
+    await page.context().close();
+  });
+});
+
 /** Teams with letters behind their number, so that there are enough of them. */
 const numberOf = (n: number) => 9971 + (n % 18) + ["", "B", "C", "D"][Math.floor(n / 18)]!;
 const MANY = Array.from({ length: 60 }, (_, n) => ({ number: numberOf(n), name: "Robot " + n }));
+
+test("a table that is the only tile takes the height that is there, so that the screen around it does not scroll too", async () => {
+  await withEvent(here, { teams: MANY, matches: [] }, async () => {
+    await publishNow(here, "board", (doc: PageDoc) => ({ ...doc, items: [tile("table", {}, "All teams")] }));
+    await report("qm1", "9971", {}); // before the first one a longer sentence stands above the table
+    const page = await here.admin();
+    await open(page, here.url + "/results/board");
+    for (const [width, height] of [[360, 740], [390, 844], [768, 1024], [1280, 720], [1920, 1080]] as const) {
+      await resize(page, width, height);
+      const [table, screen, gap] = await page.evaluate(() => {
+        const [table, main, card, bar] = [".sideways", "main", "[data-question]", ".bar"].map(place => document.querySelector(place)!);
+        const [below, end] = [bar!, card!].map(one => one.getBoundingClientRect());
+        return [...[table!, main!].map(one => one.scrollHeight - one.clientHeight), below!.top - end!.bottom];
+      });
+      assert.ok(table! > 500 && screen === 0 && gap! < 50, [width, table, screen, gap].join(" "));
+    }
+    await page.context().close();
+  });
+});
 
 test("with 60 teams and eight columns on a phone the team numbers and the titles stay in sight, and the page does not move", async () => {
   const pits = ["q_a0e9322cdc4f", "q_869d7ef3e18c"], questions = [AUTO_ID, TELEOP_ID, BROKE_ID, DRIVER_ID, DEFENSE_ID, RED_ID, ...pits];
@@ -261,14 +383,19 @@ test("with 60 teams and eight columns on a phone the team numbers and the titles
       return { isTitle: head.closest("thead") !== null, isNumber: first.getAttribute("scope") === "row", isScrolled, scrollWidth };
     });
     assert.deepEqual(seen, { isTitle: true, isNumber: true, isScrolled: true, scrollWidth: 390 });
-    await page.locator("tbody a").nth(20).focus();
-    for (let n = 0; n < 15; n++) {
-      await page.keyboard.press("Shift+Tab");
-      const isWhole = await page.evaluate(() => {
-        const place = document.activeElement!, { left, right, top, bottom } = place.getBoundingClientRect();
-        return [top + 4, bottom - 4].every(y => place.contains(document.elementFromPoint((left + right) / 2, y)));
-      });
-      assert.ok(isWhole, "what the keyboard reaches never lies below the titles, also " + (n + 1) + " lines further up");
+    for (const [place, steps] of [[page.locator("tbody a").nth(20), 15], [page.locator("thead button").last(), 8]] as const) {
+      await place.focus();
+      for (let n = 1; n <= steps; n++) {
+        await page.keyboard.press("Shift+Tab");
+        const isClear = await page.evaluate(() => {
+          const place = document.activeElement!, { left, right, top, bottom } = place.getBoundingClientRect();
+          const x = (left + right) / 2, y = (top + bottom) / 2, frame = 3; // px, and it lies inside
+          const edges = [[x, top + 4], [x, bottom - 4], [left + 4, y], [right - 4, y]] as const;
+          const isWhole = edges.every(([x, y]) => place.contains(document.elementFromPoint(x, y)));
+          return isWhole && place.firstElementChild!.getBoundingClientRect().left >= left + frame;
+        });
+        assert.ok(isClear, "what the keyboard reaches is never covered, also " + n + " steps back");
+      }
     }
     await page.context().close();
   });
@@ -311,6 +438,47 @@ test("a comment keeps its lines, and says which question it answers when a form 
     assert.ok(await height("First line") > 1.5 * await height("Never came"));
     await page.context().close();
   });
+});
+
+test("in the contrast themes of Windows the titles, the bars and the arrow of the sorted column can be seen", async () => {
+  await here.fresh();
+  for (const colorScheme of ["dark", "light"] as const) {
+    const items = [tile("bars", { question: TELEOP_ID }), tile("stat", { question: TELEOP_ID })];
+    await publishNow(here, "team", (doc: PageDoc) => ({ ...doc, items }));
+    const page = await here.admin({ forcedColors: "active", colorScheme, viewport: { width: 1280, height: 720 } });
+    await open(page, here.url + "/results/team/9974");
+    const seen = await page.evaluate(() => {
+      const style = (place: string) => getComputedStyle(document.querySelector(place)!), { backgroundColor: ground } = style(".question");
+      const [bar, own, number] = [style(".bars li:not(.own) i"), style(".own"), style(".stat b")];
+      return [
+        bar.borderTopStyle === "solid" && bar.borderTopColor !== ground, own.outlineStyle === "solid" && own.outlineColor !== ground,
+        number.forcedColorAdjust === "none" && number.color !== ground,
+      ];
+    });
+    assert.deepEqual(seen, [true, true, true], colorScheme + ": bars, the frame of this team, and no ground behind the big number");
+    await open(page, here.url + "/results");
+    const icon = page.locator("thead .icon"), ground = await icon.evaluate(one => getComputedStyle(one.closest("th")!).backgroundColor);
+    assert.notEqual(await icon.evaluate(one => getComputedStyle(one).stroke), ground, colorScheme + ": the arrow");
+    await page.context().close();
+  }
+});
+
+test("a part of a type that this app does not know has a card in its place, and all others are still there", async () => {
+  await here.fresh();
+  const strange = (id: string, type: string): Item => ({ id, type, label: "Fuel in the tank", width: "full", set: {} });
+  const page = await here.admin();
+  const [question, gauge] = [strange("q_tank12", "slider"), strange("t_tank12", "gauge")];
+  for (const [slug, home, item] of [["match", "p_1132357aff3e", question], ["team", "", gauge]] as const) {
+    await change(here, slug, [{ do: "add", home, after: null, value: item }]);
+    await openEditor(page, slug);
+    if (slug === "match") await turnTo(page, "Finish");
+    const card = page.locator("[data-question=" + item.id + "]").getByText("does not know");
+    const says = "This app does not know the type " + item.type + ". Update the app, or remove this part.";
+    assert.equal(await card.innerText(), "Fuel in the tank\n" + says);
+    assert.ok((await itemsOn(page)).length > 3);
+  }
+  await forgetDrafts(here);
+  await page.context().close();
 });
 
 test("the editor still shows a tile whose question nobody asks any more, and a screen about all teams is about all there", async () => {

@@ -8,7 +8,8 @@ import { LOOKS } from "../../src/app/style/looks.ts";
 import { lookVars } from "../../src/app/style/look.ts";
 import { resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
-import { faultsIn, onServer, openEditor, saved, until, type Draft } from "../help/screens/draft.ts";
+import { brokenIn, inSight } from "../help/screens/canvas.ts";
+import { faultsIn, make, onServer, openEditor, saved, until, type Draft } from "../help/screens/draft.ts";
 import { button, setup } from "../help/screens/setup.ts";
 
 const here = setup();
@@ -32,13 +33,13 @@ test("every tap changes one thing at once and is one step, and the words say how
   await name.press("End");
   await name.pressSequentially(" 9980");
   await button(page, "Blue").click();
-  await button(page, "Square").click();
-  await button(page, "Large").click();
+  await button(page, "Square, Corners").click();
+  await button(page, "Large, Text size").click();
   assert.deepEqual(await look(), { ...before, app: "CIS Scouting 9980", accent: "#0b5cad", radius: 2, size: "large" });
-  assert.deepEqual([await isPressed("Blue"), await isPressed("Orange"), await isPressed("Square"), await isPressed("Large")], ["true", "false", "true", "true"]);
-  await page.getByText("Its words are white and easy to read, contrast 6.7 to 1.").waitFor();
+  assert.deepEqual([await isPressed("Blue"), await isPressed("Orange"), await isPressed("Square, Corners"), await isPressed("Large, Text size")], ["true", "false", "true", "true"]);
+  await page.getByText("Blue. Its words are white and easy to read, contrast 6.7 to 1. It is also the color of the blue alliance.").waitFor();
   await button(page, "Yellow").click();
-  await page.getByText("Its words are black and very easy to read, contrast 14.9 to 1.").waitFor();
+  await page.getByText("Yellow. Its words are black and very easy to read, contrast 14.9 to 1. Alliance red and blue never change").waitFor();
   for (let n = 0; n < 5; n++) await undo();
   assert.deepEqual(await look(), before, "five steps, although the name has five letters more");
 });
@@ -47,10 +48,54 @@ test("somebody who moves through the colors makes one step of it, and any color 
   const before = await look(), other = page.getByLabel("Another color");
   for (const color of ["#777777", "#767676", "#757575"]) {
     await other.fill(color);
-    await page.getByText(/^Its words are (black|white) and easy to read, contrast 4\.[5-9] to 1\./).waitFor();
+    await page.getByText(/^Your own color\. Its words are (black|white) and easy to read, contrast 4\.[5-9] to 1\./).waitFor();
   }
   await undo();
   assert.deepEqual(await look(), before);
+});
+
+test("the colors that are the same as those of an alliance say so", async () => {
+  const { red, blue } = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return { red: style.getPropertyValue("--red"), blue: style.getPropertyValue("--blue") };
+  });
+  for (const swatch of await page.locator(".colors button").all()) {
+    await swatch.click();
+    const { accent } = await look(), side = accent === red ? "red" : accent === blue ? "blue" : "";
+    assert.equal(await page.getByText("It is also the color of the " + side + " alliance.").count(), side ? 1 : 0, accent);
+  }
+});
+
+test("a color that somebody picks can be seen on a button at that moment, and the picked one has a dark edge", async () => {
+  for (const [width, height] of [[1280, 720], [390, 844]] as const) {
+    await resize(page, width, height);
+    if (width === 390 && !(await page.locator(".panel").isVisible())) await button(page, "Look").click();
+    const inkOf = (place: string) => page.locator(place).evaluate(one => getComputedStyle(one).borderTopColor);
+    await button(page, "Green").click();
+    await inSight(page, ".look .main");
+    assert.equal(await inkOf(".colors [title=Green]"), "rgb(27, 24, 20)");
+    await page.getByLabel("Another color").fill("#00a3a3");
+    await inSight(page, ".look .main");
+    const sample = page.locator(".look .main");
+    assert.equal(await sample.evaluate(one => getComputedStyle(one).backgroundColor), "rgb(0, 163, 163)");
+    assert.ok((await sample.boundingBox())!.height >= 44);
+    assert.equal(await inkOf(".other input"), "rgb(27, 24, 20)", "a color of one’s own is marked in the same way");
+  }
+});
+
+test("on a phone the settings of the look are open from the start", async () => {
+  const phone = await here.admin({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await openEditor(phone, here.url, "look");
+  await phone.getByLabel("Name of the app").waitFor();
+  await button(phone, "Orange").scrollIntoViewIfNeeded();
+  await inSight(phone, ".colors");
+  await phone.context().close();
+});
+
+test("in a contrast theme the picked color keeps its color and has a frame", async () => {
+  await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+  const outline = await page.locator(".colors [aria-pressed=true]").evaluate(one => getComputedStyle(one).outlineStyle);
+  assert.equal(outline, "solid");
 });
 
 test("each of the three looks changes everything but the name and the logo, in one step", async () => {
@@ -62,6 +107,19 @@ test("each of the three looks changes everything but the name and the logo, in o
     await undo();
     assert.deepEqual(await look(), before);
   }
+});
+
+test("when two admins pick different looks at the same moment, one of them comes out whole", async () => {
+  const other = await here.admin({ viewport: { width: 1280, height: 900 }, name: "Priya" }), hers = await openEditor(other, here.url, "look");
+  await page.context().setOffline(true); // so that hers does not know of the first one
+  await button(page, "Hex").click();
+  await button(other, "Sunlight").click();
+  await page.context().setOffline(false);
+  await saved(page, draft);
+  await saved(other, hers);
+  const { doc } = await onServer(here, "look"), wanted = [LOOKS.hex, LOOKS.sunlight].find(({ look }) => look.preset === (doc as LookDoc).preset)!;
+  assert.deepEqual({ ...doc, ...wanted.look }, doc);
+  await other.context().close();
 });
 
 /* ---------- the logo ---------- */
@@ -116,6 +174,14 @@ test("a photo of several MB, a sign with clear corners and a drawing all become 
   await button(page, "Remove the logo").click();
   assert.equal(await logo(), "");
   assert.equal(await page.locator(".look img").count(), 0);
+  const choose = page.getByLabel("Choose a picture");
+  assert.ok(await choose.evaluate(one => one === document.activeElement), "the button is gone, and the keyboard has a new place");
+});
+
+test("a logo that no browser can draw is the plain mark", async () => {
+  await make(draft, { do: "set", part: "", key: "logo", to: "data:image/png;base64,AAAA" });
+  await page.locator(".device .head svg").waitFor();
+  assert.equal(await page.locator(".device .head img").count(), 0);
 });
 
 test("a file that is no picture is said, the logo stays, and the next one works", async () => {
@@ -142,9 +208,9 @@ test("an app without a name cannot go live, and Publish leads to the box for it"
 test("the panel is big enough and readable in every look, from 360 px on", async () => {
   for (const [name, one] of Object.entries(looks)) {
     await page.evaluate(vars => { for (const [key, value] of Object.entries(vars)) document.documentElement.style.setProperty(key, value); }, lookVars(one));
-    for (const width of [360, 390, 1280]) {
-      await resize(page, width, 900);
-      assert.deepEqual(await faultsIn(page, ".look"), [], name + " " + width);
+    for (const width of [360, 390, 1280]) for (const letters of ["100%", "150%", "200%"]) {
+      await resize(page, width, 900, letters);
+      assert.deepEqual([...await faultsIn(page, ".look"), ...await brokenIn(page, ".look")], [], [name, width, letters].join(" "));
     }
   }
 });

@@ -12,7 +12,7 @@ import { forms } from "../help/samples.ts";
 
 const line = (id: string, more: Partial<NamedLine> = {}): NamedLine => ({
   id, form: "match", title: "Match", match: "qm14", team: "9974", name: "Prairie Bots", seat: "red2", scout: "Avery", outcome: "played", savedAt: "",
-  counted: true, takenBack: false, fixes: 0, unfit: 0, asks: 0, ...more,
+  savedIn: "2027demo", counted: true, takenBack: false, fixes: 0, unfit: 0, asks: 0, ...more,
 });
 const marks = (more: Partial<NamedLine>, ...others: NamedLine[]) => marksOf(line("a", more), [line("a", more), ...others]);
 
@@ -66,7 +66,7 @@ const report = (answers: Record<string, Answer>, more: Partial<Report> = {}): Re
   answers: { ...startAnswers(doc), ...answers }, untapped: [], startedAt: "", savedAt: "2027-03-13T15:00:00.000Z", ...more,
 });
 const wordsOf = (sent: Report, more: Partial<ReportFile> = {}) => wordsFor(
-  { version, sent, now: sent, counted: true, problems: {}, asks: [], fixes: [], earlier: [], ...more },
+  { version, sent, now: sent, savedAt: sent.savedAt, counted: true, problems: {}, asks: [], fixes: [], earlier: [], ...more },
   [{ key: "practice", name: "Practice" }, { key: "2027demo", name: "Demo event" }].map(event => ({ ...event, starts: "", ends: "", practice: false })),
 );
 const answer = (id: string) => ("answers.q_" + id) as FixField;

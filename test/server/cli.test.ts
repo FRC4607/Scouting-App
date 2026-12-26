@@ -11,7 +11,7 @@ import { dumpFolder } from "../../src/server/backup/dumps.ts";
 import { runCommand, type CommandParts } from "../../src/server/cli.ts";
 import { readConfig, type Config } from "../../src/server/config.ts";
 import type { Db } from "../../src/server/db/open.ts";
-import { counter, itemByColumn, makeApp, Phone, tempFolder } from "../help/app.ts";
+import { counter, fix, itemByColumn, makeApp, Phone, tempFolder } from "../help/app.ts";
 import { secondMachine, standIn } from "../help/backup.ts";
 import { onBoth } from "../help/db.ts";
 
@@ -85,7 +85,7 @@ onBoth("a file from the editor can be published too, but not over a version it d
   writeFileSync(file, text);
   await assert.rejects(run("publish", "match", file), /Nothing was published:\n  Version 2 was published in between, by Command line\./);
   assert.equal((await design("match")).live.number, 2);
-  await assert.rejects(run("publish", "quick", file), /Auto cycles has the id of a question of another form\. A copy needs new ids/);
+  await assert.rejects(run("publish", "quick", file), /Nothing was published:\n  Auto cycles and 5 more questions belong to the form Matches\./);
 });
 
 onBoth("a new form gets its own table with its first publish", async db => {
@@ -101,15 +101,18 @@ onBoth("a new form gets its own table with its first publish", async db => {
 onBoth("backup and restore work from the terminal, and a restore can be undone, also after a second one", async db => {
   const second = await secondMachine();
   try {
-    const { run, data, phone, report } = await terminal(db, { backup: second.place }), scout = await phone();
+    const { run, data, phone, admin, report } = await terminal(db, { backup: second.place }), scout = await phone(), boss = await admin(), sent = await report();
     const reports = async () => (await db.query("select count(*) as n from app.reports"))[0]!.n;
     assert.equal(await run("backup"), "Saved, here and on the second machine.");
-    await scout.send(await report());
+    await scout.send(sent);
+    await fix(boss, sent, "team", "9972", "9971");
+    for (const id of ["e_00000001", "e_00000002"]) await boss.call("POST", "/api/admin/designs/match/edits", { edits: [{ id, do: "set", part: "", key: "title", to: id }] });
     const dump = join(dumpFolder(data), [...second.files.keys()].find(f => f.startsWith("backups/"))!.slice(8));
     const said = await run("restore", dump);
     const undo = /^What was here before is in (.+\.dump)\. Restore that file to undo this\.$/m.exec(said)![1]!;
     assert.match(said, /^The backup is back\. It has 0 reports\.\n0 photos came from the second machine\. 0 are /);
-    await run("restore", dump); // once more, as it happens in a hurry
+    assert.match(said, /^It does not have 1 correction and 2 changes in the editor that came after it\. No phone brings them back, so make them again\.$/m);
+    assert.doesNotMatch(await run("restore", dump), /does not have/); // once more, as it happens in a hurry
     assert.equal(await reports(), 0);
     assert.match(await run("restore", undo), /^The backup is back\. It has 1 report, the last one from \d{4}-\d\d-\d\d \d\d:\d\d UTC\.\n/);
     assert.equal(await reports(), 1);
