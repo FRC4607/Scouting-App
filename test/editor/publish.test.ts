@@ -39,7 +39,8 @@ async function sheetWith(edits: Edit[], slug = "match", more = {}): Promise<{ pa
   // It opens with what the editor has, and looks at the server at once. What somebody changes before the answer is in it as well.
   const isLook = (answer: Response) => answer.request().method() === "GET" && answer.url().endsWith("/api/admin/designs/" + slug);
   await Promise.all([page.waitForResponse(isLook), button(page, "Publish").click()]);
-  await page.waitForTimeout(50);
+  await saved(page, draft); // the last changes go out after that
+  await sheet(page).getByText("One moment").waitFor({ state: "detached" });
   return { page, draft };
 }
 const sheet = (page: Page) => page.getByRole("dialog");

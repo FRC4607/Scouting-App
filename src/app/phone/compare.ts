@@ -3,7 +3,7 @@
 import { shallowRef } from "vue";
 import type { Hello, HelloReply } from "../../shared/api.ts";
 import { call, Failed, mustJoin } from "./api.ts";
-import { bundle, joinAgain, liveVersions } from "./bundle.ts";
+import { bundle, hasEntered, joinAgain, liveVersions } from "./bundle.ts";
 import { entries, note, rewrite, type Entry, type Proof } from "./entries.ts";
 import { afterHello, begunOf, heldOf, heldPhotos, marksOf, mayGo } from "./states.ts";
 import { read, write } from "./store.ts";
@@ -27,8 +27,9 @@ export const proofFrom = (at: string | null): Proof => ({ store: server.store, a
 /** Says hello with the whole list. Gives the answer, or null when the server cannot compare now. Throws without a connection. */
 export async function compare(): Promise<HelloReply | null> {
   const saved = entries.value.filter(e => e.report), reports = saved.map(e => heldOf(e)!), photos = saved.flatMap(heldPhotos);
-  const versions = await read(d => d.keys("versions")), begun = entries.value.flatMap(e => begunOf(e) ?? []), { name } = bundle.value!.me;
-  const came = await hello({ app: build, name, versions, reports, photos, begun });
+  const versions = await read(d => d.keys("versions")), begun = entries.value.flatMap(e => begunOf(e) ?? []);
+  await hasEntered();
+  const came = await hello({ app: build, name: bundle.value!.me.name, versions, reports, photos, begun });
   if (!came) return null;
   const { lacks } = came.reply;
 

@@ -17,7 +17,19 @@ export const newDevice = async (chrome: Browser, options: BrowserContextOptions)
 function patient(context: BrowserContext): BrowserContext {
   context.setDefaultTimeout(60_000);
   context.setDefaultNavigationTimeout(180_000);
+  if (SLOW > 1) context.on("page", page => void slowDown(page).catch(() => {})); // it may be closed already
   return context;
+}
+
+/**
+ * SLOW=6 makes every page six times as slow. The computers of GitHub are slower than a laptop, and a test that does not wait
+ * for what it needs fails only there. This way it fails here as well.
+ */
+const SLOW = Number(process.env.SLOW ?? 1);
+
+async function slowDown(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setCPUThrottlingRate", { rate: SLOW });
 }
 
 /** Notes what goes wrong on a page. A server that is gone or refuses something is part of most tests, so that is left out. */

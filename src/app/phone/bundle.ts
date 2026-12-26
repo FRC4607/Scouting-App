@@ -154,14 +154,23 @@ export function firstName(name: string): string {
   return name.trim();
 }
 
+let entering: Promise<unknown> = Promise.resolve();
+/** A hello waits until somebody who is joining has joined. It would carry the old name with the new sign-in, and the server would take that name. */
+export const hasEntered = (): Promise<unknown> => entering;
+
 async function enter(path: string, body: Join | OpenInvite): Promise<void> {
-  const { name } = (await call<Me>("POST", path, body)).reply;
-  // It counts at once, also on a full phone. Otherwise the next hello would still carry the old name, and the server would take that one.
-  if (stored) await rename(name).catch(() => show({ ...stored!, name }));
-  joinAgain.value = false;
+  const signedIn = signIn(path, body);
+  entering = signedIn.catch(() => {});
+  await signedIn;
   void askToStay();
   await refresh();
   if (!bundle.value) throw new Error("You are in, but the forms did not come through. Check the signal and try again.");
+}
+
+async function signIn(path: string, body: Join | OpenInvite): Promise<void> {
+  const { name } = (await call<Me>("POST", path, body)).reply;
+  if (stored) await rename(name).catch(() => show({ ...stored!, name })); // it counts at once, also on a full phone
+  joinAgain.value = false;
 }
 
 /** Another scout takes over this phone. */

@@ -116,7 +116,7 @@ const tables = computed(() => forms.value.map(form => form.slug + "_reports"));
         <dt>Excel</dt><dd>Data, Get Data, From Database, From PostgreSQL Database.</dd>
         <dt>Python</dt>
         <dd>
-          <code>pandas.read_sql("select * from {{ tables[0] ?? "match_reports" }}", "postgresql://tools:<wbr>PASSWORD@<wbr>localhost/<wbr>scouting")</code>
+          <code>pandas.<wbr>read_sql(<wbr>"select * from {{ tables[0] ?? "match_reports" }}", "postgresql://tools:<wbr>PASSWORD@<wbr>localhost/<wbr>scouting")</code>
         </dd>
       </dl>
     </details>

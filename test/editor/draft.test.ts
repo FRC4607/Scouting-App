@@ -218,6 +218,7 @@ test("whoever is in the editor when borrowed rights end reads so, also when noth
   const lend = async (hours: number) => {
     await here.db.query("update app.devices set admin_until = now() + $1 * interval '1 hour' where name = 'Mia'", [hours]);
     await lookNow(page);
+    if (hours) await page.getByRole("link", { name: "Setup" }).waitFor(); // the rights have arrived
   };
   const words = page.getByText("This device is no admin any more.");
   await goTo(page, "/edit/match");
@@ -225,7 +226,6 @@ test("whoever is in the editor when borrowed rights end reads so, also when noth
   assert.equal(await words.count(), 0, "a scout who follows a link never was one");
   await goTo(page, "/");
   await lend(2);
-  await page.getByRole("link", { name: "Setup" }).waitFor();
   await saved(page, await openEditor(page, here.url));
   assert.equal(await words.count(), 0);
   await lend(0);

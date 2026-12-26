@@ -48,6 +48,7 @@ build it and start it this way. The development version is never stored on the p
 One test file alone: `node --test test/shared/form.test.ts`. The best one to begin with is `test/whole/morning.test.ts`. It plays the morning of an
 event with one laptop and six phones, from the first start of the server to the tables, and it reads like a story.
 On Windows the longest tests of `deploy.sh` are left out. GitHub runs all of them. What fails there stands on the page of the run, with the reason.
+A test that fails only there mostly does not wait for what it needs. With `SLOW` set to 6 every page is six times as slow, and it fails on a laptop too.
 
 GitHub does two things more. It runs the tests of the server on a real PostgreSQL too. On a laptop that happens when `TEST_DATABASE_URL` holds the
 address of one, such as `postgres://postgres:password@localhost:5432/postgres`. And it puts a release on a server with the real Docker.

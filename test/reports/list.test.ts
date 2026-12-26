@@ -257,6 +257,7 @@ test("a report that is moved a second time needs no look, because its scout has 
   for (const [active, from, to] of [["2027next", "Practice", "Next event"], ["2027demo", "Next event", "Demo event"]] as const) {
     await saveSetting(here.db, "event", active);
     await openReports(page, here.url);
+    await page.locator("option:first-child", { hasText: to }).waitFor({ state: "attached" }); // the phone has heard which one is active now
     await page.getByLabel("Event").selectOption({ label: from });
     await button(page, "Move to " + to).click();
     await sayYes(page, "Move 1 report");

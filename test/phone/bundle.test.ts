@@ -72,7 +72,18 @@ test("somebody who joins again under another name keeps that name, and no hello 
   await until(page, () => window.phone.chip.value.text === "Join again to send");
   world.trick = ({ path }) => (path === "/api/bundle" ? "hold" : null); // the download takes longer than the first hello
   world.hellos = [];
-  const joining = page.evaluate(() => window.phone.join("DEMO-DEMO", "Mia"));
+  const joining = page.evaluate(() => {
+    const { join, send } = window.phone, real = window.fetch;
+    window.fetch = async (...asked) => {
+      const came = await real(...asked);
+      if (asked[0] === "/api/join") { // the browser is signed in now, and the app has not heard of it
+        send();
+        await new Promise(ok => setTimeout(ok, 500));
+      }
+      return came;
+    };
+    return join("DEMO-DEMO", "Mia");
+  });
   await eventually(() => world.hellos.length > 0);
   world.trick = () => null;
   world.release();
