@@ -65,7 +65,7 @@ test("a look goes live only when its words can be read and its logo is a picture
     [{ logo: png64 + live.logo.slice(22, 40) }, none], [{ logo: "data:image/svg+xml;base64,PHN2Zy8+" }, none],
     [{ logo: png64 + png(13_000, 13_000) }, huge], [{ logo: png64 + png(20, 1025) }, huge],
     [{ logo: live.logo.replace(/=+$/, "") + "A".repeat(30_000) }, "The logo is too large. Use one under 20 KB."],
-    [{ panel: "#262626" }, unreadable], [{ ground: "#777777", ink: "#767676" }, unreadable], [{ soft: "#d8c6a8" }, unreadable],
+    [{ panel: "#ffffff" }, unreadable], [{ ground: "#777777", ink: "#767676" }, unreadable], [{ soft: "#444444" }, unreadable],
     [{ ink: "black" }, "The color ink must look like #f2b45f"],
     [{ radius: 41 }, "The corners must be 0 to 40 px round"], [{ radius: -1 }, "The corners must be 0 to 40 px round"], [{ edge: 9 }, "The lines must be 0 to 8 px wide"],
     [{ app: " " }, "The name of the app must have 1 to 40 letters"],

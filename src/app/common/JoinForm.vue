@@ -49,8 +49,10 @@ async function enter() {
       <span class="field code">
         <input
           v-model="code" name="code" type="text" required autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="next"
+          aria-describedby="whose-code"
         >
       </span>
+      <small id="whose-code">All scouts of a team use the same one. An admin finds it in Setup, under Scouts.</small>
     </label>
     <label class="labeled">
       First name

@@ -44,9 +44,10 @@ test("white is readable on the red and the blue of the alliances", () => {
   for (const side of ["--red", "--blue"]) assert.ok(contrast("#ffffff", inCss(side)!) >= 4.5, side);
 });
 
-test("a new server and a phone that has not joined yet both wear the look of the team, which is Hex with blue buttons and soft corners", () => {
+test("a new server and a phone that has not joined yet both wear Hex, which has blue buttons", () => {
   const { kind, app, logo, ...look } = startLook;
-  assert.deepEqual(look, { ...LOOKS.hex.look, accent: "#0b5cad", radius: 6 });
+  assert.deepEqual(look, LOOKS.hex.look);
+  assert.equal(look.accent, "#0b5cad");
   for (const [name, value] of Object.entries(lookVars(startLook as LookDoc))) assert.equal(inCss(name), value, name);
 });
 
