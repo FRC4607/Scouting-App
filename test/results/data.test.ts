@@ -36,6 +36,17 @@ function asksOf(page: Page): string[] {
 async function looked(page: Page, times = 1): Promise<void> {
   for (let n = 0; n <= times; n++) await Promise.all([page.waitForRequest("**/api/results?*"), lookAtServer(page)]);
 }
+/** Without signal it says from when the numbers are: some minute since then, by the real clock. An answer that is still on its way comes first. */
+async function saysFromWhen(page: Page, start: number): Promise<void> {
+  let age: string | undefined = "";
+  for (const end = Date.now() + 20_000; Date.now() < end; await page.waitForTimeout(40)) {
+    const now = Date.now(), times = [now];
+    for (let time = start; time < now; time += 60_000) times.push(time);
+    [age] = await lines(page, AGE);
+    if (times.some(time => age === "No signal. These numbers are from " + clockOf(new Date(time)) + ".")) return;
+  }
+  assert.fail(age + ", and it is " + clockOf(new Date()));
+}
 /** The next answer from this address stays on its way until somebody lets it go. */
 async function holdBack(page: Page, address = "**/api/results?*"): Promise<{ isHeld: Promise<void>; letGo(): void }> {
   const [held, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -54,18 +65,16 @@ test("a phone that is opened again asks only for what is new, and without signal
   await until(page, CYCLES, ["5, 6 2 matches"]);
   await storeApp(page);
   asks.length = 0;
+  const start = Date.now();
   await open(page, here.url + TEAM);
   await until(page, AGE, ["Updated just now."]);
   assert.deepEqual([...new Set(asks)], ["?event=2027demo&after=36"], "the 36 reports are here already");
 
-  const before = clockOf(new Date());
   await here.goDown();
   try {
     await open(page, here.url + TEAM);
     await until(page, CYCLES, ["5, 6 2 matches"]);
-    await page.locator(AGE, { hasText: "No signal." }).waitFor();
-    const [age] = await lines(page, AGE), possible = [before, clockOf(new Date(Date.now() - 60_000)), clockOf(new Date())];
-    assert.ok(possible.some(time => age === "No signal. These numbers are from " + time + "."), age);
+    await saysFromWhen(page, start);
   } finally {
     await here.comeBack();
   }
@@ -212,14 +221,12 @@ async function later(page: Page, ms: number): Promise<void> {
 
 for (const [hours, words] of [[3, "3 hours ahead"], [-3, "3 hours behind"]] as const)
   test("the age of the numbers goes by the clock of the server, on a phone that is " + words, async () => {
-    const page = await withClock(hours);
+    const start = Date.now(), page = await withClock(hours);
     await later(page, 130_000);
     await until(page, AGE, ["Updated 2 minutes ago."]);
     await page.context().setOffline(true);
     await page.evaluate(() => dispatchEvent(new Event("offline"))); // as the browser of a phone says it
-    await page.locator(AGE, { hasText: "No signal." }).waitFor();
-    const [age] = await lines(page, AGE), possible = [0, 1, 2].map(minutes => clockOf(new Date(Date.now() - minutes * 60_000)));
-    assert.ok(possible.some(time => age === "No signal. These numbers are from " + time + "."), age + ", and it is " + possible[0]);
+    await saysFromWhen(page, start);
     await page.context().close();
   });
 
