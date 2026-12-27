@@ -40,10 +40,12 @@ async function sheetWith(edits: Edit[], slug = "match", more = {}): Promise<{ pa
   const isLook = (answer: Response) => answer.request().method() === "GET" && answer.url().endsWith("/api/admin/designs/" + slug);
   await Promise.all([page.waitForResponse(isLook), button(page, "Publish").click()]);
   await saved(page, draft); // the last changes go out after that
-  await sheet(page).getByText("One moment").waitFor({ state: "detached" });
+  await hasLooked(page);
   return { page, draft };
 }
 const sheet = (page: Page) => page.getByRole("dialog");
+/** Until then nobody can press Publish in it. */
+const hasLooked = (page: Page) => sheet(page).getByText("One moment").waitFor({ state: "detached" });
 /** "Added | Fouls | A new column." */
 const changes = (page: Page) => page.locator(".changes li").evaluateAll(lines => lines.map(line => {
   const [what, about] = [...line.children] as [Element, Element], small = about.querySelector("small")!;
@@ -99,6 +101,7 @@ test("a long note can be read as a whole before it goes to the scouts once more"
   await isLive(page, 2);
   await make(draft, add("Drops"));
   await button(page, "Publish").click();
+  await hasLooked(page);
   assert.equal(await note(page).inputValue(), long + " Added Drops.");
   for (const width of [360, 1280]) {
     await resize(page, width, 800);

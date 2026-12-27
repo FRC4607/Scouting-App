@@ -21,6 +21,7 @@ export function lookVars(look: LookDoc): Record<string, string> {
     "--radius": look.radius + "px",
     "--edge": look.edge + "px",
     "--text": look.size === "large" ? "1.12" : "1",
+    "--dark": textOn(look.ground) === WHITE ? "1" : "0", // for a logo of one color
     "color-scheme": textOn(look.ground) === WHITE ? "dark" : "light", // for scroll bars and other parts the browser draws
   };
 }

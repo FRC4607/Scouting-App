@@ -92,6 +92,7 @@ test("everything that can be pressed has a name of its own, and it begins with t
   for (const id of ["", ids.odd, ids.pit]) {
     await openReports(page, here.url, id);
     await shows(page, "main", /M\b/);
+    await settled(page); // while a screen rests nobody can press anything on it
     const names = (await spokenOn(page)).filter(({ role }) => ["button", "link", "textbox", "searchbox", "combobox"].includes(role)).map(({ name }) => name);
     assert.ok(names.length > 10 && names.every(Boolean), names.join(" | "));
     assert.deepEqual(names.filter((name, n) => names.indexOf(name) < n), []);

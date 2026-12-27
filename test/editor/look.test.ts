@@ -33,12 +33,12 @@ test("every tap changes one thing at once and is one step, and the words say how
   const before = await look(), name = page.getByRole("textbox", { name: "Name of the app" });
   await name.press("End");
   await name.pressSequentially(" 9980");
-  await button(page, "Blue").click();
+  await button(page, "Red").click();
   await button(page, "Square, Corners").click();
   await button(page, "Large, Text size").click();
-  assert.deepEqual(await look(), { ...before, app: "CIS Scouting 9980", accent: "#0b5cad", radius: 2, size: "large" });
-  assert.deepEqual([await isPressed("Blue"), await isPressed("Orange"), await isPressed("Square, Corners"), await isPressed("Large, Text size")], ["true", "false", "true", "true"]);
-  await page.getByText("Blue. Its words are white and easy to read, contrast 6.7 to 1. It is also the color of the blue alliance.").waitFor();
+  assert.deepEqual(await look(), { ...before, app: "CIS Scouting 9980", accent: "#c4161c", radius: 2, size: "large" });
+  assert.deepEqual([await isPressed("Red"), await isPressed("Blue"), await isPressed("Square, Corners"), await isPressed("Large, Text size")], ["true", "false", "true", "true"]);
+  await page.getByText("Red. Its words are white and easy to read, contrast 6.0 to 1. It is also the color of the red alliance.").waitFor();
   await button(page, "Yellow").click();
   await page.getByText("Yellow. Its words are black and very easy to read, contrast 14.9 to 1. Alliance red and blue never change").waitFor();
   for (let n = 0; n < 5; n++) await undo();
@@ -75,25 +75,26 @@ test("the colors that are the same as those of an alliance say so", async () => 
   }
 });
 
-test("a color that somebody picks can be seen on a button at that moment, and the picked one has a dark edge", async () => {
+test("a color that somebody picks can be seen on a button at that moment, and the picked one has an edge in the color of the words", async () => {
   for (const [width, height] of [[1280, 720], [390, 844]] as const) {
     await resize(page, width, height);
     if (width === 390 && !(await page.locator(".panel").isVisible())) await button(page, "Look").click();
     const inkOf = (place: string) => page.locator(place).evaluate(one => getComputedStyle(one).borderTopColor);
     await button(page, "Green").click();
     await inSight(page, ".look .main");
-    assert.equal(await inkOf(".colors [title=Green]"), "rgb(27, 24, 20)");
+    assert.equal(await inkOf(".colors [title=Green]"), "rgb(255, 255, 255)");
     await page.getByLabel("Another color").fill("#00a3a3");
     await inSight(page, ".look .main");
     const sample = page.locator(".look .main");
     assert.equal(await sample.evaluate(one => getComputedStyle(one).backgroundColor), "rgb(0, 163, 163)");
     assert.ok((await sample.boundingBox())!.height >= 44);
-    assert.equal(await inkOf(".other input"), "rgb(27, 24, 20)", "a color of one’s own is marked in the same way");
+    assert.equal(await inkOf(".other input"), "rgb(255, 255, 255)", "a color of one’s own is marked in the same way");
   }
 });
 
-test("the button that shows the color has an edge, also when it is as white as the panel", async () => {
-  await button(page, "Hex").click();
+test("the button that shows the color has an edge, also when it is as dark as the panel", async () => {
+  await button(page, "Dunes").click();
+  await button(page, "Black").click();
   const [edge, ground] = await page.locator(".look .main").evaluate(one =>
     [getComputedStyle(one).boxShadow, getComputedStyle(one.closest(".panel")!).backgroundColor]
       .map(words => "#" + (words.match(/\d+/g) ?? []).slice(0, 3).map(part => Number(part).toString(16).padStart(2, "0")).join("")));
@@ -168,6 +169,25 @@ async function next(before: string) {
   }, made);
   return { logo: made, ...size };
 }
+
+test("a logo of one color is white on a dark look and black on a light one, and any other stays as it is", async () => {
+  const onCanvas = page.locator(".device .head img"), filterOf = (place: typeof onCanvas) => place.evaluate(one => getComputedStyle(one).filter);
+  for (const [name, isDark] of [["Dunes", 0], ["Sunlight", 0], ["Hex", 1]] as const) {
+    await button(page, name).click();
+    await page.waitForFunction(dark => getComputedStyle(document.querySelector(".device .head img")!).filter === `brightness(0) invert(${dark})`, isDark);
+    assert.equal(await filterOf(page.locator(".look img")), "brightness(0) invert(1)", "the panel wears the look that is live");
+  }
+  const sign = (inner: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><circle cx="200" cy="100" r="75"/>${inner}</svg>`);
+  for (const [what, inner] of [["with a white part", '<circle cx="200" cy="100" r="40" fill="#fff"/>'], ["red", '<circle cx="200" cy="100" r="80" fill="#c4161c"/>'],
+    ["with a ground of its own", '<path d="M0 0h400v200H0z"/>']] as const) {
+    const before = await logo();
+    await pick("sign.svg", "image/svg+xml", sign(inner));
+    await next(before);
+    await onCanvas.evaluate(one => (one as HTMLImageElement).decode());
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".device .head img")!).filter === "none");
+    assert.equal(await filterOf(page.locator(".look img")), "none", what);
+  }
+});
 
 test("a photo of several MB, a sign with clear corners and a drawing all become a small logo", async () => {
   const photo = await drawn("photo");

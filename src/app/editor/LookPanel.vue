@@ -11,6 +11,7 @@ import { focusOn, useWork } from "../common/work.ts";
 import { shrink } from "../phone/photos.ts";
 import { lookVars } from "../style/look.ts";
 import { LOOKS } from "../style/looks.ts";
+import Mark from "../style/Mark.vue";
 import { EDITING } from "./editing.ts";
 import PanelHead from "./PanelHead.vue";
 import PickFile from "./PickFile.vue";
@@ -79,12 +80,15 @@ const SIZES: [LookDoc["size"], string][] = [["normal", "Normal"], ["large", "Lar
     <div ref="logo" class="stack" role="group" aria-label="Logo">
       <b>Logo</b>
       <div class="keys">
-        <img v-if="look.logo" :src="look.logo" width="46" height="46" alt="The logo now">
+        <Mark v-if="look.logo" :logo="look.logo" :size="46" />
         <PickFile accept="image/*" :aria-disabled="busy" @pick="takeLogo">{{ busy ? "One moment" : "Choose a picture" }}</PickFile>
         <button v-if="look.logo" type="button" class="key" aria-label="Remove the logo" @click="removeLogo">Remove</button>
       </div>
       <Outcome :outcome="outcome" />
-      <small>A new name and logo do not change the icon on the home screen of a phone.</small>
+      <small>
+        A logo in black or white alone turns black on light looks and white on dark ones, when one can see through the rest of the picture.
+        A new name and logo do not change the icon on the home screen of a phone.
+      </small>
     </div>
 
     <div class="stack" role="group" aria-label="Start from">
@@ -122,8 +126,6 @@ const SIZES: [LookDoc["size"], string][] = [["normal", "Normal"], ["large", "Lar
 <style scoped>
 .look { gap: 18px; }
 .look > .stack { gap: 6px; }
-img { object-fit: contain; }
-
 .looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5em), 1fr)); gap: 8px; }
 .looks button {
   display: grid; gap: 4px; padding: 5px 5px 7px; border: 2px solid transparent; border-radius: calc(var(--radius) * .75);
@@ -142,6 +144,6 @@ img { object-fit: contain; }
 .other { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .other input { padding: 5px; background: none; font-size: 16px; }
 @media (forced-colors: active) { .colors [aria-pressed="true"] { outline: 3px solid Highlight; } }
-/* With a line around it, because the button of a dark look can be as white as this panel. */
+/* With a line around it, because the button of another look can have the color of this panel. */
 .main { cursor: default; box-shadow: 0 0 0 1px var(--line); }
 </style>

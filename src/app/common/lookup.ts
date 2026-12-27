@@ -10,7 +10,7 @@ const designs = computed(() => bundle.value?.designs ?? []);
 /* ---------- the look ---------- */
 
 export const look = computed(() => designs.value.find(d => d.kind === "look")?.live.doc as LookDoc | undefined);
-export const appName = computed(() => look.value?.app ?? "Scouting");
+export const appName = computed(() => look.value?.app ?? "CIS Scouting");
 
 /**
  * The words on the tab of the browser, and what a screen reader says first about a window.

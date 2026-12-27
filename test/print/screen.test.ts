@@ -166,7 +166,7 @@ test("right after the screen has opened nothing can be pressed, so a double tap 
     await rested;
     return [before, under(), document.activeElement!.tagName, document.title];
   });
-  assert.deepEqual(pressed, [false, true, "H1", "Match sheets, Scouting"]);
+  assert.deepEqual(pressed, [false, true, "H1", "Match sheets, CIS Scouting"]);
   await page.context().close();
 });
 

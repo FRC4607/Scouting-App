@@ -36,19 +36,20 @@
   --red: #c4161c;
   --blue: #0b5cad;
 
-  /* The Dunes look, for a phone that has not joined yet. A test keeps it equal to looks.ts and start/look.json. */
-  color-scheme: light;
-  --ground: #efe2cd;
-  --panel: #ffffff;
-  --ink: #1b1814;
-  --soft: #665b4c;
-  --line: #d8c6a8;
-  --accent: #f2b45f;
-  --on-accent: #000000;
-  --wrong: #c4161c;
-  --radius: 12px;
+  /* The look of the team, for a phone that has not joined yet: Hex with blue buttons. A test keeps it equal to start/look.json. */
+  color-scheme: dark;
+  --ground: #171717;
+  --panel: #262626;
+  --ink: #ffffff;
+  --soft: #bdbdbd;
+  --line: #444444;
+  --accent: #0b5cad;
+  --on-accent: #ffffff;
+  --wrong: #ff8f87;
+  --radius: 6px;
   --edge: 1px;
   --text: 1;
+  --dark: 1;
 }
 
 /* ---------- elements ---------- */

@@ -48,7 +48,8 @@ build it and start it this way. The development version is never stored on the p
 One test file alone: `node --test test/shared/form.test.ts`. The best one to begin with is `test/whole/morning.test.ts`. It plays the morning of an
 event with one laptop and six phones, from the first start of the server to the tables, and it reads like a story.
 On Windows the longest tests of `deploy.sh` are left out. GitHub runs all of them. What fails there stands on the page of the run, with the reason.
-A test that fails only there mostly does not wait for what it needs. With `SLOW` set to 6 every page is six times as slow, and it fails on a laptop too.
+A test that fails only there mostly does not wait for what it needs. With `SLOW` set to 6
+every page is six times as slow, and with `LATE` set to 700 every answer of a server comes up to 700 ms later. Then it fails on a laptop too.
 
 GitHub does two things more. It runs the tests of the server on a real PostgreSQL too. On a laptop that happens when `TEST_DATABASE_URL` holds the
 address of one, such as `postgres://postgres:password@localhost:5432/postgres`. And it puts a release on a server with the real Docker.
@@ -71,7 +72,7 @@ address of one, such as `postgres://postgres:password@localhost:5432/postgres`. 
 | `src/server/db` | everything that talks to the database. `steps.ts` builds the app's own tables, `publish.ts` takes a new version of a form, `views.ts` makes the tables for other programs |
 | `src/server/backup` | the backup of every night, the second machine, and putting a backup back |
 | `src/server/start` | the first forms and result screens, and the look of the app |
-| `public` | icons, and `sw.js`, which keeps the app on the phone |
+| `public` | `sw.js`, which keeps the app on the phone, and the icons: `logo.png` is what people see before they have joined, all others are for home screens and tabs. The logo inside the app is part of the look, and an admin changes it |
 | `test` | the tests, in folders like those in `src`. The screens of scouts are tested in `screens`, `deploy.sh` and the settings in `ops`. What they share is in `test/help` |
 
 The way of a report: every tap is stored on the phone at once. Save closes the report. The phone sends it, and the server answers with a

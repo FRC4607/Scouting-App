@@ -360,7 +360,7 @@ test("a form that is published while a report is open changes nothing in it, and
     return doc;
   });
   await lookAtServer(page);
-  await untilStored(page, ({ forms }) => forms.match === 2);
+  await untilStored(page, ({ forms }) => forms.match === version.number);
   assert.equal(await page.locator(".big-key").count(), 3);
   await page.reload();
   await undo(page, "Teleop cycles 2");

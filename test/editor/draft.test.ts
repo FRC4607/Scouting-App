@@ -170,8 +170,9 @@ for (const isSent of [true, false])
     await saved(page, draft);
     await loseSignal(page);
     await make(draft, rename(AUTO_ID, "Auto fuel"));
+    await lendRights(here.db, device!.id, 0); // the two hours are over
     await findSignal(page);
-    await lend(0); // the two hours are over
+    await Promise.all([page.waitForResponse("**/edits"), lookNow(page)]); // the server says no to the change
     await page.getByText("This device is no admin any more. 1 change to Match is only on it.").waitFor();
     await page.getByRole("heading", { name: "Hi, Mia" }).waitFor(); // the editor is gone
 

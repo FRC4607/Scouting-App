@@ -11,10 +11,10 @@ import type { Answers, FormDoc, Item, LookDoc, Option, Seat } from "../../src/sh
 /* ---------- looks ---------- */
 
 const noLogo = { kind: "look", app: "Scouting", logo: "" } as const;
-/** The three looks as a team would publish them. Dunes has the name and the logo of a new server. */
+/** The three looks as a team would publish them. Hex is the look of a new server, and Dunes has its name and its logo as well. */
 export const looks: Record<LookName, LookDoc> = {
   dunes: { ...(startLook as LookDoc), ...LOOKS.dunes.look },
-  hex: { ...noLogo, ...LOOKS.hex.look },
+  hex: startLook as LookDoc,
   sunlight: { ...noLogo, ...LOOKS.sunlight.look },
 };
 

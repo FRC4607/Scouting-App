@@ -105,7 +105,7 @@ async function colorAt(page: Page, x: number, y: number): Promise<string> {
 }
 
 test("a row of many tabs keeps its height, and a shade at its edge says that there are more", async () => {
-  const usual = here.chrome, INK = "27,24,20";
+  const usual = here.chrome, INK = "255,255,255";
   here.chrome = await chromium.launch({ channel: "chrome", headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] }); // as on a laptop with Windows
   try {
     const page = await here.admin(LAPTOP), heightOf = () => page.locator(".top").evaluate(row => row.getBoundingClientRect().height);
@@ -464,7 +464,7 @@ test("in a contrast theme the dot of a form with changes can still be seen", asy
   await begin(here, "match", [label(AUTO_ID, "Fuel in auto")]);
   const page = await edit(here, "pit", { ...LAPTOP, forcedColors: "active", colorScheme: "dark" });
   const dot = await page.getByRole("link", { name: "Match not published" }).locator("i").evaluate(dot => getComputedStyle(dot).backgroundColor);
-  assert.equal(dot, "rgb(242, 180, 95)");
+  assert.equal(dot, "rgb(11, 92, 173)");
 });
 
 for (const [name, look] of Object.entries(looks))

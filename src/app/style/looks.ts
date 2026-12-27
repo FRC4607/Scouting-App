@@ -8,7 +8,6 @@ interface Ready {
   look: Omit<LookDoc, "kind" | "app" | "logo">; // laid over the look of a team, it changes all of it but the name and the logo
 }
 export const LOOKS: Record<LookName, Ready> = {
-  // What a new server and a phone that has not joined yet wear. A test keeps it equal to start/look.json and base.css.
   dunes: {
     name: "Dunes",
     look: {

@@ -281,7 +281,7 @@ test("a screen about all teams has the same head as in the app", async () => {
     return [head.querySelectorAll("img").length, ...words.sort(), getComputedStyle(at).backgroundColor];
   });
   const page = await begin(here, "board"), drawn = await headOn(page, ".device .head");
-  assert.deepEqual(drawn, [1, "CIS Scouting", "Event board", "rgb(239, 226, 205)"]);
+  assert.deepEqual(drawn, [1, "CIS Scouting", "Event board", "rgb(23, 23, 23)"]);
   await page.goto(here.url + "/results/board");
   await page.getByRole("heading", { name: "Event board" }).waitFor();
   assert.deepEqual(await headOn(page, ".rests > header"), drawn);
@@ -343,11 +343,11 @@ test("a tile about a form that is off the phones says so, and never that nobody 
 test("on the tab of the look the first page of the match form wears the draft, and all around it stays as it is", async () => {
   const page = await begin(here, "look"), set = (key: string, to: string): Edit => ({ do: "set", part: "", key, to });
   const groundOf = (place: string) => page.locator(place).evaluate(element => getComputedStyle(element).backgroundColor);
-  assert.deepEqual([await groundOf(".device"), await groundOf(".editor")], ["rgb(239, 226, 205)", "rgb(255, 255, 255)"]);
-  const { ground, panel, ink } = looks.hex, colors = [set("ground", ground), set("panel", panel), set("ink", ink)];
+  assert.deepEqual([await groundOf(".device"), await groundOf(".editor")], ["rgb(23, 23, 23)", "rgb(38, 38, 38)"]);
+  const { ground, panel, ink } = looks.dunes, colors = [set("ground", ground), set("panel", panel), set("ink", ink)];
   await change(here, "look", [...colors, set("app", "Hawk Eye"), set("logo", ""), set("size", "large")], "Priya");
   await page.locator(".head", { hasText: "Hawk Eye" }).waitFor();
-  assert.deepEqual([await groundOf(".device"), await groundOf(".editor")], ["rgb(23, 23, 23)", "rgb(255, 255, 255)"]);
+  assert.deepEqual([await groundOf(".device"), await groundOf(".editor")], ["rgb(239, 226, 205)", "rgb(38, 38, 38)"]);
   assert.equal(await page.locator(".head img").count(), 0, "without a logo there is the plain mark");
   assert.equal(await page.locator(".device").evaluate(device => parseFloat(getComputedStyle(device).fontSize)), 16 * 1.12);
   assert.deepEqual(await page.locator(".device .big-key-label").allInnerTexts(), ["Auto cycles", "Teleop cycles", "Broke down?"]);

@@ -8,6 +8,7 @@ import { publish } from "../../src/server/db/publish.ts";
 import { saveSetting } from "../../src/server/db/settings.ts";
 import type { FormDoc } from "../../src/shared/types.ts";
 import { doubleTap } from "../help/hands.ts";
+import { looks } from "../help/samples.ts";
 import { publishNow, putAway, smallForm, withEvent } from "../help/screens/event.ts";
 import {
   begin, bumper, chipSays, countAndSave, isThere, join, lookAtServer, named, next, open, press, reportsBy, scoutNext, settled, shows, tap,
@@ -509,14 +510,13 @@ test("every other live form gets a card: one more about a robot, one more about 
 test("the pits have a card with how many are done, and the look comes from the server while the app is open", async () => {
   const { page, end } = await begin(here), ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await shows(page, "a.card", /^Pit scouting 0 of 18 done$/);
-  assert.equal(await ground(), "rgb(239, 226, 205)");
-  const dark = { app: "Dark scouting", ground: "#171717", panel: "#262626", ink: "#ffffff", soft: "#bdbdbd", logo: "" };
-  await publishNow(here, "look", look => ({ ...look, ...dark }));
-  await lookAtServer(page);
-  await page.getByText("Dark scouting").waitFor();
   assert.equal(await ground(), "rgb(23, 23, 23)");
+  await publishNow(here, "look", () => ({ ...looks.dunes, app: "Sandy scouting", logo: "" }));
+  await lookAtServer(page);
+  await page.getByText("Sandy scouting").waitFor();
+  assert.equal(await ground(), "rgb(239, 226, 205)");
   await open(page, here.url);
-  assert.equal(await ground(), "rgb(23, 23, 23)", "also right after the start");
+  assert.equal(await ground(), "rgb(239, 226, 205)", "also right after the start");
   await end();
 });
 

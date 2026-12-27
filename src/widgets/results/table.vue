@@ -143,7 +143,7 @@ button, .team { margin-inline: -7px; padding-inline: 7px; } /* so the frame of t
 button span { text-decoration: underline 1px; text-underline-offset: 3px; }
 button small { font-weight: 400; }
 [aria-sort] small { color: inherit; }
-@media (forced-colors: active) { button small { forced-color-adjust: none; color: ButtonText; } } /* or its ground covers the line under the title */
+@media (forced-colors: active) { :is(button, [aria-sort]) small { forced-color-adjust: none; color: ButtonText; } } /* or its ground covers the line under the title */
 button .icon { margin-inline: -2px 3px; vertical-align: -.2em; }
 .label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: break-word; }
 </style>

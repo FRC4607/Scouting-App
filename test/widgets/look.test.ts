@@ -6,6 +6,7 @@ import { lookVars } from "../../src/app/style/look.ts";
 import { LOOKS } from "../../src/app/style/looks.ts";
 import startLook from "../../src/server/start/look.json" with { type: "json" };
 import { contrast } from "../../src/shared/contrast.ts";
+import type { LookDoc } from "../../src/shared/types.ts";
 import { widgets } from "../../src/widgets/index.ts";
 import { looks } from "../help/samples.ts";
 
@@ -28,7 +29,8 @@ test("the words on the accent are black or white and readable on every color an 
 
 test("all three looks are readable, also what is wrong and what is selected", () => {
   const pairs = ["ink on ground", "ink on panel", "soft on ground", "soft on panel", "panel on ink", "on-accent on accent", "wrong on panel"];
-  for (const [name, look] of Object.entries(looks)) {
+  const ready = Object.entries(LOOKS).map(([name, { look }]) => [name, { ...looks.dunes, ...look }] as const); // as they are before a team changes them
+  for (const [name, look] of [...Object.entries(looks), ...ready]) {
     assert.equal(look.preset, name, "the editor finds by it which one a team has");
     const color = lookVars(look);
     for (const pair of pairs) {
@@ -42,10 +44,10 @@ test("white is readable on the red and the blue of the alliances", () => {
   for (const side of ["--red", "--blue"]) assert.ok(contrast("#ffffff", inCss(side)!) >= 4.5, side);
 });
 
-test("a new server and a phone that has not joined yet both wear Dunes", () => {
+test("a new server and a phone that has not joined yet both wear the look of the team, which is Hex with blue buttons and soft corners", () => {
   const { kind, app, logo, ...look } = startLook;
-  assert.deepEqual(look, LOOKS.dunes.look);
-  for (const [name, value] of Object.entries(lookVars(looks.dunes))) assert.equal(inCss(name), value, name);
+  assert.deepEqual(look, { ...LOOKS.hex.look, accent: "#0b5cad", radius: 6 });
+  for (const [name, value] of Object.entries(lookVars(startLook as LookDoc))) assert.equal(inCss(name), value, name);
 });
 
 test("every widget has a drawing and an icon", () => {

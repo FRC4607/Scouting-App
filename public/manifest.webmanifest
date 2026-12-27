@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Scouting",
-  "short_name": "Scouting",
+  "name": "CIS Scouting",
+  "short_name": "CIS Scouting",
   "description": "Match and pit scouting that works without signal",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b1814",
-  "theme_color": "#1b1814",
+  "background_color": "#171717",
+  "theme_color": "#171717",
   "icons": [
     {
       "src": "/icons/icon-192.png",

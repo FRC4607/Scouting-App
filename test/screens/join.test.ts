@@ -27,6 +27,8 @@ test("a scout joins with the code in any case and a first name, sees what the ph
   const page = await here.phone();
   await open(page, here.url);
   await title(page, "Join your team");
+  assert.equal(await page.title(), "Join your team, CIS Scouting");
+  assert.ok(await page.locator("header img").evaluate(logo => (logo as HTMLImageElement).naturalWidth > 0), "the logo of the team is here before anybody has joined");
   await type(page, "demodemo", " Avery ");
   await press(page, "Join");
   for (const point of ["App stored", "Forms stored", "Schedule and teams", "Room for photos"]) await done(page, point);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import { withEvent } from "../help/screens/event.ts";
-import { begin, chipSays, choose, holdPhotos, named, pictures, press, reportsBy, shows, title } from "../help/screens/scout.ts";
+import { begin, chipSays, choose, holdPhotos, named, pictures, press, reportsBy, shows, storeApp, title } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
 import { losePhoto, untilStored } from "../help/screens/storage.ts";
 
@@ -182,6 +182,8 @@ test("photos go on being stored when the scout turns the page or leaves the form
 
 test("a photo that is lost is named, and Take it again opens its page with the place for it empty", async () => {
   const { page, name, end } = await inThePits(), files = await pictures(page, 3, 800, 600);
+  await storeApp(page); // it is loaded anew without signal below
+  await press(page, "Pits");
   await press(page, "9975 Torque Theory, to do");
   await press(page, "Photos");
   await page.context().setOffline(true);
