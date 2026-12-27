@@ -24,7 +24,8 @@ export async function updateNow(): Promise<void> {
   await calm;
   const waiting = registration?.waiting;
   if (!waiting) return reload(); // another window was faster
-  waiting.addEventListener("statechange", () => { if (waiting.state === "activated") reload(); });
+  // It can also be gone, when a still newer one has taken its place. That one is offered after the page has opened again.
+  waiting.addEventListener("statechange", () => { if (updating.value && /activated|redundant/.test(waiting.state)) reload(); });
   waiting.postMessage("update"); // see public/sw.js
 }
 /** Not when the scout has gone on to a form meanwhile. The Scout screen then offers the new version again, and it is there at once. */
@@ -37,8 +38,10 @@ async function look(): Promise<void> {
   const active = !!registration?.active;
   // When another window has switched to a newer version, the files of the one that this window still shows are gone.
   const replaced = active && !(await caches.has("app-" + build));
-  updateReady.value = replaced || !!registration?.waiting;
-  appStored.value = active && (await caches.match("/index.html")) !== undefined;
+  updateReady.value = replaced || (active && !!registration?.waiting); // the very first version waits for a moment, too
+  // Without this script the page stays empty, and a browser can lose it alone.
+  const needed = ["/index.html", ...(replaced ? [] : [import.meta.url])];
+  appStored.value = active && (await Promise.all(needed.map(name => caches.match(name)))).every(Boolean);
 }
 const follow = (one: ServiceWorker | null): void => one?.addEventListener("statechange", look);
 
@@ -49,7 +52,8 @@ const follow = (one: ServiceWorker | null): void => one?.addEventListener("state
 async function check(): Promise<void> {
   if (!worker || document.hidden) return;
   try {
-    const now = await worker.register("/sw.js", { updateViaCache: "none" });
+    // While a new version is loading, the browser answers register() only when that is over, on a slow line after minutes.
+    const now = (await worker.getRegistration()) ?? (await worker.register("/sw.js", { updateViaCache: "none" }));
     if (now !== registration) {
       registration = now;
       now.addEventListener("updatefound", () => follow(now.installing));
@@ -64,4 +68,5 @@ async function check(): Promise<void> {
 }
 document.addEventListener("visibilitychange", check);
 setInterval(check, waits.quiet);
+worker?.addEventListener("message", look); // files that the browser had lost are here again, see public/sw.js
 void check();

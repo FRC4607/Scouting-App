@@ -11,7 +11,7 @@ import { AT_ONCE } from "../../src/shared/api.ts";
 import { editsTo, type Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import type { Doc, FormDoc, Item } from "../../src/shared/types.ts";
-import { counter } from "../help/app.ts";
+import { counter, sealed } from "../help/app.ts";
 import { resize } from "../help/measure.ts";
 import { draftOn, faultsIn, lookNow, make, onServer, openEditor, saved, storedOn, until, type Draft } from "../help/screens/draft.ts";
 import { publishNow } from "../help/screens/event.ts";
@@ -197,6 +197,7 @@ for (const isSent of [true, false])
       const slow = Promise.withResolvers<void>();
       await page.route("**/edits", async route => { await slow.promise; await route.continue(); });
       await button(page, "Send it").click();
+      await button(page, "One moment").waitFor();
       await goTo(page, "/mine");
       await button(page, "Change name").click();
       slow.resolve();
@@ -212,6 +213,30 @@ for (const isSent of [true, false])
     } else await page.waitForFunction(() => document.activeElement!.tagName === "H1"); // the button is gone
     await page.context().close();
   });
+
+test("whoever types while something is sent that somebody else has left goes on with that", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url), name = page.locator(".phone [name=name]");
+  const slow = Promise.withResolvers<void>();
+  await saved(page, draft);
+  await loseSignal(page);
+  await make(draft, rename(AUTO_ID, "Auto fuel"));
+  await goTo(page, "/mine");
+  await page.getByText("1 change to Match is only on this device.").waitFor();
+  await button(page, "Change name").click();
+  await name.fill("Priya"); // she has the laptop now
+  await page.locator(".phone").getByRole("button", { name: "Change name" }).click();
+  await findSignal(page);
+  await lookNow(page);
+  await page.route("**/edits", async route => { await slow.promise; await route.continue(); });
+  await button(page, "Send it").click();
+  await button(page, "Change name").click();
+  await name.fill("Priya");
+  slow.resolve();
+  await page.getByText("Sam has left").waitFor({ state: "detached" });
+  await page.keyboard.type(" M");
+  assert.equal(await name.inputValue(), "Priya M");
+  await page.context().close();
+});
 
 test("whoever is in the editor when borrowed rights end reads so, also when nothing is left", async () => {
   const page = await here.phone({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -417,6 +442,31 @@ test("a letter takes only the place of the letter before, and not that of a chan
   await page.context().close();
 });
 
+test("letters that arrive after the app has given up waiting for that do not take the place of those that were typed since", async () => {
+  const page = await here.admin(), draft = await openEditor(page, here.url);
+  const type = (words: string) => draft.evaluate((draft, [part, words]) => {
+    draft.make([{ do: "set", part: part!, key: "label", to: words }], true);
+  }, [AUTO_ID, words]);
+  await saved(page, draft);
+  let stuck = ""; // somewhere in the network, with the first letters in it
+  await page.route("**/edits", async route => {
+    const body = route.request().postData()!;
+    if (stuck || !body.includes("Auto f")) return route.continue();
+    stuck = body;
+    await route.abort();
+  });
+  await type("Auto f");
+  await page.waitForFunction(({ trouble }) => trouble.value, draft);
+  await type("Auto fuel");
+  await lookNow(page);
+  await saved(page, draft);
+  const post = (body: string) => fetch("/api/admin/designs/match/edits", { method: "POST", headers: { "content-type": "application/json" }, body })
+    .then(answer => answer.status);
+  assert.equal(await page.evaluate(post, stuck), 200);
+  assert.equal((await onTheServer())[0], "Auto fuel");
+  await page.context().close();
+});
+
 /* ---------- one step ---------- */
 
 test("letters typed into one box are one step and few changes, and the next box is a step of its own", async () => {
@@ -581,11 +631,12 @@ test("a version that somebody publishes in the terminal comes in, with the chang
   await page.context().close();
 });
 
-for (const isOlder of [false, true])
-  test("what an open editor has saved is there again after a backup from before was put back, in the same order and once"
-    + (isOlder ? ", also when a version is lost together with it" : ""), async () => {
-    const { base: first } = (await openFile())!;
-    if (isOlder) await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+for (const [isOlder, isBack, more] of [
+  [false, false, ""], [true, false, ", also when a version is lost together with it"], [true, true, ", also when a phone brings that version back first"],
+] as const)
+  test("what an open editor has saved is there again after a backup from before was put back, in the same order and once" + more, async () => {
+    const { base: first } = (await openFile())!, mia = await here.scout("Mia");
+    const version = isOlder && await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
     const page = await here.admin(), draft = await openEditor(page, here.url);
     await make(draft, add("Fouls"));
     await saved(page, draft);
@@ -596,6 +647,8 @@ for (const isOlder of [false, true])
     if (isOlder) await here.db.query("alter table app.design_versions disable trigger all");
     if (isOlder) await here.db.query("update app.designs set live = $1 where slug = 'match'", [first]);
     if (isOlder) await here.db.query("delete from app.design_versions where number = 2");
+    if (version && isBack) await mia("PUT", "/api/versions/" + version.id, { version: await sealed(here.db, version) });
+    assert.equal((await openFile())!.versions.length, isBack ? 2 : 1);
     await lookNow(page);
     await arrives("Drops", "Fouls called");
     await saved(page, draft);

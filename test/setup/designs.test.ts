@@ -75,6 +75,28 @@ test("what was changed without signal goes out when Setup is open, whichever for
   await page.context().close();
 });
 
+test("a change that goes out after its editor was left stands in the list, also when that was asked for a moment before", async () => {
+  const page = await here.admin(), hasBoth = Promise.withResolvers<void>(), isSent = Promise.withResolvers<void>();
+  let answers = 0;
+  await page.route("**/api/admin/status", async route => {
+    const answer = await route.fetch();
+    if (++answers === 2) hasBoth.resolve();
+    if (answers <= 2) await isSent.promise; // the editor and then Setup have asked before the change was there, and both hear it late
+    await route.fulfill({ response: answer });
+  });
+  await page.route("**/edits", async route => {
+    if (route.request().postDataJSON().edits.length) await hasBoth.promise;
+    await route.continue();
+  });
+  const draft = await openEditor(page, here.url), sent = page.waitForResponse(answer => !!answer.request().postData()?.includes("Changed"));
+  await make(draft, { do: "set", part: "", key: "title", to: "Changed" });
+  await page.getByRole("link", { name: "Back to Setup" }).click();
+  await sent;
+  isSent.resolve();
+  await line(page, "Match").getByText("1 change is not published.").waitFor({ timeout: 10_000 }); // long before the next look at the server
+  await page.context().close();
+});
+
 /* ---------- on the phones, or not ---------- */
 
 test("a form is taken off the phones after a question, its reports can still be had, and it can be put back", async () => {

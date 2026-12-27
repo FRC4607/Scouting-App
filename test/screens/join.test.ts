@@ -162,6 +162,18 @@ test("a phone that has joined as a scout becomes an admin with a link, under the
   await page.context().close();
 });
 
+test("on a phone that has joined, a personal link counts at once, also when no download comes after it", async () => {
+  const page = await here.phone();
+  await join(page, here.url, "Noor");
+  await page.goto("about:blank");
+  await page.route("**/api/bundle", route => route.abort());
+  await open(page, await linkFor("Noor"));
+  await press(page, "Join");
+  await press(page, "Go to Setup");
+  await page.getByRole("navigation", { name: "Parts of this page" }).waitFor();
+  await page.context().close();
+});
+
 test("in the app on the home screen of an iPhone, which has no address bar, an admin pastes the link instead of the code", async () => {
   const link = await linkFor("Theo"), browser = await here.phone({ ...PHONE, userAgent: IPHONE });
   await open(browser, link);

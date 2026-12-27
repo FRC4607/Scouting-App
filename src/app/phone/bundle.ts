@@ -6,7 +6,7 @@ import { isOver } from "../../shared/schedule.ts";
 import { uuid } from "../../shared/text.ts";
 import type { Version } from "../../shared/types.ts";
 import { widgets } from "../../widgets/index.ts";
-import { call, mustJoin, online } from "./api.ts";
+import { call, countJoin, mustJoin, online } from "./api.ts";
 import { load, readSkipped } from "./entries.ts";
 import { askToStay, hasRoomForPhotos, read, write } from "./store.ts";
 import { appStored } from "./update.ts";
@@ -80,9 +80,12 @@ let taken = 0; // number of the newest one that has arrived
 export async function refresh(): Promise<void> {
   const mine = ++asked;
   try {
-    const { reply } = await call<Bundle>("GET", "/api/bundle", undefined, { patience: waits.bundle });
+    // Kept only here. When Chrome keeps it too, it lets a second download wait 20 seconds for a first one that has no answer.
+    const { reply } = await call<Bundle>("GET", "/api/bundle", undefined, { patience: waits.bundle, cache: "no-store" });
+    // A later one was faster, or somebody has joined, or another window has stored one. Is a newer one here or on its way?
+    if (mine < taken) return mine === asked ? refresh() : undefined;
     const isBundle = Array.isArray(reply.designs) && reply.tag && reply.me;
-    if (!isBundle || mine < taken) return; // a download that began later was faster, and it is newer
+    if (!isBundle) return;
     taken = mine;
     await take(reply);
     if (isGivenBack(stored, reply.me)) await call("POST", "/api/leave", {});
@@ -132,6 +135,7 @@ async function fromDisk(): Promise<void> {
 }
 onNews(news => {
   if (!("bundle" in news)) return;
+  forgetAsked();
   // The other window has most likely talked to the server, so this one is signed in as well. If not, the next contact says so.
   fromDisk().then(() => { joinAgain.value = false; }, () => {});
 });
@@ -168,9 +172,17 @@ async function enter(path: string, body: Join | OpenInvite): Promise<void> {
 }
 
 async function signIn(path: string, body: Join | OpenInvite): Promise<void> {
-  const { name } = (await call<Me>("POST", path, body)).reply;
-  if (stored) await rename(name).catch(() => show({ ...stored!, name })); // it counts at once, also on a full phone
+  const me = (await call<Me>("POST", path, body)).reply;
+  forgetAsked();
+  // It counts at once, also on a full phone, and also when the download after it does not come.
+  const work = (now: Stored): Stored => ({ ...now, name: me.name, bundle: { ...now.bundle, me } });
+  if (stored) await change(work).catch(() => show(work(stored!)));
   joinAgain.value = false;
+}
+/** Somebody has joined, or another window has stored a download. What was asked before that can still be answered, and it knows less. */
+function forgetAsked(): void {
+  countJoin();
+  taken = asked + 1;
 }
 
 /** Another scout takes over this phone. */

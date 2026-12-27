@@ -14,7 +14,7 @@ export interface OnPage {
   seats: Partial<Record<Seat, string>>; // who watches which robot, by the plan
   isAdmin: boolean;
   asOf: number; // ms, when the server said all this. Without signal it stays behind, or every phone would seem silent because this one is
-  /** The address of a picture for an <img>, or null when it cannot be had now. */
+  /** The address of a picture for an <img>, or null when there is none. Rejects when the answer of the server gets lost. */
   picture(id: string): Promise<string | null>;
 }
 /** All of it can change while the screen is open, so a tile reads it inside of computed(). */

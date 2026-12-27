@@ -9,7 +9,7 @@ import { looks } from "../help/samples.ts";
 import {
   begin, brokenIn, draftOf, edit, fillPanel, inSight, itemOn, itemsOn, LAPTOP, openEditor, PHONE, pick, saved, stateOn, turnTo,
 } from "../help/screens/canvas.ts";
-import { faultsIn, lookNow } from "../help/screens/draft.ts";
+import { faultsIn, lookNow, until } from "../help/screens/draft.ts";
 import { publishNow, putAway } from "../help/screens/event.ts";
 import { AUTO_ID, COMMENTS_ID, TELEOP_ID } from "../help/screens/scout.ts";
 import { button, setup } from "../help/screens/setup.ts";
@@ -136,6 +136,24 @@ test("it says which version is live, and when no phone offers it", async () => {
   await page.locator(".state b", { hasText: "Version 2 is off the phones" }).waitFor();
 });
 
+test("nobody reads that it is live before that is known, and the first answer is enough for that and for the tabs", async () => {
+  await putAway(here, "ranking");
+  const page = await here.admin(LAPTOP), first = Promise.withResolvers<void>(), state = page.locator(".state");
+  let asked = 0;
+  await page.route("**/api/admin/status", async route => {
+    if (++asked > 1) return; // no answer comes
+    await first.promise;
+    await route.continue();
+  });
+  await page.goto(here.url + "/edit/ranking");
+  await state.getByText(/^Version \d$/).waitFor();
+  await lookNow(page);
+  await until(async () => asked === 2, "one more question to the server");
+  first.resolve();
+  await state.getByText(/^Version \d is off the phones$/).waitFor();
+  assert.equal(await tabs(page).count(), 7);
+});
+
 test("a form that a phone has brought back after a backup is not called new", async () => {
   await here.db.query("update app.designs set live = null where slug = 'ranking'");
   const page = await begin(here, "ranking");
@@ -246,6 +264,7 @@ test("a change that the server refuses is taken back, and a form that is not the
   await page.unroute("**/edits");
   await page.goto(here.url + "/edit/nothing");
   await page.getByText(/There is no form, result screen or look with this name/).waitFor();
+  await tabs(page).first().waitFor(); // they come with an answer of their own
   assert.equal(await tabs(page).count(), 7, "all others are still one tap away");
 });
 

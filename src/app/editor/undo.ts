@@ -77,8 +77,14 @@ export function useUndo({ name, doc, edits: all, put }: Changing) {
     add,
     canUndo: computed(() => own.value.done.length > 0), canRedo: computed(() => own.value.undone.length > 0),
     undo: () => turnBack("done", "undone"), redo: () => turnBack("undone", "done"),
-    /** After a publish from this editor, step by step would lead into the version before it. History leads there instead. */
-    forgetSteps: () => setSteps({ done: [], undone: [] }),
+    /**
+     * After a publish from this editor, step by step would lead into the version before it. History leads there instead. Call it when the publish
+     * begins, and what it gives when that is done: what somebody has changed meanwhile can still be taken back.
+     */
+    forgetSteps() {
+      const old = new Set([...own.value.done, ...own.value.undone]), since = (steps: Step[]) => steps.filter(step => !old.has(step));
+      return () => setSteps({ done: since(own.value.done), undone: since(own.value.undone) });
+    },
   };
 }
 

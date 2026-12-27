@@ -6,6 +6,7 @@ import { after, beforeEach, test } from "node:test";
 import type { Page } from "playwright-core";
 import { designFile, liveDesigns } from "../../src/server/db/designs.ts";
 import { addEdits } from "../../src/server/db/drafts.ts";
+import { publish } from "../../src/server/db/publish.ts";
 import type { Edit } from "../../src/shared/draft.ts";
 import { itemsOf } from "../../src/shared/form.ts";
 import { fileText, type FormFile } from "../../src/shared/formfile.ts";
@@ -143,6 +144,133 @@ test("what is not published goes only after a question, and that says how much o
   await page.context().close();
 });
 
+test("what the server has not confirmed yet is in the question too, before an earlier version or a file takes its place", async () => {
+  await second();
+  const { page, draft } = await editorOf(), other = { ...(await liveOf("match")).doc, title: "Matches of another team" };
+  await page.route("**/edits", () => {}); // a slow line: the change is on its way, and no answer comes
+  await make(draft, add("Climbs"));
+  await openHistory(page);
+  for (const ask of [
+    () => openFile(page, other), () => button(page, "Go back to version 1").click(), () => button(page, "Throw away all changes").click(),
+  ]) {
+    await ask();
+    await sheet(page).getByText("1 change that is not published will go.").waitFor();
+    await button(page, "Keep it").click();
+  }
+  assert.equal((await save(page)).name, "match-draft.json", "a file with the change in it is not version 2");
+  assert.deepEqual(await draft.evaluate(({ waiting, canUndo }) => [waiting.value.length, canUndo.value]), [1, true]);
+  await page.context().close();
+});
+
+test("what changes between the answer to the question and that of the server stays, because nobody has read that it would go", async () => {
+  await second();
+  const { page, draft } = await editorOf(), slow = Promise.withResolvers<void>();
+  await make(draft, add("Climbs"));
+  await saved(page, draft);
+  await page.route("**/designs/match?version=*", async route => { await slow.promise; await route.continue(); });
+  await openHistory(page);
+  await button(page, "Go back to version 1").click();
+  await sheet(page).getByText("1 change that is not published will go.").waitFor();
+  await sayYes(page, "Go back to version 1");
+  await button(page, "One moment").waitFor();
+  await priyaMakes(add("Drops"));
+  await lookNow(page);
+  await page.waitForFunction(({ doc }) => JSON.stringify(doc.value).includes("Drops"), draft);
+  await page.locator(".state").getByText("2 changes saved, not published. Priya is working on it too.").waitFor(); // the page shows her change
+  assert.equal(await sheet(page).locator(".confirm p").first().innerText(), "1 change that is not published will go.", "hers does not");
+  slow.resolve();
+  await said(page, "This is version 1 again, with what was changed just now." + DRAFT);
+  assert.deepEqual((await shown(page, draft)).toSorted(), ["Drops", ...FIRST].toSorted());
+  await page.context().close();
+});
+
+for (const isInOrder of [true, false])
+  test("of two versions the one that was asked for last comes back, and its answer is the " + (isInOrder ? "second" : "first") + " one", async () => {
+    await second();
+    await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+    const { page, draft } = await editorOf(), { versions } = (await designFile(here.db, "match"))!;
+    const gates = new Map(versions.map(({ id }) => [id, Promise.withResolvers<void>()])), answer = (number: number) => {
+      const { id } = versions.find(version => version.number === number)!, isThere = page.waitForResponse("**/designs/match?version=" + id);
+      gates.get(id)!.resolve();
+      return isThere;
+    };
+    await page.route("**/designs/match?version=*", async route => {
+      await gates.get(new URL(route.request().url()).searchParams.get("version")!)!.promise;
+      await route.continue();
+    });
+    await make(draft, add("Climbs"));
+    await openHistory(page);
+    for (const back of ["Go back to version 1", "Go back to version 2"]) { // the first one was a mistake
+      await button(page, back).click();
+      await sayYes(page, back);
+      await button(page, back).waitFor({ state: "detached" });
+    }
+    if (isInOrder) {
+      await answer(1);
+      await button(page, "Go back to version 1").waitFor(); // nobody waits for it any more
+      assert.ok(await page.evaluate(() => document.activeElement!.closest(".confirm")), "the keyboard stays at the other question");
+      assert.ok((await shown(page, draft)).includes("Climbs"), "and nothing has changed");
+      await priyaMakes(rename("q_climbs_00", "Climbs in the end")); // that goes together with the question
+      await lookNow(page);
+      await page.waitForFunction(({ doc }) => JSON.stringify(doc.value).includes("in the end"), draft);
+    }
+    await answer(2);
+    await said(page, "This is version 2 again." + DRAFT);
+    if (!isInOrder) await answer(1);
+    await priyaMakes(add("Drops")); // what comes after all of these answers
+    await lookNow(page);
+    await page.waitForFunction(({ doc }) => JSON.stringify(doc.value).includes("Drops"), draft);
+    assert.deepEqual((await shown(page, draft)).toSorted(), ["Drops", "Fouls", ...FIRST].toSorted());
+    await page.context().close();
+  });
+
+test("whoever goes on editing before the server has answered does not want the earlier version or the file any more", async () => {
+  await second();
+  const { page, draft } = await editorOf(), { doc } = await liveOf("match"), slow = Promise.withResolvers<void>();
+  let answers = 0;
+  page.on("requestfinished", request => { if (request.url().includes("?version=")) answers++; });
+  await page.route("**/designs/match?version=*", async route => { await slow.promise; await route.continue(); });
+  await openHistory(page);
+  await button(page, "Go back to version 1").click();
+  await button(page, "One moment").waitFor(); // the one that was pressed says so
+  await sheet(page).getByText("Open a file").waitFor();
+  await button(page, "Keep editing").click();
+  await sheet(page).waitFor({ state: "detached" });
+  await openHistory(page);
+  await openFile(page, { slug: "match", base: "v_another_server", doc: { ...doc, title: "Matches of another team" } });
+  await sheet(page).getByText("One moment").waitFor();
+  await button(page, "Keep editing").click();
+  slow.resolve();
+  await until(async () => answers === 2, "both answers");
+  await priyaMakes(add("Drops")); // what comes after them
+  await lookNow(page);
+  await page.waitForFunction(({ doc }) => JSON.stringify(doc.value).includes("Drops"), draft);
+  assert.deepEqual((await shown(page, draft)).toSorted(), ["Drops", "Fouls", ...FIRST].toSorted());
+  assert.equal(((await draft.evaluate(({ doc }) => doc.value)) as FormDoc).title, "Match");
+  await page.context().close();
+});
+
+test("without signal all changes can be thrown away and a file made from the live version comes in, because that one is on this device", async () => {
+  const { page, draft } = await editorOf(), { id, doc } = await liveOf("match");
+  await make(draft, add("Climbs"));
+  await saved(page, draft);
+  await page.route("**/api/**", route => route.abort());
+  await openHistory(page);
+  await button(page, "Throw away all changes").click();
+  await sheet(page).getByText("1 change that is not published will go.").waitFor();
+  await sayYes(page, "Throw it away");
+  await said(page, "All changes are gone.");
+  await openHistory(page);
+  await openFile(page, { slug: "match", base: id, doc: { ...doc, title: "Matches" } });
+  await said(page, "The file is in the editor." + DRAFT);
+  await page.unroute("**/api/**");
+  await lookNow(page);
+  assert.deepEqual(await shown(page, draft), FIRST);
+  const there = (await onServer(here)).doc as FormDoc;
+  assert.deepEqual([there.title, labels(there)], ["Matches", FIRST]);
+  await page.context().close();
+});
+
 test("a version that a phone has brought back is newer than the live one, so nobody goes back to it", async () => {
   const live = await liveOf("match"), mia = await here.scout("Mia"), doc: FormDoc = { ...(live.doc as FormDoc), title: "Matches" };
   const version = await sealed(here.db, { ...live, id: newId("v"), number: 2, doc, hash: await hashOf(doc), at: new Date().toISOString(), note: "Clearer", by: "Priya" });
@@ -249,18 +377,40 @@ test("what a file changes about something that is gone by now is named, and nobo
 test("a file from another server takes the place of everything, so it asks first when something is not published", async () => {
   const { page, draft } = await editorOf(), { doc } = await liveOf("match");
   const other = { ...(doc as FormDoc), title: "Matches of another team" };
+  const slow = Promise.withResolvers<void>();
+  await page.route("**/designs/match?version=*", async route => { await slow.promise; await route.continue(); });
   await make(draft, add("Fouls"));
   await openHistory(page);
   await openFile(page, { slug: "match", base: "v_another_server", doc: other });
+  await sheet(page).getByText("One moment").waitFor(); // it asks the server for the version that the file was made from
+  slow.resolve();
   await sheet(page).getByText("1 change that is not published will go.").waitFor();
   await button(page, "Keep it").click();
   await until(() => page.getByLabel("Open a file").evaluate(box => box === document.activeElement), "the keyboard where the question came from");
   assert.ok((await shown(page, draft)).includes("Fouls"));
   await openFile(page, other); // the file of the command line holds only the form
+  await sheet(page).getByText("1 change that is not published will go.").waitFor();
   await sayYes(page, "Open the file");
   await said(page, "The file is in the editor." + DRAFT);
   assert.deepEqual(await shown(page, draft), FIRST);
   assert.equal(((await onServer(here)).doc as FormDoc).title, "Matches of another team");
+  await page.context().close();
+});
+
+test("when everything is published while it is asked what a file takes the place of, the question says that nothing gets lost", async () => {
+  const { page, draft } = await editorOf(), { doc } = await liveOf("match"), other = { ...(doc as FormDoc), title: "Matches of another team" };
+  await make(draft, add("Fouls"));
+  await saved(page, draft);
+  await openHistory(page);
+  await openFile(page, other);
+  await sheet(page).getByText("1 change that is not published will go.").waitFor();
+  const { base } = (await designFile(here.db, "match"))!, { doc: all, edits } = await onServer(here);
+  await publish(here.db, "match", { doc: all, base, same: [], note: "", edits: edits.map(({ id }) => id) }, "Priya");
+  await lookNow(page);
+  await sheet(page).getByText("What stands here is published by now, so nothing gets lost.").waitFor();
+  await sayYes(page, "Open the file");
+  await said(page, "The file is in the editor." + DRAFT);
+  assert.deepEqual(await shown(page, draft), FIRST);
   await page.context().close();
 });
 

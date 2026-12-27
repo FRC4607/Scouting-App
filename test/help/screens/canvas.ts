@@ -21,6 +21,7 @@ export const forgetDrafts = (here: Setup): Promise<unknown> => here.db.query("de
 /** For the start of a test: nobody else is there, and nothing but these changes is in any draft. */
 export async function begin(here: Setup, slug: string, edits: Edit[] = [], options: Options = LAPTOP): Promise<Page> {
   await Promise.all(here.chrome.contexts().map(context => context.close())); // first, because an open editor sends what it still has
+  await here.signOutAll();
   await forgetDrafts(here);
   await change(here, slug, edits);
   return edit(here, slug, options);
@@ -28,6 +29,7 @@ export async function begin(here: Setup, slug: string, edits: Edit[] = [], optio
 export async function openEditor(page: Page, slug: string): Promise<void> {
   await page.goto(new URL("/edit/" + slug, page.url()).href);
   await page.locator(".device").waitFor();
+  await page.locator(".top [aria-current]").waitFor(); // all tabs come together, with an answer of their own
   await page.waitForFunction(() => !document.querySelector(".rests[inert]"));
 }
 

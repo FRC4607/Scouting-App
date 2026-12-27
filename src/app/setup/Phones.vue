@@ -8,7 +8,7 @@ import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
 import { change, isForGood, load, now, status } from "../common/status.ts";
 import { ago, clockOf } from "../common/times.ts";
-import { focusOn, useWork } from "../common/work.ts";
+import { focusIfLost, focusOn, useWork } from "../common/work.ts";
 import { call } from "../phone/api.ts";
 import { bundle } from "../phone/bundle.ts";
 import Copy from "./Copy.vue";
@@ -85,7 +85,7 @@ const makeLink = () => run(async () => {
   made.value = { name: name.value.trim(), link: reply.link };
   name.value = "";
   void load();
-  void focusOn(() => sentence.value);
+  void focusIfLost(() => sentence.value);
 });
 function another() {
   made.value = null;

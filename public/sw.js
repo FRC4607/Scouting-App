@@ -44,13 +44,24 @@ function fileFor(path) {
   return isPage ? "/index.html" : null;
 }
 
+/** Without it the page stays empty. It has another name after every change, and a newer server does not have the old one any more. */
+const SCRIPT = [...NAMES].find(name => name.endsWith(".js"));
+const find = name => caches.match(name, { cacheName: CACHE }).catch(() => undefined); // a storage that is broken has nothing
 let repair = null; // store() at work
 
-/** Browsers can lose stored files. Then this one comes from the network, and all of them are stored once more. */
+/**
+ * Browsers can lose stored files. Then this one comes from the network, and all of them are stored once more.
+ * A page without its script is as good as lost, so it comes from there too. Without its style it still works.
+ */
 async function answer(event, name) {
-  const hit = await caches.match(name, { cacheName: CACHE });
-  if (hit) return hit;
-  repair ??= store().catch(() => {}).finally(() => { repair = null; });
+  const [hit, script] = await Promise.all([find(name), name !== "/index.html" || find(SCRIPT)]);
+  if (hit && script) return hit;
+  repair ??= store().then(tellPages, () => {}).finally(() => { repair = null; });
   event.waitUntil(repair);
   return fetch(event.request);
+}
+
+/** An open page says whether every file is here, so it has to look again. */
+async function tellPages() {
+  for (const page of await self.clients.matchAll()) page.postMessage("stored");
 }

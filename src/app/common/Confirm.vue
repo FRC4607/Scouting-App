@@ -32,7 +32,8 @@ function answerNo() {
 
 <template>
   <div ref="box" class="confirm" role="group" :aria-labelledby="id" tabindex="-1" @keydown.esc.stop.prevent="answerNo">
-    <p :id="id"><slot /></p>
+    <!-- While the server is asked, the question stays as somebody has read it. -->
+    <p :id="id" v-memo="[busy || {}]"><slot /></p>
     <div class="keys">
       <button type="button" class="key" :aria-disabled="busy" @click="answerNo">{{ no }}</button>
       <button type="button" class="key yes" :aria-disabled="busy" @click="answerYes">{{ busy ? "One moment" : yes }}</button>

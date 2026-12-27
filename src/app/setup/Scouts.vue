@@ -37,13 +37,15 @@ function hintFor(seat: Seat): string {
 
 const { busy, outcome, run, tell } = useWork(useTemplateRef<HTMLElement>("title"));
 async function save() {
-  const seats = Object.fromEntries(SEATS.map(seat => [seat, nameOf(seat).trim()]));
+  const sent = { ...typed.value }, seats = Object.fromEntries(SEATS.map(seat => [seat, nameOf(seat).trim()]));
   const isSaved = await run(async () => { await change("PUT", "/api/admin/settings", { seats } satisfies ChangeSettings); });
-  if (isSaved) forget("Saved. Phones with signal have it within five minutes.");
+  if (!isSaved) return;
+  for (const seat of SEATS) if (typed.value[seat] === sent[seat]) delete typed.value[seat]; // what somebody has typed since then is not saved yet
+  tell("Saved. Phones with signal have it within five minutes.");
 }
-function forget(said = "") {
+function forget() {
   typed.value = {};
-  tell(said);
+  tell("");
 }
 </script>
 

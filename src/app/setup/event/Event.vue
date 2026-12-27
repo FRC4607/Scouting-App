@@ -9,7 +9,7 @@ import Outcome from "../../common/Outcome.vue";
 import { change, now, status } from "../../common/status.ts";
 import { ago, dayOf, daysInWords } from "../../common/times.ts";
 import { eventKeyIn } from "../../common/typed.ts";
-import { focusOn, useWork, type Feedback } from "../../common/work.ts";
+import { focusIfLost, focusOn, useWork, type Feedback } from "../../common/work.ts";
 import { isMarked, sizeOf } from "../words.ts";
 import { draftOf, newDraft, type Draft } from "./draft.ts";
 import TypeEvent from "./TypeEvent.vue";
@@ -59,7 +59,7 @@ async function load() {
 function answered(said?: string) {
   isAsking.value = false;
   loaded.value = said ? { good: true, text: said } : null;
-  void focusOn(() => input.value);
+  void focusIfLost(() => input.value);
 }
 
 /* ---------- by hand ---------- */

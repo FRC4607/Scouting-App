@@ -127,6 +127,26 @@ test("a phone that joins again after a while does not stop its scout, who is fil
   await end();
 });
 
+test("a phone that has joined again after a while does not take the keyboard from somebody who types another name", async () => {
+  const { page, name, end } = await begin(here), slow = Promise.withResolvers<void>();
+  await signOut(name);
+  await lookAtServer(page);
+  await page.locator(".chip", { hasText: "Join again to send" }).click();
+  await title(page, "My reports");
+  await page.fill("[name=code]", "DEMO-DEMO");
+  await page.route("**/api/bundle", async route => { await slow.promise; await route.continue(); });
+  await press(page, "Join again");
+  await page.locator("[aria-label='Join again']").waitFor({ state: "detached" });
+  await press(page, "Change name");
+  await page.keyboard.type("Mi");
+  slow.resolve();
+  await shows(page, ".said", "This phone has joined again.");
+  await settled(page); // it would rest now, and then the title would have the keyboard
+  await page.keyboard.type("a");
+  assert.equal(await page.inputValue("[name=name]"), "Mia");
+  await end();
+});
+
 test("another scout takes over the phone under another name, and the reports saved before keep theirs", async () => {
   const { page, name, end } = await begin(here);
   await press(page, /^Q9 /);

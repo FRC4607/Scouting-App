@@ -2,7 +2,7 @@
 // In real Chrome, against the real server.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import type { Locator, Page } from "playwright-core";
+import type { Locator, Page, Route } from "playwright-core";
 import { breathe } from "../help/hands.ts";
 import { faultsOn, resize } from "../help/measure.ts";
 import { looks } from "../help/samples.ts";
@@ -158,6 +158,24 @@ test("without signal the photos say that they need it, and they come by themselv
   await page.context().close();
 });
 
+for (const [method, what] of [["HEAD", "the question for a photo"], ["GET", "the photo itself"]] as const)
+  test("when " + what + " gets lost on the way, nobody reads that it was not sent yet, and it comes by itself", async () => {
+    await (await photograph()).end();
+    const page = await here.admin(), isLost = (route: Route) => route.request().method() === method;
+    await lookAgain(page, "soon");
+    await page.route("**/api/photos/*", route => (isLost(route) ? route.abort() : route.continue()));
+    await open(page, here.url + ADDRESS);
+    await gallery(page).scrollIntoViewIfNeeded();
+    await photo(page, "Needs signal Intake photo 1").click();
+    await large(page).getByText("Photos need signal. This one comes by itself when there is some.").waitFor();
+    assert.deepEqual(await lines(page, ".state > span"), ["Updated just now."], "the signal is good enough for everything else");
+    await page.unrouteAll();
+    await widthOf(large(page));
+    await press(page, "Back to all photos");
+    await widthOf(photo(page, "Intake photo 1"));
+    await page.context().close();
+  });
+
 test("a photo that has not been sent yet says on whose phone it is, and shows up as soon as it is here", async () => {
   const dana = await photograph(2), page = await here.admin();
   await lookAgain(page, "soon");
@@ -169,6 +187,27 @@ test("a photo that has not been sent yet says on whose phone it is, and shows up
   await widthOf(large(page));
   await press(page, "Back to all photos");
   await widthOf(photo(page, "Intake photo 1"));
+  await page.context().close();
+  await dana.end();
+});
+
+test("an old answer that comes later than the photo does not take it away again", async () => {
+  const dana = await photograph(2), page = await here.admin();
+  await lookAgain(page, "soon");
+  await open(page, here.url + ADDRESS);
+  await gallery(page).scrollIntoViewIfNeeded();
+  await photo(page, "Not sent yet Intake photo 1").waitFor();
+  const { promise, resolve } = Promise.withResolvers<Route>();
+  await page.route("**/api/photos/*", resolve, { times: 1 });
+  const held = await promise, answer = await held.fetch(); // the server does not have it yet
+  await dana.sendRest();
+  await widthOf(photo(page, "Intake photo 1"));
+  await page.evaluate(() => new MutationObserver(changes => {
+    if (changes.some(({ removedNodes }) => [...removedNodes].some(node => node instanceof HTMLImageElement))) document.title += " gone";
+  }).observe(document.querySelector(".gallery")!, { childList: true, subtree: true }));
+  await Promise.all([page.waitForEvent("requestfinished", request => request === held.request()), held.fulfill({ response: answer })]);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.doesNotMatch(await page.title(), /gone/);
   await page.context().close();
   await dana.end();
 });

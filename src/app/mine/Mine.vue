@@ -44,7 +44,7 @@ function showAll(title: string, { currentTarget }: MouseEvent) {
 function joined() {
   if (path.value !== "/mine") return; // with a weak signal somebody can be filling in a form by then
   say("This phone has joined again.");
-  void rest();
+  if (!phone.value?.contains(document.activeElement)) void rest(); // somebody can be typing another name below by then
 }
 
 /* ---------- throwing away ---------- */

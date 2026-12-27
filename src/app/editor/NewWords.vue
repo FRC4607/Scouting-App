@@ -8,6 +8,7 @@ const { ask, inside } = defineProps<{
   ask: Reworded;
   inside: string; // the question an option belongs to
   isSame: boolean; // somebody has said so
+  isBusy: boolean; // the server is being asked, and a different question has to wait for that
 }>();
 const emit = defineEmits<{ same: []; different: [] }>();
 
@@ -31,7 +32,10 @@ const words = computed(() => (ask.option ? {
       <button type="button" :aria-pressed="isSame" :aria-label="words.same + ', ' + sentence(ask.now) + ' ' + words.keeps" @click="emit('same')">
         <b>{{ words.same }}</b>{{ words.keeps }}
       </button>
-      <button type="button" :aria-label="words.different + ', ' + sentence(ask.now) + ' ' + words.retires" @click="emit('different')">
+      <button
+        type="button" :aria-label="words.different + ', ' + sentence(ask.now) + ' ' + words.retires" :aria-disabled="isBusy"
+        @click="emit('different')"
+      >
         <b>{{ words.different }}</b>{{ words.retires }}
       </button>
     </div>
@@ -51,5 +55,6 @@ button {
 }
 button b { display: block; font-size: 1.05em; }
 [aria-pressed="true"] { background: var(--on-accent); color: var(--accent); }
+[aria-disabled="true"] { opacity: .5; cursor: default; } /* as pale as the buttons in base.css */
 button:focus-visible { outline-color: var(--on-accent); }
 </style>

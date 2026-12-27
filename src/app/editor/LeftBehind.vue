@@ -5,9 +5,10 @@
 import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
 import { count, isSame } from "../../shared/text.ts";
 import Ask from "../common/Ask.vue";
-import { restHere, resting } from "../common/rest.ts";
+import { isTyping, restHere, resting } from "../common/rest.ts";
 import { attempt } from "../common/said.ts";
-import { load, status } from "../common/status.ts";
+import { load } from "../common/status.ts";
+import { useWork } from "../common/work.ts";
 import { bundle, isAdmin, online } from "../phone/bundle.ts";
 import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
@@ -31,10 +32,14 @@ async function look(): Promise<void> {
 }
 async function send(drawer: Drawer): Promise<void> {
   await sendDrawer(drawer);
-  if (status.value) void load(); // Setup and the tabs of the editor count what is not published
+  void load(); // Setup and the tabs of the editor count what is not published
 }
-/** The button that was pressed is gone after that, so the keyboard goes to the title of the screen. */
-const decide = (work: Promise<unknown>) => attempt(() => work.then(look)).then(restHere());
+const { busy, run } = useWork(); // with what somebody else has left here
+/** The button that was pressed is gone after that, so the keyboard goes to the title of the screen, unless somebody types something by then. */
+function decide(work: Promise<unknown>): Promise<void> {
+  const restNow = restHere();
+  return attempt(() => work.then(look)).then(() => { if (!isTyping()) restNow(); });
+}
 
 watch([isAdmin, online, path, () => bundle.value?.me.name], look, { immediate: true, flush: "post" });
 const listening = new AbortController(), { signal } = listening;
@@ -70,7 +75,9 @@ const isOver = computed(() => !isAdmin.value && (named.value.length > 0 || (wasA
     <div v-for="{ drawer, says, them, isTheirs } in isAdmin ? lines : []" :key="drawer.name" class="keys">
       <p><Icon name="alert" :size="18" /> {{ says }}</p>
       <div v-if="isTheirs" class="keys" :inert="resting">
-        <button type="button" class="key" @click="decide(send(drawer))">Send {{ them }}</button>
+        <button type="button" class="key" :aria-disabled="busy" @click="run(() => decide(send(drawer)))">
+          {{ busy ? "One moment" : "Send " + them }}
+        </button>
         <Ask
           :label="'Throw ' + them + ' away'" :yes="'Throw ' + them + ' away'" :no="'Keep ' + them" :work="() => decide(empty(drawer.name))"
         >

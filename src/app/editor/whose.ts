@@ -1,7 +1,7 @@
 // What a draft would change, and whose work that is. Nobody publishes or throws away what somebody else has done without reading so.
 import type { DesignFile, Made } from "../../shared/api.ts";
 import type { Change } from "../../shared/changes.ts";
-import { replay } from "../../shared/draft.ts";
+import { replay, type Sent } from "../../shared/draft.ts";
 import { previewIn, type Preview } from "../../shared/preview.ts";
 import { canonical, count, list, sentence } from "../../shared/text.ts";
 import type { Doc } from "../../shared/types.ts";
@@ -13,6 +13,10 @@ export interface Work extends Preview {
   who: string; // "Priya and Mia", or empty
   lastAt: string; // when one of them has changed something last
 }
+
+/** The draft with what the server has not confirmed yet. That was changed on this device, so it is the work of whoever reads it. */
+export const withWaiting = (file: DesignFile, waiting: Sent[], me: string): DesignFile =>
+  ({ ...file, edits: [...file.edits, ...waiting.map((edit): Made => ({ edit, by: me, at: "" }))] });
 
 /** me is the name of the admin who reads it. */
 export function workIn(file: DesignFile, me: string): Work {

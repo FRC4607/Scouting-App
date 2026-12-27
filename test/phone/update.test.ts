@@ -22,9 +22,20 @@ afterEach(() => {
   here.site.slow.clear();
   here.site.down = false;
 });
-/** Resolves when this window shows this release. */
+/** The browser loses what it has stored: everything, or only the files with this ending. It has no copy of its own either. */
+async function lose(page: Page, ending = ""): Promise<void> {
+  await page.evaluate(async ending => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const file of await cache.keys()) if (file.url.endsWith(ending)) await cache.delete(file);
+      if (!ending) await caches.delete(name);
+    }
+  }, ending);
+  await (await page.context().newCDPSession(page)).send("Network.clearBrowserCache");
+}
+/** Resolves when this window shows this release, and the app in it has started. */
 const shows = (page: Page, mark: string) => page.waitForFunction(
-  mark => document.querySelector<HTMLMetaElement>('meta[name="release"]')?.content === mark, mark);
+  mark => document.querySelector<HTMLMetaElement>('meta[name="release"]')?.content === mark && window.phone, mark);
 
 test("after one visit the app opens without signal, at every address", async () => {
   const { page, phone, address, world } = await begin();
@@ -95,11 +106,29 @@ test("a first visit behind a filter does not claim that the app is stored, and t
   here.site.blocked.add("/icons/icon-512.png");
   const page = await openPage(phone, address);
   await page.evaluate(() => window.phone.join("DEMO-DEMO", "Avery"));
-  await page.waitForTimeout(500);
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }); // the one that the app has asked for
+    await window.phone.hands.until(() => !registration.installing); // the browser has decided about it
+    await caches.match("/index.html"); // the app has looked before this
+  });
   assert.equal(await page.evaluate(() => window.phone.ready.value.app), false);
   here.site.blocked.clear();
   await comeBack(page);
   await until(page, () => window.phone.ready.value.app);
+});
+
+test("the very first version is not offered as a new one, not even for a moment", async () => {
+  const { phone, address } = await fresh(), slow = Promise.withResolvers<void>();
+  here.site.slow.set("/icons/icon-512.png", slow.promise);
+  const page = await openPage(phone, address);
+  const offers = await page.evaluateHandle(() => {
+    const offers: boolean[] = [];
+    Object.defineProperty(window.phone.updateReady, "value", { get: () => offers.at(-1), set: (isReady: boolean) => void offers.push(isReady) });
+    return offers;
+  });
+  slow.resolve();
+  await until(page, () => window.phone.ready.value.app);
+  assert.deepEqual([...new Set(await offers.jsonValue())], [false]);
 });
 
 test("a new version waits already during the very first visit", async () => {
@@ -134,9 +163,28 @@ test("a new version waits, also over a reload, and never reloads an open form in
   await allSent(form);
   assert.equal(world.reports.size, 1);
   await until(form, () => window.phone.updateReady.value);
+  await form.evaluate(() => caches.match("/index.html")); // the app has looked before this
+  assert.equal(await form.evaluate(() => window.phone.ready.value.app), true, "the new version is on the phone");
   await form.evaluate(() => window.phone.updateNow());
   await shows(form, "2");
+  await until(form, () => window.phone.ready.value.app); // it has looked
   assert.equal(await form.evaluate(() => window.phone.updateReady.value), false);
+});
+
+test("while a new version is still loading, whoever opens the app reads that it is stored, because the old one is", async () => {
+  const { page, phone, address } = await begin(), slow = Promise.withResolvers<void>();
+  await until(page, () => window.phone.ready.value.app);
+  here.site.release("2");
+  here.site.slow.set("/icons/icon-512.png", slow.promise);
+  await comeBack(page);
+  await page.evaluate(async () => {
+    const registration = (await navigator.serviceWorker.getRegistration())!;
+    await window.phone.hands.until(() => !!registration.installing);
+  });
+  const other = await openPage(phone, address);
+  await until(other, () => window.phone.ready.value.app);
+  slow.resolve();
+  await until(other, () => window.phone.updateReady.value);
 });
 
 test("somebody who has gone on to a form after the tap on Update is not reloaded, and gets the new version with the next tap", async () => {
@@ -181,13 +229,103 @@ test("a tap on Update while the next version is still loading does not take that
   assert.equal(await release(await openPage(phone, address)), "3");
 });
 
-test("files that the browser has lost are stored again at the next visit with signal", async () => {
+test("when a still newer version takes the place of the one that somebody has tapped for, the button does not stay without effect", async () => {
+  const { page } = await begin(), slow = Promise.withResolvers<void>();
+  await until(page, () => window.phone.ready.value.app);
+  here.site.release("2");
+  await comeBack(page);
+  await until(page, () => window.phone.updateReady.value);
+  here.site.release("3");
+  here.site.slow.set("/icons/icon-512.png", slow.promise);
+  await page.evaluate(async () => {
+    const registration = (await navigator.serviceWorker.getRegistration())!;
+    void registration.update().catch(() => {});
+    await window.phone.hands.until(() => !!registration.installing);
+    registration.waiting!.postMessage = () => {}; // Chrome can take half a minute until it passes it on
+    document.title = "One moment";
+    await window.phone.updateNow();
+  });
+  slow.resolve();
+  await page.waitForFunction(() => document.title !== "One moment" && window.phone); // the page is loaded again
+  await until(page, () => window.phone.updateReady.value);
+  await page.evaluate(() => window.phone.updateNow());
+  await shows(page, "3");
+});
+
+test("a window that was on a form when its new version came is not reloaded either when another window takes a still newer one", async () => {
   const { page, phone, address } = await begin();
   await until(page, () => window.phone.ready.value.app);
-  await page.evaluate(async () => { for (const name of await caches.keys()) await caches.delete(name); });
-  await page.reload();
-  await page.waitForFunction(async () => (await caches.match("/icons/icon-512.png")) !== undefined, null, { timeout: 10_000 });
+  here.site.release("2");
+  await comeBack(page);
+  await until(page, () => window.phone.updateReady.value);
+  const second = await page.evaluateHandle(async () => {
+    const { waiting } = (await navigator.serviceWorker.getRegistration())!, gone = new Promise(ok => waiting!.addEventListener("statechange", () => {
+      if (waiting!.state === "redundant") setTimeout(ok); // the app hears of it at the same time
+    }));
+    void window.phone.updateNow();
+    window.phone.go("/form/a");
+    await window.phone.hands.until(() => waiting!.state === "activated");
+    window.phone.go("/");
+    return { gone };
+  });
+  const other = await openPage(phone, address);
+  here.site.release("3");
+  await comeBack(other);
+  await until(other, () => window.phone.updateReady.value);
+  await other.evaluate(() => window.phone.updateNow());
+  await second.evaluate(({ gone }) => gone);
+  assert.equal(await release(page), "1", "nobody has tapped there");
+});
+
+for (const [what, ending] of [["all of its files", ""], ["only its script", ".js"]] as const)
+  test("when the browser has lost " + what + ", all is stored again at the next visit with signal, and the app says so once it is here", async () => {
+    const { page, phone, address } = await begin(), slow = Promise.withResolvers<void>();
+    await until(page, () => window.phone.ready.value.app);
+    await lose(page, ending);
+    here.site.slow.set("/icons/icon-512.png", slow.promise);
+    await page.addInitScript(() => { // the app asks for an update right after it has looked what is here
+      const { update } = ServiceWorkerRegistration.prototype;
+      ServiceWorkerRegistration.prototype.update = function () { document.title = "It has looked"; return update.call(this); };
+    });
+    await page.reload();
+    await page.waitForFunction(() => document.title === "It has looked");
+    assert.equal(await page.evaluate(() => window.phone.ready.value.app), false, "the last file is still on its way");
+    slow.resolve();
+    await until(page, () => window.phone.ready.value.app);
+    here.site.down = true;
+    assert.equal(await release(await openPage(phone, address)), "1");
+  });
+
+test("when the browser has lost only the script and the server has a newer version, that one opens and not an empty page", async () => {
+  const { page, phone, address } = await begin();
+  await until(page, () => window.phone.ready.value.app);
+  await lose(page, ".js");
+  here.site.release("2");
+  assert.equal(await release(await openPage(phone, address)), "2");
+});
+
+test("when the browser has lost only the script and there is no signal, it says so itself, and no empty page stays there", async () => {
+  const { page, phone, address } = await begin();
+  await until(page, () => window.phone.ready.value.app);
+  await lose(page, ".js");
   here.site.down = true;
+  await assert.rejects((await phone.newPage()).goto(address), /ERR_FAILED/); // Chrome also opens the page again by itself when the signal is back
+});
+
+test("when the browser has lost only the style, the app still opens, also where a network filter answers for the server", async () => {
+  const { page, phone, address } = await begin();
+  await until(page, () => window.phone.ready.value.app);
+  await lose(page, ".css");
+  here.site.blocked = new Set(here.site.names());
+  assert.equal(await release(await openPage(phone, address)), "1");
+});
+
+test("when the browser cannot read what it has stored, the app comes from the server and not an error", async () => {
+  const { page, phone, address } = await begin();
+  await until(page, () => window.phone.ready.value.app);
+  await phone.serviceWorkers()[0]!.evaluate(() => {
+    CacheStorage.prototype.match = () => Promise.reject(new DOMException("Unexpected internal error.", "UnknownError")); // as Chrome says it
+  });
   assert.equal(await release(await openPage(phone, address)), "1");
 });
 

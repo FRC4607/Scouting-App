@@ -4,7 +4,6 @@ import { computed, inject, ref } from "vue";
 import Sheet from "../../app/common/Sheet.vue";
 import { closeWithBack } from "../../app/common/work.ts";
 import Shot from "../../app/form/Shot.vue";
-import { online } from "../../app/phone/api.ts";
 import { ON_PAGE } from "../../app/results/onPage.ts";
 import { Icon } from "../../app/style/icons.ts";
 import { matchName } from "../../shared/schedule.ts";
@@ -41,16 +40,16 @@ closeWithBack(() => large.value !== null, close);
       <li v-for="photo in photos" :key="photo.id">
         <button type="button" aria-haspopup="dialog" @click="large = photo">
           <!-- With this role the words in it belong to the name of the button. -->
-          <Shot :id="photo.id" name="" role="presentation" :picture="onPage.picture">
-            <Icon :name="online ? 'phone' : 'wifioff'" />{{ online ? "Not sent yet" : "Needs signal" }}
+          <Shot v-slot="{ isNotSent }" :id="photo.id" name="" role="presentation" :picture="onPage.picture">
+            <Icon :name="isNotSent ? 'phone' : 'wifioff'" />{{ isNotSent ? "Not sent yet" : "Needs signal" }}
           </Shot>
           {{ photo.question }}<span class="hidden-text"> photo {{ photo.n }}</span>
         </button>
       </li>
     </ul>
     <Sheet v-if="large" class="large" :title="[onPage.team, large.question].join(', ')" @close="close">
-      <Shot :id="large.id" :name="large.question + ', photo ' + large.n" :picture="onPage.picture">
-        <template v-if="online">
+      <Shot v-slot="{ isNotSent }" :id="large.id" :name="large.question + ', photo ' + large.n" :picture="onPage.picture">
+        <template v-if="isNotSent">
           <Icon name="phone" />This photo is still on {{ large.scout ? large.scout + "’s phone" : "the phone that took it" }}.
           Take it to a signal and open the app there.
         </template>

@@ -18,7 +18,7 @@ import { bundle, matchForm } from "../phone/bundle.ts";
 import { refreshResults, results } from "../results/data.ts";
 import { path } from "../route.ts";
 import { Icon } from "../style/icons.ts";
-import { newFix, sendFix } from "./correct.ts";
+import { done, newFix, sendFix } from "./correct.ts";
 import { isMeant, marksOf, needsLook, type NamedLine } from "./lines.ts";
 import { view } from "./view.ts";
 
@@ -30,19 +30,22 @@ const event = computed(() => view.event || active.value?.key || "");
 
 const trouble = ref(""); // why there is nothing newer
 async function load() {
-  const from = event.value;
+  const from = event.value, asked = performance.now();
   if (!from) return;
   void refreshResults(); // the answers in the lines
+  /** A late answer never puts older lines over newer ones, and says nothing about another event. */
+  const isNews = () => from === event.value && asked > view.asked;
   try {
     const { reply } = await call<ReportLine[]>("GET", "/api/admin/reports?event=" + encodeURIComponent(from));
-    if (from === event.value) Object.assign(view, { lines: reply, from });
+    if (!isNews()) return;
+    Object.assign(view, { lines: reply, from, asked });
     trouble.value = "";
   } catch (e) {
-    trouble.value = sentenceOf(e);
+    if (isNews()) trouble.value = sentenceOf(e);
   }
 }
 keepFresh();
-watch([event, status], load, { immediate: true }); // with every look at the setup, too
+watch([event, status, done], load, { immediate: true }); // with every look at the setup, too
 
 /* ---------- which reports ---------- */
 

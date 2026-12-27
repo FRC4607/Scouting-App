@@ -13,8 +13,9 @@ import { uuid } from "../../src/shared/text.ts";
 import type { FormDoc, PageDoc } from "../../src/shared/types.ts";
 import { publishNow, putAway, smallForm, withEvent } from "../help/screens/event.ts";
 import { correct, lines, send, until } from "../help/screens/results.ts";
-import { begin, chipSays, join, lookAtServer, open, press, storeApp, TELEOP_ID } from "../help/screens/scout.ts";
+import { begin, chipSays, countAndSave, join, lookAtServer, open, openForm, press, storeApp, TELEOP_ID } from "../help/screens/scout.ts";
 import { stage } from "../help/screens/stage.ts";
+import { untilStored } from "../help/screens/storage.ts";
 
 const here = stage();
 after(() => assert.deepEqual(here.problems, []));
@@ -28,10 +29,17 @@ function asksOf(page: Page): string[] {
   page.on("request", ask => { if (ask.url().includes("/api/results")) asks.push(new URL(ask.url()).search); });
   return asks;
 }
-/** The next answer about results stays on its way until somebody lets it go. */
-async function holdBack(page: Page): Promise<{ isHeld: Promise<void>; letGo(): void }> {
+/**
+ * The phone has looked at the server so many times and has worked through every answer. It asks again only when it is through with the answer
+ * before. So one look more is the sign for that, however long an answer takes.
+ */
+async function looked(page: Page, times = 1): Promise<void> {
+  for (let n = 0; n <= times; n++) await Promise.all([page.waitForRequest("**/api/results?*"), lookAtServer(page)]);
+}
+/** The next answer from this address stays on its way until somebody lets it go. */
+async function holdBack(page: Page, address = "**/api/results?*"): Promise<{ isHeld: Promise<void>; letGo(): void }> {
   const [held, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-  await page.route("**/api/results?*", async route => {
+  await page.route(address, async route => {
     const answer = await route.fetch();
     held.resolve();
     await free.promise;
@@ -67,6 +75,30 @@ test("a phone that is opened again asks only for what is new, and without signal
   await end();
 });
 
+test("when one answer gets lost, the phone soon asks once more, and nobody reads for half a minute that there is no signal", async () => {
+  const { page, end } = await begin(here);
+  await chipSays(page, "All sent");
+  await page.route("**/api/results?*", route => route.abort(), { times: 1 });
+  await press(page, "Results");
+  await page.locator(AGE, { hasText: "No signal." }).waitFor();
+  await until(page, AGE, ["Updated just now."]); // by itself the screen looks again only after half a minute
+  await chipSays(page, "All sent");
+  await end();
+});
+
+test("once the server has answered anything, no screen says that it does not, also while this phone is sending", async () => {
+  const { page, end } = await openForm(here), { isHeld, letGo } = await holdBack(page, "**/api/reports/*");
+  await countAndSave(page, 1);
+  await isHeld;
+  await page.route("**/api/results?*", route => route.abort());
+  await press(page, "Results");
+  await page.locator(AGE, { hasText: "No signal." }).waitFor();
+  await page.route("**/api/hello", () => {}); // the phone asks whether that was all, so it is not through with sending
+  letGo();
+  await page.locator(AGE, { hasText: /^Updated just now\./ }).waitFor();
+  await end();
+});
+
 test("an open screen follows every report: one that comes, is corrected, taken back or left out, or goes to another event", async () => {
   await here.fresh();
   const { page, end } = await begin(here), says = async (words: string) => {
@@ -98,7 +130,7 @@ test("when nothing is new, nothing is worked out again, also after a report has 
   await here.fresh();
   const moved = await send(here, {}, { match: "qm8", team: "9971", seat: "red1" });
   await correct(here, moved, { event: "2027other" }); // the server names it with every answer from now on
-  const { page, end } = await begin(here), asks = asksOf(page);
+  const { page, end } = await begin(here);
   await open(page, here.url + TEAM);
   await until(page, CYCLES, ["5, 6 2 matches"]);
   await page.evaluate(() => { // the comments are sorted whenever anything about the reports has changed
@@ -106,10 +138,7 @@ test("when nothing is new, nothing is worked out again, also after a report has 
     Array.prototype.toSorted = function (...args) { document.title += " sorted"; return real.apply(this, args); };
   });
   const look = async () => {
-    const before = asks.length;
-    await lookAtServer(page);
-    while (asks.length === before) await page.waitForTimeout(20);
-    await page.waitForTimeout(300);
+    await looked(page);
     return / sorted/.test(await page.title());
   };
   assert.equal(await look(), false);
@@ -135,7 +164,7 @@ test("what comes in while an answer is on its way is asked for right after it, a
 
 test("a phone stores hundreds of reports only when some of them are new, and not at every look at the server", async () => {
   await here.fresh();
-  const { page, end } = await begin(here), asks = asksOf(page);
+  const { page, end } = await begin(here);
   await page.addInitScript(() => {
     const real = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...args) {
@@ -146,24 +175,20 @@ test("a phone stores hundreds of reports only when some of them are new, and not
   await open(page, here.url + TEAM);
   await until(page, CYCLES, ["5, 6 2 matches"]);
   const stored = async () => Number(await page.locator("html").getAttribute("data-stored"));
-  await page.waitForTimeout(300);
+  await page.locator("html[data-stored]").waitFor({ state: "attached" }); // the first answer after the start is stored, because its time is new
   const before = await stored();
-  for (let n = 0; n < 5; n++) {
-    asks.length = 0;
-    await lookAtServer(page);
-    while (!asks.length) await page.waitForTimeout(20);
-    await page.waitForTimeout(150);
-  }
+  await looked(page, 5);
   assert.equal(await stored(), before, "five looks without anything new");
   await send(here, { teleop_cycles: 9 }, { match: "qm7", team: "9974", seat: "red1" });
   await lookAtServer(page);
   await until(page, CYCLES, ["6.7 Average of only 3 matches so far"]);
-  await page.waitForTimeout(300);
+  await page.locator("html[data-stored='" + (before + 1) + "']").waitFor({ state: "attached" });
+  await looked(page);
   assert.equal(await stored(), before + 1);
   await end();
 });
 
-/** The phone comes to a screen with its clock wrong by so many hours. Then every answer is on its way for a long time. */
+/** The phone comes to a screen with its clock wrong by so many hours. From then on every answer is on its way for a long time. */
 async function withClock(hours: number) {
   const page = await here.phone();
   await page.clock.install({ time: Date.now() + hours * 3_600_000 });
@@ -172,17 +197,23 @@ async function withClock(hours: number) {
   await page.fill("[name=name]", "Clock" + hours);
   await press(page, "Join");
   await press(page, "Start scouting");
+  await untilStored(page, ({ results }) => results); // the only answer that this phone gets
+  await page.route("**/api/results?*", () => {}); // before the screen asks: an answer after the jump of the clock would be from just now
   await open(page, here.url + "/results");
   await until(page, AGE, ["Updated just now."]);
-  await page.route("**/api/results?*", () => {});
-  await page.waitForTimeout(1500); // for an answer that is on its way already. After a jump of the clock it would be from just now
   return page;
+}
+/** So much time goes by, but what is on its way gets no older. After a minute the phone would give it up and say that there is no signal. */
+async function later(page: Page, ms: number): Promise<void> {
+  const TICK = 15_000; // the phone looks at its clock so often, see src/app/phone/bundle.ts
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms - TICK);
+  await page.clock.fastForward(TICK);
 }
 
 for (const [hours, words] of [[3, "3 hours ahead"], [-3, "3 hours behind"]] as const)
   test("the age of the numbers goes by the clock of the server, on a phone that is " + words, async () => {
     const page = await withClock(hours);
-    await page.clock.fastForward(130_000);
+    await later(page, 130_000);
     await until(page, AGE, ["Updated 2 minutes ago."]);
     await page.context().setOffline(true);
     await page.evaluate(() => dispatchEvent(new Event("offline"))); // as the browser of a phone says it

@@ -13,20 +13,21 @@ export const trouble = ref("");
 export const isForGood = computed(() => !bundle.value?.me.adminUntil);
 
 const EVERY = 30_000; // ms between two looks at the server; longer than the app waits for an answer
-let turn = 0; // so that a late answer never puts an older state over a newer one
+let asked = 0; // how often the server was asked
+let taken = 0; // number of the newest answer, so that a late one never puts an older state over it
 
 export async function load(): Promise<void> {
-  const mine = ++turn;
+  const mine = ++asked;
   try {
     const { reply, at } = await call<Status>("GET", "/api/admin/status");
-    if (mine === turn) take(reply, at);
+    if (mine > taken) take(reply, at, mine);
   } catch (e) {
-    if (mine === turn) trouble.value = (e as Error).message;
+    if (mine === asked) trouble.value = (e as Error).message;
   }
 }
 
-function take(fresh: Status, at: string | null): void {
-  turn++;
+function take(fresh: Status, at: string | null, number = ++asked): void {
+  taken = number;
   // A new form can be without a title for a while. Every screen calls it the same then.
   status.value = { ...fresh, designs: fresh.designs.map(design => ({ ...design, title: design.title || "No title yet" })) };
   now.value = at ? Date.parse(at) : Date.now();
@@ -35,9 +36,12 @@ function take(fresh: Status, at: string | null): void {
 
 /** For every address that changes the setup. Throws an Error with a sentence. */
 export async function change(method: string, path: string, body?: object, patience?: number): Promise<Status> {
+  const before = asked;
   try {
     const { reply, at } = await call<Status>(method, path, body, { patience });
+    const isLate = taken > before;
     take(reply, at);
+    if (isLate) void load(); // another answer was faster, and maybe this one does not know yet what that one has said
     void refresh(); // this device is a phone like all others and wants the new forms and the new event, too
     return reply;
   } catch (e) {

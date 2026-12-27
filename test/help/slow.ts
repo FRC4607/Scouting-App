@@ -3,7 +3,9 @@
 import { Server, type IncomingMessage } from "node:http";
 import type { Page } from "playwright-core";
 
-const SLOW = Number(process.env.SLOW ?? 1), LATE = Number(process.env.LATE ?? 0);
+const SLOW = Number(process.env.SLOW ?? 1);
+/** For a test that makes the app less patient: it still has to wait for an answer that is only late. */
+export const LATE = Number(process.env.LATE ?? 0);
 
 export async function slowDown(page: Page): Promise<void> {
   if (SLOW <= 1) return;

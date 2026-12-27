@@ -1,7 +1,7 @@
 // One report for an admin: correcting everything about it, putting it back, and what happens when the scout or the signal comes in between.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import type { Page } from "playwright-core";
+import type { Page, Route } from "playwright-core";
 import type { Report } from "../../src/shared/types.ts";
 import { photoFile, writeSafely } from "../../src/server/files.ts";
 import { hashOf } from "../../src/shared/text.ts";
@@ -41,9 +41,17 @@ const counts = async ({ id }: Report) => (await here.db.query("select counted, a
 async function openOne(report: Report, options?: Parameters<typeof here.admin>[0]): Promise<Page> {
   const page = await here.admin(options);
   await openReports(page, here.url, report.id);
-  await title(page, /./);
+  await page.locator("[aria-label='About this report']").waitFor(); // before that the screen is there with a title, and asks the server
   return page;
 }
+/** From now on no correction gets to the server before the function that comes back is called. */
+async function holdFixes(page: Page): Promise<() => void> {
+  const slow = Promise.withResolvers<void>();
+  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
+  return slow.resolve;
+}
+/** Opens a report from the list, where the newest one is the first. */
+const openLine = (page: Page, line = 1) => page.locator("li:nth-child(" + line + ") a").click();
 
 test("taps that follow each other are one correction, the scout's answer stands below it, and Put back takes it away", async () => {
   const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }, { untapped: [AUTO_ID] }), page = await openOne(report);
@@ -114,11 +122,10 @@ test("changing the same thing again makes a new correction, and going back to wh
 });
 
 test("what is changed while a correction is on its way is not lost, and neither is a text when somebody leaves in the middle of it", async () => {
-  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), slow = Promise.withResolvers<void>();
-  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), letGo = await holdFixes(page);
   await Promise.all([page.waitForRequest("**/api/admin/fixes/*"), tap(page, MORE)]);
   await tap(page, MORE);
-  slow.resolve();
+  letGo();
   await shows(page, "[aria-label=History]", /from 7 to 9, .* from 7 to 8/);
   await reads(page, TELEOP_ID, /^Teleop cycles 9 Avery said 7 Put back$/);
   assert.deepEqual(await fixes(report), ["answer 8, not 7", "answer 9, not 7"]);
@@ -200,8 +207,8 @@ test("a wrong robot, match or event is corrected as a scout does it, and each of
   await shows(page, "[aria-label=History]", /Sam changed the match from Q9 to Q12, .* Sam changed the event from Demo event to Practice/);
   await press(page, "Put back, Avery saved it in Demo event");
   await press(page, "Put back, Avery said Q9, Red 2, 9978");
-  await bumper(page, /^Team 9978 Static Shock Q9 Red 2$/);
-  await page.waitForFunction(() => document.querySelectorAll("[aria-label=History] li").length === 4);
+  await bumper(page, /^Team 9978 Static Shock Q9 Red 2$/); // at once, and the history only says what the server has
+  await shows(page, "[aria-label=History]", /^History (Sam changed [^.]+\. It was put back\. ){3}Avery saved this report, [^.]+\.$/);
   assert.ok((await fixes(report)).every(fix => fix.endsWith("put back")));
   await page.context().close();
 });
@@ -279,7 +286,7 @@ test("a report is left out and counted again, also one that its scout has taken 
   assert.equal((await counts(report)).counted, true);
   await press(page, "Leave this report out");
   await shows(page, about, /^This report does not count\. Avery has taken it back\. /);
-  await shows(page, "[aria-label=History]", /Sam counted this report again, .*It was put back/);
+  await shows(page, "[aria-label=History]", /^History Sam counted this report again, [^.]+\. It was put back\./);
   assert.equal((await counts(report)).counted, false);
   await page.context().close();
 });
@@ -307,6 +314,13 @@ test("without signal nothing is lost on the screen, it says that nothing is save
     for (const place of ["[aria-label='" + more + "']", ".bumper a"]) document.querySelector<HTMLElement>(place)!.click();
   }, MORE);
   await shows(page, ".said", "Your last change to Q9, Red 2, 9978 was not saved. The server does not answer. Check the signal and try again.");
+  await page.context().setOffline(false);
+  await openLine(page);
+  await title(page, /^Q9/);
+  await page.context().setOffline(true);
+  for (const name of [MORE, "One more, Auto cycles"]) await tap(page, name);
+  await press(page, "Back to all reports");
+  await shows(page, ".said", /^Your last changes to Q9, Red 2, 9978 were not saved\. /);
   await page.context().close();
 });
 
@@ -418,6 +432,8 @@ test("two admins in the same report see what the other one does, and the latest 
   await reads(priya, TELEOP_ID, /^Teleop cycles (7|9 Avery said 7 Put back)$/);
   await shows(sam, "[aria-label=History]", /to 9, .*put back.* to 8, .*put back/);
   assert.equal((await counts(report)).answers[TELEOP_ID], 7);
+  await lookAgain(priya);
+  await reads(priya, TELEOP_ID, /^Teleop cycles 7$/);
   for (const page of [sam, priya]) await page.context().close();
 });
 
@@ -431,16 +447,283 @@ test("a report that is not there says so where it would be, and leads back to th
   await page.context().close();
 });
 
-test("a correction that is saved late says nothing on a form, where it would sound as if that one were saved", async () => {
-  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), slow = Promise.withResolvers<void>();
-  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
-  await tap(page, MORE);
+async function toForm(page: Page): Promise<void> {
   await press(page, "Scout");
   await press(page, /^Q9 /);
   await bumper(page, /Q9 Blue 3/);
-  await Promise.all([page.waitForResponse("**/api/admin/reports/" + report.id), slow.resolve()]);
-  await page.waitForTimeout(300);
+}
+async function toNextReport(page: Page): Promise<void> {
+  await press(page, "Back to all reports");
+  await openLine(page, 2);
+  await title(page, /^Q6, /);
+}
+async function toEditor(page: Page): Promise<void> {
+  await press(page, "Setup");
+  await page.getByRole("link", { name: "Edit Match" }).click();
+  await title(page, "Edit Match");
+}
+for (const [where, goOn] of [["a form", toForm], ["another report", toNextReport], ["a form in the editor", toEditor]] as const)
+  test("a correction that is saved late says nothing on " + where + ", where it would sound as if that one were saved", async () => {
+    const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), letGo = await holdFixes(page);
+    await tap(page, MORE);
+    await goOn(page);
+    const isOver = page.waitForRequest("**/api/admin/status"); // it looks at the setup when all is done and said
+    letGo();
+    await isOver;
+    assert.deepEqual([await fixes(report), await page.locator(".said").innerText()], [["answer 8, not 7"], ""]);
+    await page.context().close();
+  });
+
+test("nothing says Saved while something else that was changed in the report still has to be saved", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), letGo = await holdFixes(page);
+  await Promise.all([page.waitForRequest("**/api/admin/fixes/*"), tap(page, MORE)]);
+  await page.getByRole("textbox", { name: "Comments" }).fill("Fast"); // it is sent when somebody leaves the box
+  letGo();
+  await shows(page, "[aria-label=History]", /^History Sam changed Teleop cycles from 7 to 8/); // it would say so in the same moment
+  assert.equal(await page.locator(".said").innerText(), "");
+  await page.keyboard.press("Tab");
+  await saved(page);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7", 'answer "Fast", not null']);
+  await page.context().close();
+});
+
+/** The first two corrections wait until they are let go, one after the other. Then they get to the server, or they are lost. */
+async function holdTwo(page: Page, end: "continue" | "abort"): Promise<(() => void)[]> {
+  const turns = [Promise.withResolvers<void>(), Promise.withResolvers<void>()], waiting = [...turns];
+  await page.route("**/api/admin/fixes/*", async route => {
+    await waiting.shift()?.promise;
+    await route[end]();
+  });
+  return turns.map(({ resolve }) => resolve);
+}
+
+test("nothing says Saved on the list while another report that was corrected still has to be saved", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), [first, second] = await holdTwo(page, "continue");
+  await tap(page, MORE);
+  await toNextReport(page);
+  await tap(page, MORE);
+  await press(page, "Back to all reports");
+  const isOver = page.waitForRequest("**/api/admin/status"); // it looks at the setup when all is done and said
+  first!();
+  await isOver;
   assert.deepEqual([await fixes(report), await page.locator(".said").innerText()], [["answer 8, not 7"], ""]);
+  second!();
+  await saved(page);
+  await page.context().close();
+});
+
+test("words about a loss name every report that has lost something, and go along to one more screen, because they can come right before a tap", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), [first, second] = await holdTwo(page, "abort");
+  await tap(page, MORE);
+  await toNextReport(page);
+  await tap(page, MORE);
+  await press(page, "Back to all reports");
+  first!();
+  await shows(page, ".said", /^Your last change to Q9, Red 2, 9978 was not saved\. The server does not answer\. Check the signal and try again\.$/);
+  second!();
+  const both = /^Your last change to Q9, Red 2, 9978 was not saved\. .* Your last change to Q6, \w+ \d, \d+ was not saved\. /;
+  await shows(page, ".said", both);
+  await openLine(page);
+  await title(page, /^Q9, /);
+  await shows(page, ".said", both);
+  await press(page, "Back to all reports");
+  assert.equal(await page.locator(".said").innerText(), "");
+  await page.context().close();
+});
+
+test("the words about a correction that was lost stay while somebody corrects the next report, also when that one is saved", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), slow = Promise.withResolvers<void>();
+  const LOST = "Your last change to Q9, Red 2, 9978 was not saved. The server does not answer. Check the signal and try again.";
+  await page.route("**/api/admin/fixes/*", async route => {
+    if (route.request().postDataJSON().report !== report.id) return route.continue();
+    await slow.promise;
+    await route.abort();
+  });
+  await tap(page, MORE);
+  await toNextReport(page);
+  slow.resolve();
+  await shows(page, ".said", LOST);
+  await tap(page, MORE);
+  await shows(page, "[aria-label=History]", /^History Sam changed Teleop cycles/); // it would say Saved in the same moment
+  await shows(page, ".said", LOST);
+  await page.context().close();
+});
+
+test("a correction that was given up is not sent later, over what somebody has said since", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report);
+  await page.route("**/api/admin/fixes/*", route => route.abort());
+  const sent = await page.evaluateHandle(more => {
+    const real = window.fetch, sent = { count: 0, isOver: Promise.resolve() };
+    window.fetch = (...asked) => {
+      if (asked[1]?.method === "PUT") sent.count++;
+      return real(...asked);
+    };
+    for (const place of ["[aria-label='" + more + "']", ".bumper a"]) document.querySelector<HTMLElement>(place)!.click();
+    // The pause in which another tap would belong to this one has begun before, so it is over then.
+    return Object.assign(sent, { isOver: new Promise<void>(done => setTimeout(done, 800)) });
+  }, MORE);
+  await shows(page, ".said", /^Your last change to Q9, Red 2, 9978 was not saved\./);
+  await sent.evaluate(({ isOver }) => isOver);
+  assert.equal(await sent.evaluate(({ count }) => count), 2, "it is tried once more, and then no more");
+  await page.context().close();
+});
+
+test("a correction that the server has got can be put back, also when its answer was lost on the way", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report);
+  await page.route("**/api/admin/fixes/*", async route => { await route.fetch(); await route.abort(); });
+  await tap(page, MORE);
+  await shows(page, ".trouble", /^Not saved\./);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7"]);
+  await page.unroute("**/api/admin/fixes/*");
+  // Without the focus on the button, as in Safari. So nobody leaves the button before, and that would send the lost one once more.
+  await page.getByRole("button", { name: "Put back, Teleop cycles" }).evaluate((button: HTMLElement) => button.click());
+  await saved(page);
+  await reads(page, TELEOP_ID, /^Teleop cycles 7$/);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7, put back"]);
+  await page.context().close();
+});
+
+test("when the server has confirmed a correction and only the look after it fails, nothing says that it was not saved", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), looks = "**/api/admin/reports/" + report.id;
+  await page.route(looks, route => route.abort());
+  await tap(page, MORE);
+  await shows(page, ".trouble", "The server does not answer. Check the signal and try again. Try again");
+  await reads(page, TELEOP_ID, /^Teleop cycles 8 Avery said 7 Put back$/);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7"]);
+  await page.unroute(looks);
+  await press(page, "Try again");
+  await saved(page);
+
+  const slow = Promise.withResolvers<void>();
+  await page.route(looks, async route => { await slow.promise; await route.abort(); });
+  await Promise.all([page.waitForRequest(looks), tap(page, MORE)]);
+  await press(page, "Back to all reports");
+  const isOver = page.waitForRequest("**/api/admin/status"); // it looks at the setup when all is done, and says then what was lost
+  slow.resolve();
+  await isOver;
+  assert.deepEqual([await fixes(report), await page.locator(".said").innerText()], [["answer 8, not 7", "answer 9, not 7"], ""]);
+  await page.context().close();
+});
+
+test("a correction that has to wait for a look is sent all the same when that look fails and somebody has gone on", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), slow = Promise.withResolvers<void>();
+  let looks = 0;
+  await page.route("**/api/admin/reports/" + report.id, async route => {
+    if (looks++) return route.continue();
+    await slow.promise;
+    await route.abort();
+  });
+  while (!looks) await Promise.all([page.waitForResponse("**/api/admin/status"), lookAgain(page)]); // the one from the start can still be under way
+  await tap(page, MORE);
+  await press(page, "Back to all reports");
+  slow.resolve();
+  await saved(page);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7"]);
+  await page.context().close();
+});
+
+const LOSE = { request: (route: Route) => route.abort(), answer: async (route: Route) => { await route.fetch(); await route.abort(); } };
+for (const [what, lose] of Object.entries(LOSE))
+  test("one lost " + what + " is no lost correction: it is sent once more, also when somebody has gone on", async () => {
+    const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report);
+    let sent = 0;
+    await page.route("**/api/admin/fixes/*", route => (sent++ ? route.continue() : lose(route)));
+    await tap(page, MORE);
+    await press(page, "Back to all reports");
+    await saved(page);
+    assert.deepEqual(await fixes(report), ["answer 8, not 7"]);
+    await page.context().close();
+  });
+
+test("when the rights of an admin end in the middle of a correction, the screen that comes in its place says that it was not saved", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await openOne(report);
+  await page.getByRole("textbox", { name: "Comments" }).fill("Fast"); // it is sent when somebody leaves the box, or the screen
+  await here.db.query("delete from app.devices where name = 'Sam'");
+  await lookAgain(page);
+  await shows(page, ".said", "Your last change to Q9, Red 2, 9978 was not saved. Join with the team code first.");
+  assert.equal(new URL(page.url()).pathname, "/reports/" + report.id, "it is another screen, and yet the address is the same");
+  await page.context().close();
+});
+
+test("whoever closes the window before a correction is saved is asked first, also on the next screen, and nobody is asked after that", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), letGo = await holdFixes(page), asked: string[] = [];
+  page.on("dialog", dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
+  await tap(page, MORE);
+  for (const goOn of [async () => {}, () => press(page, "Back to all reports")]) {
+    await goOn();
+    await Promise.all([page.waitForEvent("dialog"), page.close({ runBeforeUnload: true })]);
+  }
+  letGo();
+  await saved(page);
+  await Promise.all([page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
+  assert.deepEqual([await fixes(report), asked], [["answer 8, not 7"], ["beforeunload", "beforeunload"]]);
+  await page.context().close();
+});
+
+test("whoever comes back to a report while a correction is on its way sees it, goes on from there, and keeps the keyboard at the end", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), letGo = await holdFixes(page);
+  await tap(page, MORE);
+  await press(page, "Back to all reports");
+  await openLine(page);
+  await reads(page, TELEOP_ID, /^Teleop cycles 8 Avery said 7 Put back$/);
+  await tap(page, MORE);
+  await page.getByRole("textbox", { name: "Comments" }).pressSequentially("Fa");
+  letGo();
+  await shows(page, "[aria-label=History]", /from 7 to 9, .* from 7 to 8/);
+  await settled(page);
+  await page.keyboard.type("st");
+  await page.keyboard.press("Tab");
+  await saved(page);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7", "answer 9, not 7", 'answer "Fast", not null']);
+  await page.context().close();
+});
+
+test("a correction that fails when somebody has come back to its report still stands there, and only there it says so", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({ teleop_cycles: 7 }), page = await openOne(report), slow = Promise.withResolvers<void>();
+  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.abort(); });
+  await tap(page, MORE);
+  await press(page, "Back to all reports");
+  await openLine(page);
+  await reads(page, TELEOP_ID, /^Teleop cycles 8 Avery said 7 Put back$/);
+  slow.resolve();
+  await shows(page, ".trouble", /^Not saved\./);
+  await reads(page, TELEOP_ID, /^Teleop cycles 8 Avery said 7 Put back$/);
+  assert.equal(await page.locator(".said").innerText(), "");
+  await page.unroute("**/api/admin/fixes/*");
+  await press(page, "Try again");
+  await saved(page);
+  assert.deepEqual(await fixes(report), ["answer 8, not 7"]);
+  await page.context().close();
+});
+
+test("whoever goes on before a correction is saved finds it on the next screen as soon as it is, and not half a minute later", async () => {
+  const page = await openOne(await (await phoneOf(here, "Avery")).save({})), square = page.getByRole("button", { name: /^Q6 Blue 3, / });
+  await page.evaluate(() => { window.setInterval = (() => 0) as unknown as typeof setInterval; }); // no screen looks again by itself
+  const letGo = await holdFixes(page);
+  await press(page, "Change match, robot or event");
+  await press(page, /^Red 3/);
+  await press(page, "Change to Q9, Red 3, 9983");
+  let looks = 0; // the list looks when it opens, and once more when the state of the setup is here
+  const isOpen = page.waitForResponse(answer => answer.url().includes("/api/admin/reports?") && ++looks === 2);
+  await press(page, "Back to all reports");
+  await isOpen;
+  // Nothing waits for one more look at a report that nobody sees, or for the state of the setup.
+  for (const other of ["**/api/admin/reports/*", "**/api/admin/status"]) await page.route(other, () => {});
+  letGo();
+  await saved(page);
+  await shows(page, "li", /^Q9 Red 3 9983 Quarry Works Avery/);
+  for (const other of ["**/api/admin/reports/*", "**/api/admin/status"]) await page.unroute(other);
+
+  await press(page, "Results");
+  await press(page, "Event board");
+  await square.click();
+  await press(page, "Open Sam’s report");
+  await title(page, /^Q6, Blue 3/);
+  const letGoAgain = await holdFixes(page);
+  await press(page, "Leave this report out");
+  await Promise.all([page.waitForResponse("**/api/results?*"), press(page, "Back")]);
+  letGoAgain();
+  await square.and(page.locator("[aria-label$=', missing']")).waitFor();
   await page.context().close();
 });
 
@@ -455,6 +738,74 @@ test("a report that comes late takes the keyboard from nobody who is at work on 
   await Promise.all([page.waitForResponse(asked), slow.resolve()]);
   await page.waitForTimeout(700); // it would rest and go to the title now
   assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("name")), "name");
+  await page.context().close();
+});
+
+test("whoever waits too long for a report and opens it once more keeps the keyboard when the first answer comes after all", async () => {
+  const avery = await phoneOf(here, "Avery"), report = await avery.save({}), page = await here.admin(), slow = Promise.withResolvers<void>();
+  let looks = 0;
+  await openReports(page, here.url);
+  await page.route("**/api/admin/reports/" + report.id, async route => {
+    const isFirst = !looks++, response = await route.fetch();
+    if (isFirst) await slow.promise;
+    await route.fulfill({ response });
+  });
+  await openLine(page);
+  await shows(page, "main", /Asking the server/);
+  await press(page, "All reports");
+  await openLine(page);
+  await page.getByRole("textbox", { name: "Comments" }).waitFor();
+  await settled(page); // the title takes the keyboard first
+  await page.getByRole("textbox", { name: "Comments" }).pressSequentially("Fa");
+  slow.resolve();
+  await avery.correct(report, { auto_cycles: 3 });
+  await lookAgain(page);
+  await reads(page, AUTO_ID, /^Auto cycles 3$/); // this was asked for later, so the first answer is here too
+  await settled(page);
+  await page.keyboard.type("st");
+  assert.equal(await page.getByRole("textbox", { name: "Comments" }).inputValue(), "Fast");
+  await page.context().close();
+});
+
+test("a look that comes while somebody has just emptied the box of a count leaves it empty, or the next number would be another one", async () => {
+  const avery = await phoneOf(here, "Avery"), report = await avery.save({ teleop_cycles: 7 }), page = await openOne(report);
+  await box(page).click();
+  await page.keyboard.press("Backspace");
+  await avery.correct(report, { auto_cycles: 3 });
+  await lookAgain(page);
+  await reads(page, AUTO_ID, /^Auto cycles 3$/);
+  await page.keyboard.type("1");
+  await reads(page, TELEOP_ID, /^Teleop cycles 1 Avery said 7 Put back$/);
+  await page.getByRole("button", { name: MORE }).evaluate((button: HTMLElement) => button.click()); // the focus stays in the box, as in Safari
+  await reads(page, TELEOP_ID, /^Teleop cycles 2 Avery said 7 Put back$/);
+  await page.keyboard.press("Tab");
+  await saved(page);
+  assert.deepEqual(await fixes(report), ["answer 2, not 7"]);
+  await page.context().close();
+});
+
+test("a report that is here before the state of the setup says the name of its event, and not its key", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await here.admin();
+  await page.route("**/api/admin/status", () => {}); // it never comes
+  await openReports(page, here.url, report.id);
+  await shows(page, "[aria-label='About this report']", /It belongs to Demo event\./);
+  await page.context().close();
+});
+
+test("when Try again works late, it says until then that nothing is saved, and the page stays where somebody has read on", async () => {
+  const report = await (await phoneOf(here, "Avery")).save({}), page = await openOne(report), fixesAt = "**/api/admin/fixes/*";
+  await page.route(fixesAt, route => route.abort());
+  await tap(page, "One more, Auto cycles");
+  await shows(page, ".trouble", /^Not saved\./);
+  await page.unroute(fixesAt);
+  const letGo = await holdFixes(page);
+  await Promise.all([page.waitForRequest(fixesAt), press(page, "Try again")]);
+  await shows(page, ".trouble", /^Not saved\./);
+  await page.getByRole("heading", { name: "History" }).scrollIntoViewIfNeeded();
+  letGo();
+  await page.waitForFunction(() => document.activeElement!.matches("h1"));
+  assert.notEqual(await page.locator(".screen-body").evaluate(body => body.scrollTop), 0);
+  assert.equal(await page.locator(".trouble").count(), 0);
   await page.context().close();
 });
 

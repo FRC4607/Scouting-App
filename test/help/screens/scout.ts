@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import type { BrowserContextOptions, Locator, Page } from "playwright-core";
 import type { Report } from "../../../src/shared/types.ts";
+import { until } from "./draft.ts";
 import type { Stage } from "./stage.ts";
 
 /* ---------- pressing and reading ---------- */
@@ -91,6 +92,10 @@ export async function storeApp(page: Page): Promise<void> {
   await open(page, new URL("/mine", page.url()).href);
   await page.locator("li", { hasText: "App stored on this phone" }).getByText("is done").waitFor({ state: "attached" });
 }
+
+/** Waits until the browser has the next version of the app. page.waitForFunction cannot do this: it takes any promise for a yes. */
+export const newVersionWaits = (page: Page): Promise<void> =>
+  until(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting), "a new version of the app");
 
 /** The phone asks the server now, and gets what is new. */
 export const lookAtServer = (page: Page): Promise<void> => page.evaluate(() => { dispatchEvent(new Event("online")); });

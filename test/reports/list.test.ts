@@ -175,6 +175,58 @@ test("a slow answer about one event is never shown as the reports of another one
   await page.context().close();
 });
 
+/** Everything that stands in the list from now on, also when it is gone a moment later. */
+const watchList = (page: Page) => page.evaluateHandle(() => {
+  const list = document.querySelector("main")!, seen: string[] = [];
+  new MutationObserver(() => seen.push(list.innerText)).observe(list, { childList: true, characterData: true, subtree: true });
+  return seen;
+});
+
+async function thereAndBack(page: Page): Promise<void> {
+  await page.locator("li a").first().click();
+  await title(page, /^Q9/);
+  await press(page, "Back to all reports");
+}
+for (const [when, goOn] of [["", async () => {}], [", also when a report was opened meanwhile", thereAndBack]] as const)
+  test("an answer that comes late puts no older lines over newer ones, and does not say that the server is gone" + when, async () => {
+    const mia = await phoneOf(here, "Mia"), page = await here.admin(), slow = Promise.withResolvers<void>();
+    let looks = 0; // the list looks when it opens, and once more when the state of the setup is here
+    await page.route("**/api/admin/reports?*", async route => {
+      const turn = ++looks, response = await route.fetch();
+      if (turn <= 2) await slow.promise;
+      await (turn === 2 ? route.abort() : route.fulfill({ response }));
+    });
+    await openReports(page, here.url);
+    while (looks < 2) await page.waitForTimeout(20);
+    await mia.save({});
+    await lookAgain(page);
+    await says(page, "37 reports");
+    await goOn(page);
+    const seen = await watchList(page);
+    slow.resolve();
+    await mia.save({});
+    await lookAgain(page);
+    await says(page, "38 reports"); // this was asked for later, so both late answers are here too
+    assert.doesNotMatch((await seen.jsonValue()).join(), /36 reports|does not answer/);
+    await page.context().close();
+  });
+
+test("a late answer about one event does not take away the words that the server has not answered about another one", async () => {
+  const page = await here.admin(), slow = Promise.withResolvers<void>(), practice = "**/api/admin/reports?event=practice";
+  await page.route("**/api/admin/reports?event=2027demo", async route => { await slow.promise; await route.continue(); });
+  await page.route(practice, route => route.abort());
+  await openReports(page, here.url);
+  await page.getByLabel("Event").selectOption({ label: "Practice" });
+  await page.getByText("The server does not answer. Check the signal and try again.").waitFor();
+  const seen = await watchList(page);
+  slow.resolve();
+  await page.unroute(practice);
+  await lookAgain(page);
+  await says(page, "There are no reports in this event yet."); // this was asked for later, so the late answers are here too
+  assert.doesNotMatch((await seen.jsonValue()).join(), /Asking the server/);
+  await page.context().close();
+});
+
 test("reports that went to Practice while the event was going on are moved, after a question that says whose they are", async () => {
   const [mia, theo] = [await phoneOf(here, "Mia"), await phoneOf(here, "Theo")], page = await here.admin({ timezoneId: "UTC" });
   const old = await mia.save({}, { event: "practice", savedAt: minutesAgo(8 * 24 * 60) }), late: string[] = [];
@@ -198,22 +250,31 @@ test("reports that went to Practice while the event was going on are moved, afte
   await page.context().close();
 });
 
-test("reports that are still being moved do not take the keyboard from somebody who is at work on another screen by then", async () => {
-  const page = await here.admin({ timezoneId: "UTC" }), slow = Promise.withResolvers<void>();
-  await (await phoneOf(here, "Mia")).save({}, { event: "practice", match: "qm1" });
-  await openReports(page, here.url);
-  await page.getByLabel("Event").selectOption({ label: "Practice" });
-  await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
-  await button(page, "Move to Demo event").click();
-  await sayYes(page, "Move 1 report");
+async function toName(page: Page): Promise<void> {
   await press(page, "My reports");
   await press(page, "Change name");
-  slow.resolve();
-  await shows(page, ".said", "1 report is in Demo event now.");
-  await page.waitForTimeout(700); // it would rest and go to the title now
-  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("name")), "name");
-  await page.context().close();
-});
+}
+async function backToList(page: Page): Promise<void> {
+  await press(page, "Setup");
+  await press(page, "All reports");
+  await page.getByRole("searchbox", { name: "Find" }).focus();
+}
+for (const [where, goOn] of [["is at work on another screen by then", toName], ["has come back to the list by then and types", backToList]] as const)
+  test("reports that are still being moved do not take the keyboard from somebody who " + where, async () => {
+    const page = await here.admin({ timezoneId: "UTC" }), slow = Promise.withResolvers<void>();
+    await (await phoneOf(here, "Mia")).save({}, { event: "practice", match: "qm1" });
+    await openReports(page, here.url);
+    await page.getByLabel("Event").selectOption({ label: "Practice" });
+    await page.route("**/api/admin/fixes/*", async route => { await slow.promise; await route.continue(); });
+    await button(page, "Move to Demo event").click();
+    await sayYes(page, "Move 1 report");
+    await goOn(page);
+    slow.resolve();
+    await shows(page, ".said", "1 report is in Demo event now."); // it would rest in the same moment, and nothing on the screen keeps the focus then
+    await settled(page);
+    assert.equal(await page.evaluate(() => document.activeElement!.matches("input")), true);
+    await page.context().close();
+  });
 
 test("reports in the event before are named in Setup, which leads to the button that moves them", async () => {
   const [mia, noa] = [await phoneOf(here, "Mia"), await phoneOf(here, "Noa")], page = await here.admin(), moves = "[aria-label='In the wrong event']";

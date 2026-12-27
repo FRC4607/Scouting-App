@@ -3,7 +3,7 @@ import { ref, shallowRef, watch } from "vue";
 import { PHOTO_HEADERS } from "../../shared/api.ts";
 import type { HandBack, HelloReply, PhotoReceipt, Receipt, SendReport, VersionReceipt } from "../../shared/api.ts";
 import type { Version } from "../../shared/types.ts";
-import { call, Failed, mustJoin } from "./api.ts";
+import { call, Failed, mustJoin, online } from "./api.ts";
 import { bundle, joinAgain, refresh, session } from "./bundle.ts";
 import { compare, proofFrom, tidy } from "./compare.ts";
 import { entries, loadAgain, note, photosHere, rewrite, type Entry, type Photo } from "./entries.ts";
@@ -21,6 +21,8 @@ export const failures = shallowRef<ReadonlyMap<string, number>>(new Map());
 
 let pause = waits.retry, timer: ReturnType<typeof setTimeout> | undefined;
 let waitingForTurn = false;
+let isCalm = false; // nothing is left to do, and the next look at the server is minutes away
+let lostAt = -Infinity; // when another call than those of a pass got lost last, in ms since the app was opened
 
 /** Try now. */
 export function send(): void {
@@ -31,6 +33,7 @@ export function send(): void {
 async function run(): Promise<void> {
   if (waitingForTurn || session.value !== "ready") return; // the pass that waits for its turn will see everything
   waitingForTurn = true;
+  isCalm = false;
   clearTimeout(timer);
   let calm = false, began = false;
   try {
@@ -47,29 +50,40 @@ async function run(): Promise<void> {
   plan(calm);
 }
 
-/** The next try: soon while something waits, rarely when everything is sent or somebody has to join again first. */
+/** The next try: soon while something waits or nobody answers, rarely when everything is sent or somebody has to join again first. */
 function plan(calm: boolean): void {
   clearTimeout(timer);
-  timer = setTimeout(() => (calm && document.hidden ? plan(calm) : void run()), calm ? waits.quiet : pause);
-  if (!calm) pause = Math.min(pause * 2, waits.longest);
+  isCalm = calm && online.value;
+  timer = setTimeout(() => (calm && document.hidden ? plan(calm) : void run()), isCalm ? waits.quiet : pause);
+  if (!isCalm) pause = Math.min(pause * 2, waits.longest);
 }
 
 watch(session, now => { if (now === "ready") send(); }, { immediate: true });
-watch(joinAgain, send); // also when it has come true: that may be an old answer, and somebody has joined again since
+watch(joinAgain, now => { if (!now) send(); }); // somebody has joined again, here or in another window
+// When another call is lost, such as a look at the results, every screen says "No signal". The next pass finds out soon whether that is so.
+// As long as it is the same trouble, the next call gets lost right after that pass, and the pause goes on growing. Otherwise it begins anew.
+watch(online, () => {
+  if (!isCalm) return;
+  const now = performance.now();
+  if (now - lostAt > 2 * pause) pause = waits.retry;
+  lostAt = now;
+  plan(true);
+});
 addEventListener("online", send);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) send(); });
 
 /* ---------- one pass ---------- */
 
+let download: Promise<void> | null = null; // of new forms, beside the sending: nothing that is saved has to wait for it
+
 /** Compares, sends what the server lacks, and compares again, until there is nothing new to try. True when nothing is left to do. */
 async function pass(stop: AbortSignal): Promise<boolean> {
   const tried = new Set<string>(); // everything gets one try in a pass
-  let download: Promise<void> | null = null; // of new forms, beside the sending: nothing that was saved has to wait for it
   try {
     await loadAgain(); // what other windows have saved
     for (;;) {
       const answer = await compare(), before = tried.size;
-      if (answer && !isUpToDate(answer)) download ??= refresh();
+      if (answer && !isUpToDate(answer)) download ??= refresh().finally(() => { download = null; });
       for (let next = nextOf(answer, tried); next && !stop.aborted; next = nextOf(answer, tried)) {
         tried.add(next.key);
         busy.value = true;
@@ -78,14 +92,23 @@ async function pass(stop: AbortSignal): Promise<boolean> {
       }
       if (stop.aborted) return false; // another window has taken over
       if (tried.size > before) continue;
-      await download;
+      const { waiting } = countOf(entries.value, photosHere.value), isNew = () => !!nextOf(answer, tried);
+      if (!answer || waiting || answer.lacks.versions.length) return false; // what did not work gets its next try soon
+      await downloadOr(isNew);
+      if (isNew()) continue;
       await tidy();
-      if (!answer || !isUpToDate(answer) || answer.lacks.versions.length) return false;
-      return countOf(entries.value, photosHere.value).waiting === 0;
+      return isUpToDate(answer);
     }
   } finally {
     busy.value = false;
   }
+}
+
+/** Waits for the new forms, but no longer than until something is saved, in this window or in another one. */
+async function downloadOr(isNew: () => boolean): Promise<void> {
+  let stop = () => {};
+  await Promise.race([download, new Promise<void>(ok => { stop = watch(entries, () => { if (isNew()) ok(); }); })]);
+  stop();
 }
 
 /** This phone has the newest forms and the newest schedule. */

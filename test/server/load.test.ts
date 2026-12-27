@@ -82,9 +82,9 @@ onServer("a tool that never closes its connections cannot take the last ones awa
   const tools = Array.from({ length: 11 }, () => signInAsTool(address, PASSWORD));
   try {
     await letToolsIn(db, PASSWORD);
-    const results = await Promise.allSettled(tools.map(tool => tool.connect()));
-    const refused = results.filter(result => result.status === "rejected").map(result => result.reason.message);
-    assert.deepEqual(refused, ['too many connections for role "tools"']);
+    // PostgreSQL counts only roughly when several come at once, and can refuse two for one place. So the last one comes alone.
+    await Promise.all(tools.slice(0, 10).map(tool => tool.connect()));
+    await assert.rejects(tools[10]!.connect(), /^error: too many connections for role "tools"$/);
   } finally {
     await Promise.allSettled(tools.map(tool => tool.end()));
     await db.query(CLOSE_AGAIN);

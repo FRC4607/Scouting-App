@@ -11,17 +11,19 @@ interface Disk {
   open: string | undefined; // the report that comes up again after a crash
   seat: Seat | undefined; // the robot the scout has picked
   forms: Record<string, number>; // which version of every form, by its short name
+  results: boolean; // the reports of all other phones are here too
 }
 const diskOf = (page: Page): Promise<Disk> => page.evaluate(() => new Promise<Disk>((done, failed) => {
   const asked = indexedDB.open("scouting");
   asked.onsuccess = () => {
     const work = asked.result.transaction(["reports", "kv"]), kv = work.objectStore("kv");
     const reports = work.objectStore("reports").getAll(), open = kv.get("open"), choice = kv.get("seat"), stored = kv.get("bundle");
+    const results = kv.getKey("results");
     work.oncomplete = () => {
       asked.result.close();
       const designs = (stored.result as { bundle: Bundle }).bundle.designs;
       const forms = Object.fromEntries(designs.map(form => [form.slug, form.live.number]));
-      done({ reports: reports.result, open: open.result, seat: choice.result?.seat, forms });
+      done({ reports: reports.result, open: open.result, seat: choice.result?.seat, forms, results: results.result !== undefined });
     };
     work.onabort = failed;
   };

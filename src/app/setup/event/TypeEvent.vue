@@ -72,8 +72,11 @@ async function trySave() {
   if (!losing.value && (await run(save))) emit("close", outcome.value?.text);
 }
 
+const isSaving = ref(false); // this form is gone afterwards, and with it whatever would be typed until then
 async function save(): Promise<string> {
-  const { event } = wishOf(draft.value, key.value, current()), { event: active } = await change("PUT", "/api/admin/event", event);
+  isSaving.value = true;
+  const { event } = wishOf(draft.value, key.value, current());
+  const { event: active } = await change("PUT", "/api/admin/event", event).finally(() => { isSaving.value = false; });
   if (active?.key !== event.key) return event.name + " is saved. Tap Use this event when the phones should switch to it.";
   const stayed = active.teams.map(team => team.number).filter(number => !event.teams.some(team => team.number === number));
   return "Saved. " + active.name + " has " + sizeOf(active) + "."
@@ -91,7 +94,7 @@ const throwAway = async () => emit("close");
 <template>
   <div class="card stack wide">
     <h3 id="by-hand" ref="title" tabindex="-1">{{ draft.isNew ? "A new event" : "Change " + draft.before.name }}</h3>
-    <div class="fields">
+    <div class="fields" :inert="isSaving">
       <label class="name">
         Name<span class="field"><input v-model="draft.name" type="text" maxlength="100" autocomplete="off"></span>
       </label>
@@ -113,7 +116,7 @@ const throwAway = async () => emit("close");
       Whatever was tried in it would count then. <button type="button" class="link" @click="makeNew">Make it a new event</button>
     </p>
 
-    <div class="lists">
+    <div class="lists" :inert="isSaving">
       <TextList
         v-model="draft.teams" label="Teams" help="One in each line: the number, then the name. You can paste them from a spreadsheet."
         example="9980 Bolt Brigade" :doubts="read.teams.doubts"

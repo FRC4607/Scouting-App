@@ -13,14 +13,21 @@ import { Icon } from "../style/icons.ts";
 const { id, name, picture, canChange = false } = defineProps<{
   id: string;
   name: string; // for screen readers; empty when the words beside it say the same
-  picture(id: string): Promise<string | null>; // looks it up: an address for an <img>, or null when it cannot be had now
+  picture(id: string): Promise<string | null>; // looks it up: an address for an <img>, or null when there is none
   canChange?: boolean; // in a form: it can be removed, and a lost one taken again
 }>();
 const emit = defineEmits<{ remove: [] }>();
-defineSlots<{ default?(): unknown }>(); // what stands there when there is no picture
+/** What stands there when there is no picture. isNotSent: our server has said that it does not have it. */
+defineSlots<{ default?(props: { isNotSent: boolean }): unknown }>();
 
 const address = ref<string | null>(); // undefined until the picture can be drawn, null when there is none to show
-const look = async () => { address.value = await picture(id).then(loaded).catch(() => null); };
+const isLost = ref(false); // the answer or the picture did not get through, so it may well be on the server
+const look = async () => {
+  const found = await picture(id).then(loaded).catch(() => undefined);
+  if (address.value) return; // a look that began later was faster
+  isLost.value = found === undefined;
+  address.value = found ?? null;
+};
 /** An <img> without its picture has no height, and a sheet around it would open, fall shut and open again. */
 async function loaded(address: string | null): Promise<string | null> {
   if (!address) return null;
@@ -62,7 +69,7 @@ function ask(now: boolean) {
   <figure ref="root" @keydown.esc="asking && ask(false)">
     <img v-if="address" :src="address" :alt="name">
     <p v-else-if="address === null" class="missing">
-      <slot>
+      <slot :is-not-sent="online && !isLost">
         <Icon name="alert" /><span>This photo is not on this phone.</span> <span v-if="canChange" class="to-do">Take it again.</span>
       </slot>
     </p>

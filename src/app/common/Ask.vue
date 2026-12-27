@@ -3,7 +3,7 @@
 import { ref } from "vue";
 import Confirm from "./Confirm.vue";
 import Outcome from "./Outcome.vue";
-import { focusOn, type Feedback } from "./work.ts";
+import { focusIfLost, type Feedback } from "./work.ts";
 
 const { label, about = "" } = defineProps<{
   label: string; // on the button
@@ -22,7 +22,7 @@ function open() {
 function close(said?: string) {
   isOpen.value = false;
   if (said) outcome.value = { good: true, text: said };
-  void focusOn(() => button.value);
+  void focusIfLost(() => button.value);
 }
 </script>
 

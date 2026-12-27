@@ -295,6 +295,21 @@ test("when two downloads of the forms cross, the one that was asked for last cou
   assert.equal(await matchVersion(page), 2);
 });
 
+test("a late download in another window does not bring back the scout who had the phone before", async () => {
+  const { page, world, phone, address } = await begin(), other = await openPage(phone, address);
+  for (const one of [page, other]) await allSent(one);
+  world.trick = ({ path }) => (path === "/api/bundle" && !world.holding() ? "hold" : null);
+  const late = await other.evaluateHandle(() => ({ over: window.phone.refresh() }));
+  await eventually(() => world.holding() === 1); // it says Avery
+  await page.evaluate(() => window.phone.join("DEMO-DEMO", "Mia"));
+  await allSent(page);
+  world.trick = () => null;
+  world.release();
+  await late.evaluate(({ over }) => over);
+  const names = await Promise.all([page, other].map(one => one.evaluate(() => window.phone.bundle.value!.me.name)));
+  assert.deepEqual([...names, (await look(page, await start(page))).draft!.scout], ["Mia", "Mia", "Mia"]);
+});
+
 test("a draft that this app cannot draw says that the app needs an update", async () => {
   const { page } = await begin(), id = await start(page);
   await page.evaluate(async id => {
@@ -437,6 +452,21 @@ test("the list Ready for no signal says what is missing", async () => {
   // As on an iPhone when the app was opened from the home screen.
   await phone.addInitScript(() => { Object.defineProperty(navigator, "standalone", { value: true }); });
   await until(await openPage(phone, address), () => window.phone.ready.value.installed);
+});
+
+test("a window that hears from another one while it waits for new forms still gets them", async () => {
+  const { page, world, phone, address } = await begin(), other = await openPage(phone, address);
+  for (const one of [page, other]) await allSent(one);
+  await world.publish("match", { ...matchForm, title: "Match two" });
+  world.trick = ({ path }) => (path === "/api/bundle" ? "hold" : null);
+  const late = await other.evaluateHandle(() => ({ over: window.phone.refresh() }));
+  await eventually(() => world.holding() === 1);
+  await page.evaluate(() => window.phone.rename("Mia"));
+  await until(other, () => window.phone.bundle.value!.me.name === "Mia");
+  world.trick = () => null;
+  world.release();
+  await late.evaluate(({ over }) => over);
+  assert.equal(await matchVersion(other), 2);
 });
 
 test("two windows show the same forms when one of them has got new ones", async () => {

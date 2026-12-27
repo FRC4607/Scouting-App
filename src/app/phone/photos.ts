@@ -123,7 +123,7 @@ function withPhoto(draft: Report, { id, question }: { id: string; question: stri
 
 const addresses = new Map<string, string>(); // one for every picture that was shown
 
-/** An address for an <img>. Null when the picture is lost, or neither on this phone nor on the server. */
+/** An address for an <img>. Null when the picture is lost, or neither on this phone nor on the server. Rejects when nobody can say that. */
 export async function picture(id: string): Promise<string | null> {
   if (entries.value.some(e => e.photos.some(p => p.id === id && isLost(p, photosHere.value)))) return null;
   const known = addresses.get(id);

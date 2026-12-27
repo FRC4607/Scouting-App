@@ -9,7 +9,7 @@ import type { Doc } from "../../shared/types.ts";
 import Ask from "../common/Ask.vue";
 import Outcome from "../common/Outcome.vue";
 import { change, now, status } from "../common/status.ts";
-import { focusOn, useWork } from "../common/work.ts";
+import { focusIfLost, useWork } from "../common/work.ts";
 import { bundle, outdated } from "../phone/bundle.ts";
 import { Icon } from "../style/icons.ts";
 import AddDesign from "./AddDesign.vue";
@@ -29,7 +29,7 @@ const titleOn = ({ slug }: Design) => document.getElementById("design-" + slug);
 /** The button that was pressed is gone after that, so the keyboard goes to the title. */
 async function put(line: Design, isAway: boolean): Promise<void> {
   await change("PUT", addressOf(line), { isAway } satisfies ChangeDesign);
-  await focusOn(() => titleOn(line));
+  await focusIfLost(() => titleOn(line));
 }
 function putBack(line: Design) {
   pressed.value = line.slug;
@@ -41,13 +41,13 @@ function moveUp(line: Design, event: MouseEvent) {
   pressed.value = line.slug;
   void run(async () => {
     await change("PUT", addressOf(line), { up: true } satisfies ChangeDesign);
-    await focusOn(() => (button.isConnected ? button : titleOn(line)));
+    await focusIfLost(() => (button.isConnected ? button : titleOn(line)));
     return "Moved up.";
   });
 }
 async function throwAway(line: Design): Promise<void> {
   await change("DELETE", addressOf(line));
-  await focusOn(() => document.getElementById("designs-" + line.kind));
+  await focusIfLost(() => document.getElementById("designs-" + line.kind));
 }
 
 /** Without this form some tiles show only what nobody is asked any more. */

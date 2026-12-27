@@ -13,10 +13,10 @@ const { draft: { slug, file, doc, canUndo, canRedo }, preview, open, undo, redo 
 
 const live = computed(() => {
   const { versions, base } = file.value!, version = versions.find(({ id }) => id === base) ?? versions[0];
-  const isAway = status.value?.designs.find(design => design.slug === slug)?.isAway;
+  const mine = status.value?.designs.find(design => design.slug === slug);
   if (!version) return "Never published";
-  // Without a live one, a phone has brought the versions back after a backup was put back.
-  return "Version " + version.number + (base === null ? " is not live" : isAway ? " is off the phones" : " is live");
+  // Without a live one, a phone has brought the versions back after a backup was put back. Whether phones offer it comes with another answer.
+  return "Version " + version.number + (base === null ? " is not live" : !mine ? "" : mine.isAway ? " is off the phones" : " is live");
 });
 const isForm = computed(() => doc.value!.kind === "form"), isChanged = computed(() => preview.value.changes.length > 0);
 const WHOLE: Record<Doc["kind"], string> = { form: "Form", page: "Screen", look: "Look" };

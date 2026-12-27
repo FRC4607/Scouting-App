@@ -6,7 +6,7 @@ import type { DesignFile, Draft, Made, SendEdits } from "../../shared/api.ts";
 import { readDoc, titleOf } from "../../shared/doc.ts";
 import { replay, type Edit, type Sent } from "../../shared/draft.ts";
 import { isSame, newId } from "../../shared/text.ts";
-import type { Doc } from "../../shared/types.ts";
+import type { Doc, Version } from "../../shared/types.ts";
 import { complain, sentenceOf } from "../common/said.ts";
 import { call, Failed } from "../phone/api.ts";
 import { isGone, leftBehind, openDrawer, tellGone } from "./drawer.ts";
@@ -46,7 +46,7 @@ export function openDraft(slug: string, me: string) {
 
   /** goesOn: the last change was a letter in the same box, so this one takes its place if it is still here. */
   function queue(edits: Edit[], goesOn = false): void {
-    const last = waiting.value.at(-1), isReplaced = goesOn && last && isSameBox(last, edits[0]!) && !flying.has(last.id);
+    const last = waiting.value.at(-1), isReplaced = goesOn && last && isSameBox(last, edits[0]!) && !tried.has(last.id);
     const before = isReplaced ? waiting.value.slice(0, -1) : waiting.value;
     waiting.value = [...before, ...edits.map((edit): Sent => ({ ...edit, id: newId("e") }))];
     void keep();
@@ -76,7 +76,7 @@ export function openDraft(slug: string, me: string) {
   let clock: ReturnType<typeof setTimeout> | undefined, work: Promise<void> | null = null;
   let isClosed = false; // what still waits then is sent from its drawer
   let isOld = true; // everything has to be had anew: at the start, and after somebody has published
-  let flying = new Set<string>(); // ids of the changes that are on their way
+  const tried = new Set<string>(); // ids of all changes that were ever on their way. They can still arrive long after the app has given up waiting
 
   function plan(ms: number): void {
     clearTimeout(clock);
@@ -105,12 +105,12 @@ export function openDraft(slug: string, me: string) {
       do {
         if (isOld) await getAll();
         else {
-          const some = waiting.value.slice(0, most);
-          flying = new Set(some.map(({ id }) => id));
+          const some = waiting.value.slice(0, most), ids = new Set(some.map(({ id }) => id));
+          for (const id of ids) tried.add(id);
           const reply = await post(some), now = file.value!;
           if (!reply && some.length > 1) most = 1;
           else if (reply && reply.base !== now.base) isOld = true;
-          else take(reply?.edits && idsOf(reply.edits) !== idsOf(now.edits) ? { ...now, edits: reply.edits } : now, flying);
+          else take(reply?.edits && idsOf(reply.edits) !== idsOf(now.edits) ? { ...now, edits: reply.edits } : now, ids);
         }
       } while (isOld || waiting.value.length);
       trouble.value = "";
@@ -120,7 +120,6 @@ export function openDraft(slug: string, me: string) {
       throw e;
     } finally {
       work = null;
-      flying = new Set();
       plan(EVERY);
     }
   }
@@ -159,13 +158,25 @@ export function openDraft(slug: string, me: string) {
    */
   function take(next: DesignFile, confirmed: Set<string>): void {
     const has = new Set(next.edits.map(({ edit }) => edit.id)), { base = null, edits = [] } = file.value ?? {};
-    const isPublished = base !== next.base && (base === null || next.versions.some(({ id }) => id === base)); // or that version is lost, too
+    const numberOf = (version: string | null) => next.versions.find(({ id }) => id === version)?.number ?? 0;
+    // After a backup an older version is live. The one of this editor is lost then, or a phone was faster and has brought it back already.
+    const isPublished = base !== next.base && (base === null || (numberOf(base) > 0 && numberOf(next.base) > numberOf(base)));
     const lost = isPublished ? [] : edits.map(({ edit }) => edit).filter(({ id }) => !has.has(id));
     const rest = waiting.value.filter(({ id }) => !confirmed.has(id));
     file.value = next;
     if (!lost.length && rest.length === waiting.value.length) return;
     waiting.value = [...lost, ...rest];
     void keep();
+  }
+  /**
+   * This version was published here, with these changes in it. It shows at once, or everything here would go on about changes that are live already
+   * until the next answer comes. That one brings what only the server knows, such as the new columns.
+   */
+  function goLive({ id, number, doc, note, by, at }: Version, published: string[]): void {
+    const now = file.value!;
+    if (now.versions.some(one => one.id === id)) return; // an answer that was faster has brought it already, and maybe a newer one too
+    const edits = now.edits.filter(({ edit }) => !published.includes(edit.id));
+    file.value = { ...now, base: id, doc, versions: [{ id, number, note, by, at }, ...now.versions], edits };
   }
   /** Somebody has thrown it away. What was changed can never be saved any more, and the next one with this short name must not get it. */
   function leave(): void {
@@ -184,7 +195,7 @@ export function openDraft(slug: string, me: string) {
     removeEventListener("online", look);
   });
 
-  return { slug, file, doc, waiting, trouble, refused, isKept, make, load, ...undo };
+  return { slug, file, doc, waiting, trouble, refused, isKept, make, load, goLive, ...undo };
 }
 
 const idsOf = (edits: Made[]) => edits.map(({ edit }) => edit.id).join();

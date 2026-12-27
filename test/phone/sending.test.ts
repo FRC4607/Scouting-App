@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { matchForm } from "../help/phone/forms.ts";
 import {
-  allSent, change, chipOf, eventually, hurry, look, openPage, RED1, save, scout, scoutPit, sentence, sentTimes, start, stateOf, tap, until,
+  allSent, change, chipOf, eventually, hurry, joined, look, openPage, RED1, save, scout, scoutPit, sentence, sentTimes, start, stateOf, tap, until,
 } from "../help/phone/scout.ts";
-import type { Trick } from "../help/phone/server.ts";
+import type { Trick, World } from "../help/phone/server.ts";
 import { stage } from "../help/phone/stage.ts";
+import { LATE } from "../help/slow.ts";
 
-const { begin } = stage();
+const { begin, fresh } = stage();
 
 /* ---------- replies that do not count ---------- */
 
@@ -103,6 +104,25 @@ test("a phone with nothing to send says All sent after its first contact, and No
   await until(page, () => window.phone.chip.value.text === "No signal");
 });
 
+test("a call that gives up late does not say No signal when the server has answered a later one", async () => {
+  const { page } = await begin(), late = Promise.withResolvers<void>();
+  await page.route("**/api/bundle", async route => { await late.promise; await route.abort(); });
+  const download = await page.evaluateHandle(() => ({ over: window.phone.refresh() }));
+  await allSent(page);
+  late.resolve();
+  await download.evaluate(({ over }) => over);
+  assert.equal(await chipOf(page), "All sent");
+});
+
+test("when only one call gets no answer, No signal does not stay until the next look at the server", async () => {
+  const { world, page } = await begin();
+  await allSent(page);
+  world.trick = ({ path }) => (path === "/api/bundle" ? "html 502" : null);
+  await page.evaluate(() => window.phone.refresh());
+  assert.equal(await chipOf(page), "No signal");
+  await until(page, () => window.phone.chip.value.text === "All sent"); // the next look would come after five minutes
+});
+
 test("a form that was never saved is no reason to say All sent, and the server hears which ones there are", async () => {
   const { world, page } = await begin(), id = await scout(page, "qm1", 3), draft = await start(page, { ...RED1, match: "qm2" });
   await tap(page, draft, "q_auto", 6);
@@ -164,7 +184,7 @@ test("a photo that brings the whole server down goes behind the others at the ne
 
 test("a reply that takes too long does not hold up the next report", async () => {
   const { world, page } = await begin();
-  await hurry(page, { reply: 300 });
+  await hurry(page, { reply: 300 + LATE });
   let slow = "";
   world.trick = ({ method, path }) => (method === "PUT" && (slow ||= path) === path ? "hold" : null);
   await scout(page, "qm1");
@@ -177,9 +197,10 @@ test("a reply that takes too long does not hold up the next report", async () =>
 });
 
 test("a long list on a slow connection gets the time it needs", async () => {
-  const { world, page, phone } = await begin("?reply=400");
+  const { world, page, phone } = await begin();
   for (let n = 1; n <= 30; n++) await scout(page, "qm" + n);
   await allSent(page);
+  await hurry(page, { reply: 400 + LATE });
   const slow = await phone.newCDPSession(page), most = { offline: false, latency: 0, downloadThroughput: -1 };
   await slow.send("Network.enable");
   await slow.send("Network.emulateNetworkConditions", { ...most, uploadThroughput: 10_000 }); // the list alone needs a second
@@ -194,9 +215,37 @@ test("a report does not wait for a slow download of new forms", async () => {
   await world.publish("match", { ...matchForm, title: "Match, new" });
   world.trick = ({ path }) => (path === "/api/bundle" ? "hold" : null);
   const id = await scout(page, "qm1");
-  await eventually(() => world.reports.has(id));
+  await eventually(() => world.reports.has(id) && world.holding() === 1);
   world.release();
   await until(page, () => window.phone.bundle.value!.designs[0]!.live.number === 2);
+});
+
+test("nothing waits for a download that hangs: no report that is saved meanwhile, and none that the server did not take at first", async () => {
+  const { world, page, phone, address } = await begin("?bundle=600000&retry=20&longest=100"); // the download never gives up here
+  const other = await openPage(phone, address);
+  await allSent(page);
+  await world.publish("match", { ...matchForm, title: "Match, new" });
+  world.calls = [];
+  let failed = 0;
+  world.trick = ({ method, path }) => (path === "/api/bundle" ? "hold" : method === "PUT" && !failed++ ? 500 : null);
+  await scout(page, "qm1");
+  await until(page, () => window.phone.chip.value.text === "All sent"); // only the download is still under way
+  for (const [one, match] of [[page, "qm2"], [other, "qm3"]] as const) { // only one window has its turn, and it sends for both
+    await scout(one, match);
+    await until(one, () => window.phone.chip.value.text === "All sent");
+  }
+  assert.deepEqual([world.reports.size, world.calls.filter(c => c.path === "/api/bundle").length], [3, 1], "and nobody asks for the forms twice");
+  world.release();
+  await until(page, () => window.phone.bundle.value!.designs[0]!.live.number === 2);
+});
+
+test("a download does not wait for an older one that hangs", async () => {
+  const { world, page } = await begin("?bundle=" + (3000 + 2 * LATE)); // so long until the old one gives up
+  await allSent(page);
+  holdFirst(world, "/api/bundle");
+  const old = await page.evaluateHandle(() => ({ over: window.phone.refresh().then(() => "the old one") }));
+  await eventually(() => world.holding() === 1);
+  assert.equal(await old.evaluate(({ over }) => Promise.race([over, window.phone.refresh().then(() => "the new one")])), "the new one");
 });
 
 /** Two match reports, one of them corrected, and a pit report with two photos. At one call the network fails. Gives the number of calls. */
@@ -262,6 +311,17 @@ test("when the sign-in goes in the middle of a pass, nothing more is tried", asy
   assert.equal(world.calls.filter(c => c.method === "PUT").length, 1);
 });
 
+test("a phone that the server does not know any more asks once, and then waits until somebody joins", async () => {
+  const { world, page } = await begin();
+  await allSent(page);
+  world.devices.clear();
+  world.calls = [];
+  await page.evaluate(() => window.phone.send());
+  await until(page, () => window.phone.chip.value.text === "Join again to send");
+  await page.evaluate(() => navigator.locks.request("send", async () => {})); // a second try would have its turn before this
+  assert.deepEqual(world.calls.map(c => c.path), ["/api/hello"]);
+});
+
 test("joining again in one window is enough for the other one", async () => {
   const { world, page, phone, address } = await begin(), other = await openPage(phone, address);
   await allSent(other);
@@ -274,20 +334,47 @@ test("joining again in one window is enough for the other one", async () => {
   await until(other, () => window.phone.chip.value.text === "All sent");
 });
 
-test("an old answer that comes after somebody has joined again does not stop the sending", async () => {
+/** On a slow line an answer can say that nobody is signed in, and come only after somebody has joined again. This one waits for release(). */
+function holdFirst(world: World, late: string): void {
+  let isFirst = true;
+  world.trick = ({ path }) => (path === late && isFirst ? ((isFirst = false), "hold") : null);
+}
+/** From now on every hello takes as long, so that the next one cannot put anything right. */
+const holdHellos = (world: World) => { world.trick = ({ path }) => (path === "/api/hello" ? "hold" : null); };
+
+test("an old answer to a hello asks nobody to join once more, and the report goes out with the new sign-in", async () => {
   const { world, page } = await begin();
   await allSent(page);
   world.devices.clear();
-  for (const late of ["/api/hello", "/api/bundle"]) {
-    let isFirst = true;
-    world.trick = ({ path }) => (path === late && isFirst ? ((isFirst = false), "hold") : null);
-    await page.evaluate(late => { late === "/api/hello" ? window.phone.send() : void window.phone.refresh(); }, late);
-    await eventually(() => world.holding() === 1); // it says that nobody is signed in, but it takes long
-    await page.evaluate(() => window.phone.join("DEMO-DEMO", "Avery"));
-    world.release();
-    await page.waitForTimeout(500);
-    assert.equal(await chipOf(page), "All sent", late);
+  holdFirst(world, "/api/hello");
+  const id = await scout(page, "qm1");
+  await eventually(() => world.holding() === 1);
+  await page.evaluate(() => window.phone.join("DEMO-DEMO", "Avery"));
+  holdHellos(world);
+  world.release();
+  await eventually(() => world.holding() === 1); // the phone has read the old answer and asks again
+  assert.deepEqual([await chipOf(page), world.reports.has(id)], ["Checking", true]);
+  world.trick = () => null;
+  world.release();
+  await until(page, () => window.phone.chip.value.text === "All sent");
+});
+
+test("an old answer to a download asks nobody to join once more, neither in this window nor in another one", async () => {
+  const { world, page, phone, address } = await begin(), other = await openPage(phone, address);
+  for (const one of [page, other]) {
+    await allSent(one);
     world.devices.clear();
+    holdFirst(world, "/api/bundle");
+    const download = await one.evaluateHandle(() => ({ over: window.phone.refresh() }));
+    await eventually(() => world.holding() === 1);
+    await page.evaluate(() => window.phone.join("DEMO-DEMO", "Avery"));
+    await allSent(one);
+    holdHellos(world);
+    world.release();
+    await download.evaluate(({ over }) => over);
+    assert.equal(await chipOf(one), "All sent");
+    world.trick = () => null;
+    world.release();
   }
 });
 
@@ -456,6 +543,73 @@ test("the app tries again by itself when the browser does not notice that the se
   await until(page, () => window.phone.chip.value.text === "1 waiting" && !window.phone.online.value);
   world.trick = () => null;
   await until(page, () => window.phone.chip.value.text === "All sent");
+});
+
+/** A phone that has sent everything. Its time goes by only in after(), so a test can wait as long as the app really does. */
+async function withOwnTime() {
+  const { world, address, phone } = await fresh();
+  await phone.clock.install();
+  const page = await joined(phone, address);
+  await allSent(page);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  /** A call that the sending knows nothing of gets lost, like a look at the results, which this page does not have. */
+  const lose = async () => {
+    const { trick } = world;
+    world.trick = () => "cut";
+    await page.evaluate(() => window.phone.refresh());
+    world.trick = trick;
+    assert.equal(await chipOf(page), "No signal");
+  };
+  /** What the chip says so many seconds later, when a pass that has begun by then is over. */
+  const after = async (seconds: number) => {
+    await page.clock.runFor(seconds * 1000);
+    await page.evaluate(() => navigator.locks.request("send", () => {}));
+    return chipOf(page);
+  };
+  return { world, page, lose, after };
+}
+
+test("when another call than those of the sending gets lost, No signal goes away after seconds, however often that happens", async () => {
+  const { lose, after } = await withOwnTime();
+  for (let n = 1; n <= 5; n++) {
+    await lose();
+    assert.equal(await after(3), "All sent", "time " + n);
+    await after(27); // a result screen looks at the server every half minute
+  }
+});
+
+test("it goes away as fast when a call gets lost right after a long time without signal", async () => {
+  const { world, lose, after } = await withOwnTime();
+  world.trick = () => "cut";
+  await lose();
+  for (const seconds of [3, 6, 12, 24, 48, 60]) assert.equal(await after(seconds), "No signal");
+  world.trick = () => null;
+  assert.equal(await after(60), "All sent");
+  await lose();
+  assert.equal(await after(3), "All sent");
+});
+
+test("when nothing but the sending ever gets through, the phone asks less and less often", async () => {
+  const { lose, after } = await withOwnTime();
+  for (const seconds of [3, 6, 12, 24, 48, 60, 60]) {
+    await lose();
+    assert.equal(await after(seconds - 1), "No signal");
+    assert.equal(await after(1), "All sent");
+  }
+});
+
+test("a phone in a pocket asks nothing while all is sent, also after a call got lost, and it asks as soon as it comes out", async () => {
+  const { world, page, lose, after } = await withOwnTime(), put = (isAway: boolean) => page.evaluate(isAway => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: isAway });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, isAway);
+  await put(true);
+  await lose();
+  world.calls = [];
+  for (let minute = 1; minute <= 20; minute++) assert.equal(await after(60), "No signal");
+  assert.deepEqual(world.calls, []);
+  await put(false);
+  assert.equal(await after(0), "All sent");
 });
 
 test("while everything is sent the app still looks at the server from time to time and gets new forms", async () => {

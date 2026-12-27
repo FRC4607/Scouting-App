@@ -97,6 +97,82 @@ test("an old answer that comes late never takes the place of a newer one", async
   await page.context().close();
 });
 
+test("when the answers to two changes come in the wrong order, the screen shows both of them all the same", async () => {
+  const page = await here.admin(), slow = Promise.withResolvers<void>();
+  await page.route("**/api/admin/designs/pit", async route => {
+    const answer = await route.fetch(); // from before the second change
+    await slow.promise;
+    await route.fulfill({ response: answer });
+  });
+  const isOff = (slug: string) => page.locator("#forms li", { has: page.locator("#design-" + slug) }).getByText("Not on the phones.")
+    .waitFor({ timeout: 10_000 }); // long before the next look at the server
+  await button(page, "Take off the phones Pit").click();
+  await sayYes(page, "Take it off");
+  await button(page, "One moment").waitFor();
+  await button(page, "Take off the phones Ranking").click();
+  await sayYes(page, "Take it off");
+  await isOff("ranking");
+  slow.resolve();
+  await isOff("pit");
+  await isOff("ranking");
+  await page.context().close();
+});
+
+test("an answer that comes late leaves the keyboard to somebody who is typing somewhere else by then", async () => {
+  here.blueAlliance.events["2027ilch"] = { name: "Chicago", day: "2027-03-11", teams: [{ number: "111", name: "WildStang" }], matches: [] };
+  const page = await here.admin(), box = page.getByLabel("Red 1");
+  for (const [address, first, yes, words] of [
+    ["settings", "Make a new code", "Make a new code", "This is the new code."],
+    ["settings", "Use this event Practice", "Switch to Practice", "Practice is active now."],
+    ["designs/pit", "Take off the phones Pit", "Take it off", "Not on the phones. Its reports stay."],
+    ["designs/pit", "Move Pit up", "", "Moved up."],
+    ["event", "Load", "Load 2027ilch", "Chicago is active now"],
+    ["invites", "Make a link", "", "Send this link to Priya"],
+  ] as const) {
+    const slow = Promise.withResolvers<void>();
+    await page.route("**/api/admin/" + address, async route => { await slow.promise; await route.continue(); }, { times: 1 });
+    await page.getByPlaceholder("Event key").fill("2027ilch");
+    if (address === "invites") await page.getByLabel("First name of the new admin").fill("Priya");
+    await button(page, first).click();
+    if (yes) await sayYes(page, yes);
+    await box.fill("Mi");
+    slow.resolve();
+    await page.getByText(words).waitFor();
+    await page.keyboard.type("a");
+    assert.equal(await box.inputValue(), "Mia", words);
+  }
+  await page.context().close();
+});
+
+test("the page stays where somebody has scrolled to while the answer was on its way", async () => {
+  const page = await here.admin(), slow = Promise.withResolvers<void>(), main = page.locator("main");
+  await page.route("**/api/admin/designs/pit", async route => { await slow.promise; await route.continue(); });
+  await button(page, "Take off the phones Pit").click();
+  await sayYes(page, "Take it off");
+  await button(page, "One moment").waitFor();
+  await main.evaluate(main => { main.scrollTop = 0; });
+  slow.resolve();
+  await page.waitForFunction(() => document.activeElement!.id === "design-pit"); // the keyboard has a place all the same
+  assert.equal(await main.evaluate(main => main.scrollTop), 0);
+  await page.context().close();
+});
+
+test("a name that somebody types while the others are being saved stays in its box", async () => {
+  const page = await here.admin(), slow = Promise.withResolvers<void>();
+  await page.route("**/api/admin/settings", async route => { await slow.promise; await route.continue(); });
+  await page.getByLabel("Red 1").fill("Mia");
+  await button(page, "Save names").click();
+  await page.getByLabel("Red 2").fill("Theo");
+  slow.resolve();
+  await page.getByText("Saved. Phones with signal").waitFor();
+  assert.equal(await page.getByLabel("Red 2").inputValue(), "Theo");
+  await button(page, "Save names").click();
+  await button(page, "Save names").waitFor({ state: "detached" });
+  const { red1, red2 } = (await statusOf(page)).seats;
+  assert.deepEqual([red1, red2], ["Mia", "Theo"]);
+  await page.context().close();
+});
+
 test("the page of a Wi-Fi that wants somebody to sign in is not taken for an answer", async () => {
   const page = await here.admin();
   await page.route("**/{api,export}/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in to the Wi-Fi</h1>" }));

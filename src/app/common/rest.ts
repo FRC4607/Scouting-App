@@ -43,9 +43,12 @@ export async function rest(focusOn: () => HTMLElement | null = title): Promise<v
  * gone to another screen by then is busy there, and would lose taps and the keyboard.
  */
 export function restHere(): () => void {
-  const here = location.pathname;
-  return () => { if (location.pathname === here) void rest(); };
+  const here = document.querySelector("h1"); // the address can be the same again. But every screen brings a title of its own
+  return () => { if (here?.isConnected) void rest(); };
 }
 
 /** For words about something that has closed a sheet. What is said while the sheet still lies over the screen, no screen reader hears. */
 export const afterRest = (work: () => void): void => void setTimeout(work, waits.rest + 100);
+
+/** Somebody is at work in a box. A rest that comes after an answer of the server would take away the keyboard in the middle of a word. */
+export const isTyping = (): boolean => !!document.activeElement?.matches("input, textarea, select");

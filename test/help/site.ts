@@ -29,10 +29,11 @@ export class Site {
     this.release("1");
   }
 
-  /** A new version of the app. The mark stands in the page, so a test can see which one runs. */
+  /** A new version of the app. The mark stands in the page, so a test can see which one runs. Its script has a new name, as after every change. */
   release(mark: string): void {
-    this.files = new Map(this.built);
-    const plain = new TextDecoder().decode(this.built.get("/index.html"));
+    const script = [...this.built.keys()].find(name => name.endsWith(".js"))!, renamed = script.replace(".js", "-" + mark + ".js");
+    this.files = new Map([...this.built].map(([name, bytes]) => [name === script ? renamed : name, bytes]));
+    const plain = new TextDecoder().decode(this.built.get("/index.html")).replace(script, renamed);
     const page = plain.replace("</head>", '<meta name="release" content="' + mark + '"></head>');
     this.build = createHash("sha256").update(page).digest("hex").slice(0, 12);
     this.files.set("/index.html", Buffer.from(page.replace('name="build" content="dev"', 'name="build" content="' + this.build + '"')));

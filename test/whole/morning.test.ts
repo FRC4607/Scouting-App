@@ -14,7 +14,7 @@ import { updateViews } from "../../src/server/db/views.ts";
 import { fingerprint } from "../../src/server/signin.ts";
 import { standIn } from "../help/backup.ts";
 import { killablePhone, LAPTOP, stage } from "../help/screens/stage.ts";
-import { chipSays, choose, join, lookAtServer, named, open, pictures, press, shows, title } from "../help/screens/scout.ts";
+import { chipSays, choose, join, lookAtServer, named, newVersionWaits, open, pictures, press, shows, title } from "../help/screens/scout.ts";
 import { untilStored, untilTyped } from "../help/screens/storage.ts";
 import {
   csvRow, enter, enterCounts, enterRest, EVENT, fieldsOf, firstDay, inOrder, MATCHES, scheduleText, SCOUTS, teamAt, teamsText, toldAbout,
@@ -268,7 +268,7 @@ step("a new version of the app waits until the open form is saved, and starts wi
   await enterCounts(phones[mia], told);
   await here.release("second");
   await phones[mia].evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); }); // she looks at another app and comes back
-  await phones[mia].waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting);
+  await newVersionWaits(phones[mia]);
   assert.equal(await release(), "first");
   await press(phones[mia], "Next: Finish");
   await enterRest(phones[mia], told);
@@ -305,7 +305,7 @@ step("the backup from the morning is put back at noon, and the phones bring ever
 /* ---------- the evening ---------- */
 
 step("Setup says that nothing waits on any phone", async () => {
-  await lookAtServer(laptop);
+  await open(laptop, here.url + "/setup"); // anew, because an open one shows what it knew before until the answer is here
   await laptop.locator("#phones h3", { hasText: "7 phones and laptops" }).waitFor();
   await laptop.waitForFunction(() => document.querySelectorAll("#phones .device").length === 7);
   assert.equal(await laptop.locator("#phones .waits").count(), 0);

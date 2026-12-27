@@ -2,7 +2,7 @@
 // In real Chrome, against the real server. The changes are made without the panel, which has tests of its own.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import type { Page, Response } from "playwright-core";
+import type { Page, Response, Route } from "playwright-core";
 import { designFile, liveDesigns, moveUp } from "../../src/server/db/designs.ts";
 import { addEdits, makeDesign, throwAway } from "../../src/server/db/drafts.ts";
 import { publish } from "../../src/server/db/publish.ts";
@@ -303,6 +303,37 @@ test("whoever closes the sheet before the server has answered goes on typing wit
   await page.context().close();
 });
 
+test("while the sheet still asks the server a different question has to wait, and its button looks like that", async () => {
+  const page = await here.admin(LAPTOP), draft = await openEditor(page, here.url), slow = Promise.withResolvers<void>();
+  await make(draft, rename(DRIVER_ID, "Driver skill"));
+  await saved(page, draft);
+  await page.route("**/api/admin/designs/match", async route => { await slow.promise; await route.continue(); });
+  await button(page, "Publish").click();
+  const different = answer(page, "Different question, Driver skill");
+  assert.deepEqual(await different.evaluate(button => [button.ariaDisabled, getComputedStyle(button).opacity]), ["true", "0.5"]);
+  assert.equal(await different.evaluate(async button => {
+    (button as HTMLElement).click();
+    await new Promise(done => setTimeout(done)); // after a step the sheet would rest now, and then the keyboard goes to its title
+    return button.closest("[inert]") !== null;
+  }), false);
+  slow.resolve();
+  await different.click(); // as soon as it can be pressed
+  await sheet(page).getByText("Driver skill starts empty, and Driver rank is retired with its answers.").waitFor();
+  await page.context().close();
+});
+
+test("whoever types the note while a different question is on its way goes on with that", async () => {
+  const { page } = await sheetWith([rename(DRIVER_ID, "Driver skill")]), slow = Promise.withResolvers<void>();
+  await page.route(/\/designs\/match(\/edits)?$/, async route => { await slow.promise; await route.continue(); });
+  await answer(page, "Different question, Driver skill").click();
+  await note(page).fill("Clearer");
+  slow.resolve();
+  await button(page, "Publish version 2").waitFor();
+  await page.keyboard.type(" words");
+  assert.equal(await note(page).inputValue(), "Clearer words");
+  await page.context().close();
+});
+
 test("when two admins say at the same moment that it is a different question, there is one, with what each of them has done", async () => {
   const { page: sam } = await sheetWith([rename(DRIVER_ID, "Driver skill")]), { page: priya } = await sheetWith([], "match", { name: "Priya" });
   await priyaMakes({ do: "set", part: DRIVER_ID, key: "help", to: "Also when it broke down" }); // both sheets are open already
@@ -355,6 +386,26 @@ test("a publish by somebody else in between stops this one: the list is new, not
   await isLive(page, 3);
   const live = (await designOf("match")).live.doc as FormDoc;
   assert.ok(itemCalled(live, "Fouls") && itemCalled(live, "Drops"));
+  await page.context().close();
+});
+
+test("the news of a publish that comes late does not hide the version that somebody else has published since", async () => {
+  const { page } = await sheetWith([add("Fouls")]), done = Promise.withResolvers<void>(), slow = Promise.withResolvers<void>();
+  await page.route("**/publish", async route => {
+    const answer = await route.fetch();
+    done.resolve();
+    await slow.promise;
+    await route.fulfill({ response: answer });
+  });
+  await button(page, "Publish version 2").click();
+  await done.promise;
+  await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+  await lookNow(page);
+  await page.locator(".state").getByText("Version 3 is live").waitFor(); // below the sheet
+  await page.route(/\/designs\/match(\/edits)?$/, () => {}); // whatever the editor asks next, no answer comes
+  slow.resolve();
+  await isLive(page, 2);
+  assert.equal(await page.locator(".state b").innerText(), "Version 3 is live");
   await page.context().close();
 });
 
@@ -426,6 +477,80 @@ test("a second tap on Publish publishes nothing twice", async () => {
   await button(page, "Publish version 2").dblclick();
   await isLive(page, 2);
   assert.deepEqual([calls, (await designFile(here.db, "match"))!.versions.length], [1, 2]);
+  await page.context().close();
+});
+
+/* ---------- a slow line ---------- */
+
+test("after a publish the editor and its history speak of the new version at once, however late the next answer comes", async () => {
+  const { page } = await sheetWith([add("Fouls")]);
+  await page.route(/\/designs\/match(\/edits)?$/, () => {}); // the publish itself comes through
+  await button(page, "Publish version 2").click();
+  await isLive(page, 2);
+  assert.deepEqual(await page.locator(".state > *").allInnerTexts(), ["Version 2 is live", "Nothing to publish"]);
+  await button(page, "History").click();
+  await sheet(page).getByText("Version 2, live").waitFor();
+  assert.equal(await button(page, "Throw away all changes").count(), 0, "that would take off again what is live now");
+  await page.context().close();
+});
+
+test("whoever closes the sheet before the server has answered hears what has become of it, and of which form", async () => {
+  const { page, draft } = await sheetWith([add("Fouls")]);
+  const said = (words: string) => page.locator(".said").getByText(words, { exact: true }).waitFor();
+  const goOn = async (number: number, answer: (route: Route) => Promise<unknown>) => { // the sheet is closed before the answer comes
+    const slow = Promise.withResolvers<void>();
+    await page.route("**/publish", async route => { await slow.promise; await answer(route); }, { times: 1 });
+    await button(page, "Publish version " + number).click();
+    await button(page, "One moment").waitFor();
+    await button(page, "Keep editing").click();
+    await sheet(page).waitFor({ state: "detached" });
+    return slow.resolve;
+  };
+  const refused = await goOn(2, route => route.continue());
+  await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
+  refused();
+  await said("Match was not published. Version 2 was published in between, by Sam. Look at it first.");
+  await button(page, "Publish").click();
+  const lost = await goOn(3, async route => { await route.fetch(); await route.abort(); }); // it is done, and nobody hears of it
+  lost();
+  await said("It is not sure that Matches was published. " + SILENT);
+  await lookNow(page);
+  await page.locator(".state").getByText("Version 3 is live").waitFor();
+  await make(draft, add("Drops"));
+  await button(page, "Publish").click();
+  const done = await goOn(4, route => route.continue());
+  await page.getByRole("link", { name: "Pit", exact: true }).click();
+  await page.waitForFunction(() => document.title.startsWith("Edit Pit"));
+  done();
+  await said("Version 4 of Matches is live.");
+  await page.context().close();
+});
+
+test("what somebody changes while a publish is on its way can be taken back afterwards, and what was published cannot", async () => {
+  const { page, draft } = await sheetWith([add("Fouls")]), slow = Promise.withResolvers<void>();
+  await page.route("**/publish", async route => { await slow.promise; await route.continue(); });
+  await button(page, "Publish version 2").click();
+  await button(page, "Keep editing").click();
+  await sheet(page).waitFor({ state: "detached" });
+  await make(draft, { do: "remove", part: AUTO_ID }); // by mistake
+  slow.resolve();
+  await isLive(page, 2);
+  await button(page, "Undo").click();
+  assert.deepEqual(await draft.evaluate(({ doc, canUndo }) => [JSON.stringify(doc.value).includes("Auto cycles"), canUndo.value]), [true, false]);
+  await page.context().close();
+});
+
+test("right after the page was loaded nobody can publish before it is known whether a match is being played", async () => {
+  const page = await here.admin(LAPTOP), slow = Promise.withResolvers<void>();
+  await page.route("**/api/admin/status", async route => { await slow.promise; await route.continue(); });
+  const draft = await openEditor(page, here.url);
+  await make(draft, add("Fouls"));
+  await button(page, "Publish").click();
+  await saved(page, draft); // that is the last answer that the sheet needs from the draft
+  assert.equal(await button(page, "One moment").count(), 1);
+  slow.resolve();
+  await button(page, "Publish version 2").waitFor();
+  await sheet(page).getByText("is being played now").waitFor();
   await page.context().close();
 });
 

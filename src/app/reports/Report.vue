@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // One report for an admin: what the scout has said, what was corrected, and everything that can be put right.
-import { computed, onBeforeUnmount, provide, ref, watch } from "vue";
+import { computed, onBeforeUnmount, provide, ref, useTemplateRef, watch } from "vue";
 import { valueOf } from "../../shared/fixes.ts";
 import { kindOf } from "../../shared/form.ts";
 import { teamIn } from "../../shared/schedule.ts";
 import type { Answer, FixField, Item } from "../../shared/types.ts";
 import { matchOf, nameWindow, placeName, teamName } from "../common/lookup.ts";
 import PlacePicker from "../common/PlacePicker.vue";
-import { rest, restHere } from "../common/rest.ts";
+import { rest } from "../common/rest.ts";
 import Sheet from "../common/Sheet.vue";
 import { keepFresh, now, status } from "../common/status.ts";
 import { moment } from "../common/times.ts";
@@ -15,6 +15,7 @@ import { tryAgain } from "../common/work.ts";
 import { AROUND } from "../form/around.ts";
 import Bumper from "../form/Bumper.vue";
 import PageView from "../form/PageView.vue";
+import { bundle } from "../phone/bundle.ts";
 import { picture } from "../phone/photos.ts";
 import type { Place } from "../phone/queue.ts";
 import { fromResults } from "../route.ts";
@@ -24,18 +25,22 @@ import NeedsLook from "./NeedsLook.vue";
 import { wordsFor } from "./words.ts";
 
 const { id } = defineProps<{ id: string }>();
-const open = openFile(id), { file, doc, wishes, trouble, shown, problems, isCorrected, change, answer, settle, load, leave } = open;
+const open = openFile(id), { file, doc, unsaved, trouble, shown, problems, isCorrected, change, answer, settle, load, leave } = open;
 
 keepFresh();
 watch(status, load); // with every look at the setup, because the scout or another admin may have changed something
-void load().then(restHere()); // from now on, because the form comes up later than the screen
+const body = useTemplateRef<HTMLElement>("body");
+// The form comes up later than the screen, so it rests once more then. Whoever has left meanwhile is busy, maybe with this same report again.
+// And whoever comes back while a change is on its way has the form at once.
+if (!file.value) void load().then(() => { if (body.value) void rest(); });
 onBeforeUnmount(leave);
 
 const board = fromResults(); // empty when somebody comes from the list
 const report = computed(() => shown.value?.report);
 const title = computed(() => (report.value ? placeName(report.value) : "Report"));
 nameWindow(() => title.value);
-const words = computed(() => wordsFor(file.value!, status.value?.events ?? []));
+/** The state of the setup can come later than the report. The name of the active event is here already. */
+const words = computed(() => wordsFor(file.value!, status.value?.events ?? [bundle.value?.event ?? []].flat()));
 
 /* ---------- the form ---------- */
 
@@ -92,7 +97,7 @@ function putBack(...fields: FixField[]) {
 </script>
 
 <template>
-  <main v-if="!report" class="screen-body asking">
+  <main v-if="!report" ref="body" class="screen-body asking">
     <h1 tabindex="-1">Report</h1>
     <p v-if="!trouble" role="status">Asking the server</p>
     <div v-else class="keys">
@@ -109,7 +114,7 @@ function putBack(...fields: FixField[]) {
     >
       <a :href="board || '/reports'" :aria-label="board ? 'Back' : 'Back to all reports'"><Icon name="left" :size="26" /></a>
     </Bumper>
-    <main class="screen-body" @focusout="settle()">
+    <main ref="body" class="screen-body" @focusout="settle()">
       <h1 class="hidden-text" tabindex="-1">{{ title }}</h1>
       <div class="stack parts">
         <NeedsLook :open="open" :words="words" @go="goTo" />
@@ -175,7 +180,7 @@ function putBack(...fields: FixField[]) {
   </template>
 
   <div v-if="trouble && report" class="trouble">
-    <p role="alert">{{ wishes.size ? "Not saved. " : "" }}{{ trouble }}</p>
+    <p role="alert">{{ unsaved().length ? "Not saved. " : "" }}{{ trouble }}</p>
     <button type="button" class="key" @click="tryAgain(load)">Try again</button>
   </div>
 </template>

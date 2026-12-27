@@ -130,6 +130,7 @@ watch(() => [bundle.value?.event?.key, bundle.value?.store, isAdmin.value].join(
 }, { immediate: true });
 // This phone has just sent something, or the signal is back.
 watch([busy, online], ([isBusy, isOnline]) => { if (!isBusy && isOnline) void refreshResults(); });
+watch(online, isBack => { if (isBack) trouble.value = ""; }); // the server is there, and the next look can take a while
 addEventListener("online", () => void refreshResults());
 document.addEventListener("visibilitychange", () => { // the phone comes out of a pocket, and its numbers may be from this morning
   if (!document.hidden) void refreshResults();

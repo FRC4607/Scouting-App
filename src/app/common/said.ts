@@ -17,6 +17,7 @@ export function sentenceOf(problem: unknown): string {
 interface Line {
   text: string;
   isProblem: boolean;
+  isLate?: boolean; // it is about something that was left before
   screen: string; // its address
 }
 export const said = ref<Line | null>(null);
@@ -32,16 +33,17 @@ export function say(text: string): void {
   if (!path.value.startsWith("/fill/")) timer = setTimeout(hush, 6000);
 }
 /** A problem stays until the scout tries something else. */
-export function complain(problem: unknown): void {
+export function complain(problem: unknown, isLate = false): void {
   clearTimeout(timer);
-  said.value = { text: sentenceOf(problem), isProblem: true, screen: path.value };
+  said.value = { text: sentenceOf(problem), isProblem: true, isLate, screen: path.value };
 }
 export function hush(): void {
   said.value = null;
 }
-/** Nothing that was said on one screen follows the scout to the next. */
+/** Nothing that was said on one screen follows the scout to the next. Only what comes late does so once: it can come right before that tap. */
 export function hushOthers(): void {
-  if (said.value?.screen !== path.value) hush();
+  if (said.value?.screen === path.value) return;
+  said.value = said.value?.isLate ? { ...said.value, isLate: false, screen: path.value } : null;
 }
 
 /** Runs what a button does and says so when it does not work. */

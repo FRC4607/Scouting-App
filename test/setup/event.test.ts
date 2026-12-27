@@ -135,6 +135,24 @@ test("a new event is typed by hand, its lines are checked while somebody types, 
   await page.context().close();
 });
 
+test("while an event is being saved nobody can type what would be gone with the form, and all of it is still there when that fails", async () => {
+  const page = await here.admin(), slow = Promise.withResolvers<void>(), areLocked = () => page.locator(".fields, .lists").evaluateAll(all => all.map(one => (one as HTMLElement).inert));
+  await button(page, "Type a new event by hand").click();
+  await text(page, "Name").fill("Winter Scrimmage");
+  await page.getByLabel("First day").fill("2027-02-20");
+  await page.getByLabel("Last day").fill("2027-02-21");
+  await page.route("**/api/admin/event", async route => { await slow.promise; await route.abort(); }, { times: 1 });
+  await button(page, "Save").click();
+  await button(page, "One moment").waitFor();
+  assert.deepEqual(await areLocked(), [true, true]);
+  slow.resolve();
+  await page.getByText("The server does not answer. Check the signal and try again.").waitFor();
+  assert.deepEqual([await areLocked(), await text(page, "Name").inputValue()], [[false, false], "Winter Scrimmage"]);
+  await button(page, "Save").click();
+  await page.getByText("Winter Scrimmage is saved.").waitFor();
+  await page.context().close();
+});
+
 test("the active event is changed by hand, and whoever takes something out is asked first", async () => {
   here.blueAlliance.events["2027test"] = regional();
   const page = await here.admin();

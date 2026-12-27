@@ -35,7 +35,7 @@ export function useWork(title?: Readonly<Ref<HTMLElement | null>>) {
   /** Says what came of something that another part of the screen has done, and goes to the title. */
   function tell(text: string): void {
     outcome.value = text ? { good: true, text } : null;
-    void focusOn(() => title?.value);
+    void focusIfLost(() => title?.value);
   }
   return { busy, outcome, run, tell };
 }
@@ -44,14 +44,26 @@ export function useWork(title?: Readonly<Ref<HTMLElement | null>>) {
  * When the button that was pressed is gone, the keyboard and a screen reader need a new place to stand.
  * place is looked up after the screen has changed.
  */
-export async function focusOn(place: () => HTMLElement | null | undefined): Promise<void> {
+export async function focusOn(place: () => HTMLElement | null | undefined, options?: FocusOptions): Promise<void> {
   await nextTick();
-  place()?.focus();
+  place()?.focus(options);
 }
-/** For the button Try again. It is gone when that has worked, so the focus goes to the title of the screen. */
+/**
+ * For the button Try again. It is gone when that has worked, so the focus goes to the title of the screen. The page does not scroll there:
+ * the answer can come late, and somebody has read on meanwhile.
+ */
 export async function tryAgain(load: () => Promise<unknown>): Promise<void> {
   await load();
-  await focusOn(() => (document.activeElement === document.body ? document.querySelector("h1") : null));
+  await focusOn(() => (document.activeElement === document.body ? document.querySelector("h1") : null), { preventScroll: true });
+}
+
+/**
+ * As focusOn, but after an answer of the server. That can take long. Whoever is at work somewhere else by then keeps the keyboard there, and the
+ * page stays where somebody has scrolled to.
+ */
+export async function focusIfLost(place: () => HTMLElement | null | undefined): Promise<void> {
+  await nextTick();
+  if (document.activeElement === document.body) place()?.focus({ preventScroll: true });
 }
 
 /**

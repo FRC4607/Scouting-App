@@ -1,5 +1,6 @@
 // What the browser tests of the screens need: the app as it is built for an event, the real server with its demo event, and Chrome.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before } from "node:test";
@@ -40,12 +41,24 @@ export interface Stage {
   phone(more?: BrowserContextOptions, rests?: "short rests" | "real rests"): Promise<Page>;
   /** Everything as on the first day with the demo event. */
   fresh(): Promise<void>;
+  /** For the start of a test: nothing that a page of the test before has asked for can change anything from now on. */
+  signOutAll(): Promise<void>;
   /** The server is gone, as without signal. */
   goDown(): Promise<void>;
   comeBack(): Promise<void>;
   /** The server comes back with another version of the app. The mark makes it different. */
   release(mark: string): Promise<void>;
 }
+
+/** What the server is answering now. It goes on with that also when the page that has asked is closed, so the end of a connection says nothing. */
+const atWork = new Set<Promise<unknown>>();
+const { on } = Server.prototype;
+Server.prototype.on = function (this: Server, name: string, answer: (...all: any[]) => unknown): Server {
+  return on.call(this, name, name !== "request" ? answer : (...all) => {
+    const work = Promise.resolve(answer(...all)).finally(() => atWork.delete(work));
+    atWork.add(work);
+  });
+};
 
 /** Whoever uses it removes it, after everything that holds a file in it is closed. */
 export function tempFolder(): { folder: string; remove(): void } {
@@ -75,7 +88,12 @@ export function stage({ begin = "demo event", kind = "production", tba, then }: 
     await running?.stop();
     running = null;
   };
+  here.signOutAll = async () => {
+    await here.db.query("delete from app.devices"); // first, so that the server refuses what it begins after this
+    await Promise.all(atWork);
+  };
   here.fresh = async () => {
+    await here.signOutAll();
     await here.db.query("drop schema if exists app cascade; drop schema public cascade; create schema public");
     await prepareDatabase(here.db, configFor(port));
     await startDemo(here.db);

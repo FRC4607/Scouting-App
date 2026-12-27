@@ -1,29 +1,31 @@
 <script setup lang="ts">
 // What would go live, what keeps it from that, and what only a person can say about it first.
 import { computed, inject, nextTick, ref, shallowRef, useTemplateRef } from "vue";
-import type { Made, Publish } from "../../shared/api.ts";
+import type { Publish } from "../../shared/api.ts";
 import type { Reworded } from "../../shared/changes.ts";
-import { partIn, type Edit, type Sent } from "../../shared/draft.ts";
+import { titleOf } from "../../shared/doc.ts";
+import { partIn, type Edit } from "../../shared/draft.ts";
 import { DAY, matchName, playedNow } from "../../shared/schedule.ts";
 import { canonical, count, hashOf, sentence } from "../../shared/text.ts";
 import type { Item, Version } from "../../shared/types.ts";
 import Outcome from "../common/Outcome.vue";
-import { afterRest, rest } from "../common/rest.ts";
-import { say } from "../common/said.ts";
+import { afterRest, isTyping, rest } from "../common/rest.ts";
+import { complain, say, sentenceOf } from "../common/said.ts";
 import Sheet from "../common/Sheet.vue";
 import { load as loadStatus, now, status } from "../common/status.ts";
 import { useWork } from "../common/work.ts";
 import { call, Failed } from "../phone/api.ts";
 import { bundle, refresh } from "../phone/bundle.ts";
+import { path } from "../route.ts";
 import ChangeList from "./ChangeList.vue";
 import { broughtBack, EDITING } from "./editing.ts";
 import NewWords from "./NewWords.vue";
 import { startAnew } from "./parts.ts";
 import TextBox from "./TextBox.vue";
-import { noteFrom, whoseWork, workIn } from "./whose.ts";
+import { noteFrom, whoseWork, withWaiting, workIn } from "./whose.ts";
 
 const emit = defineEmits<{ close: [] }>();
-const { draft, lead } = inject(EDITING)!, me = bundle.value!.me.name, mine = (edit: Sent): Made => ({ edit, by: me, at: "" });
+const { draft, lead } = inject(EDITING)!, me = bundle.value!.me.name;
 const { busy, outcome, run } = useWork();
 const box = useTemplateRef<HTMLElement>("box");
 
@@ -31,21 +33,22 @@ const box = useTemplateRef<HTMLElement>("box");
 
 // The draft as it was when the sheet was opened. What somebody else changes while this one is read waits for the next version.
 // At first it is what the editor has already, so that the sheet opens in its full size.
-const { file, waiting } = draft, seen = shallowRef({ ...file.value!, edits: [...file.value!.edits, ...waiting.value.map(mine)] });
+const { file, waiting } = draft, seen = shallowRef(withWaiting(file.value!, waiting.value, me));
 const isFresh = ref(false); // nobody can publish before everything is saved and looked at anew
 async function look() {
   isFresh.value = false;
   await draft.load();
   seen.value = file.value!;
+  if (!status.value) await loadStatus(); // or nobody would read here that a match is being played, or that no phone offers this
   isFresh.value = true;
 }
 void run(look);
 void loadStatus();
 /** What was pressed is gone after it. For a moment nothing can be pressed then, or a double tap would press what comes in its place. */
-const step = (what: () => Promise<void>) => run(what).then(restIfOpen);
-/** Whoever has closed the sheet before the server has answered is at work in the editor again. */
+const step = (what: () => Promise<void>) => { if (!busy.value) void run(what).then(restIfOpen); };
+/** Whoever has closed the sheet before the server has answered is at work in the editor again, and somebody may be typing the note. */
 function restIfOpen() {
-  if (box.value) void rest();
+  if (box.value && !isTyping()) void rest();
 }
 
 const work = computed(() => workIn(seen.value, me));
@@ -115,18 +118,21 @@ const typed = ref<string | null>(null); // null: nobody has typed anything yet
 const note = computed({ get: () => typed.value ?? start.value, set: words => { typed.value = words; } });
 
 const publish = () => run(async () => {
-  const { base, edits } = seen.value, wish: Publish = {
-    doc: work.value.doc, base, design: seen.value.id, same: same.value, note: note.value.trim() || noteFrom(work.value),
-    edits: edits.map(({ edit }) => edit.id),
+  const { base, edits } = seen.value, ids = edits.map(({ edit }) => edit.id), title = titleOf(work.value.doc), wish: Publish = {
+    doc: work.value.doc, base, design: seen.value.id, same: same.value, note: note.value.trim() || noteFrom(work.value), edits: ids,
   };
+  const forgetSteps = draft.forgetSteps();
   try {
     const { reply } = await call<Version>("POST", "/api/admin/designs/" + draft.slug + "/publish", wish);
-    draft.forgetSteps();
+    draft.goLive(reply, ids);
+    forgetSteps();
     void Promise.allSettled([draft.load(), loadStatus(), refresh()]);
     emit("close");
-    afterRest(() => say("Version " + reply.number + " is live."));
+    afterRest(() => say("Version " + reply.number + (path.value === "/edit/" + draft.slug ? "" : " of " + title) + " is live."));
   } catch (e) {
-    if (e instanceof Failed && e.ours) await look().then(restIfOpen); // somebody has published meanwhile, so the list is a new one
+    const isSure = e instanceof Failed && e.ours, what = isSure ? title + " was not published. " : "It is not sure that " + title + " was published. ";
+    if (!box.value) complain(new Error(what + sentenceOf(e))); // whoever has closed the sheet would never hear of it
+    if (isSure) await look().then(restIfOpen); // somebody has published meanwhile, so the list is a new one
     throw e;
   }
 });
@@ -147,12 +153,14 @@ const publish = () => run(async () => {
       <p v-else-if="!work.changes.length">This is the same as version {{ live?.number }}, so there is nothing to publish.</p>
       <template v-else>
         <NewWords
-          v-for="ask in work.asks" :key="ask.key" :ask="ask" :inside="labelOf(ask)" :is-same="isSame(ask)"
+          v-for="ask in work.asks" :key="ask.key" :ask="ask" :inside="labelOf(ask)" :is-same="isSame(ask)" :is-busy="busy"
           @same="same.push({ key: ask.key, now: ask.now })" @different="startAgain(ask)"
         />
         <div v-for="({ was, now: words }, n) in renewed" :key="n" class="renewed">
           <p>{{ words }} starts empty, and {{ was }} is retired with its answers.</p>
-          <button v-if="n === renewed.length - 1 && draft.canUndo.value" type="button" class="link" @click="takeBack">Take that back</button>
+          <button v-if="n === renewed.length - 1 && draft.canUndo.value" type="button" class="link" :aria-disabled="busy" @click="takeBack">
+            Take that back
+          </button>
         </div>
         <p v-if="isAway">This {{ work.doc.kind === "form" ? "form" : "screen" }} is off the phones. It stays off them.</p>
         <ChangeList :work="work" :slug="draft.slug" :is-first="!live" />
@@ -192,6 +200,7 @@ const publish = () => run(async () => {
 <style scoped>
 .renewed { display: flex; align-items: center; gap: 12px; }
 .renewed p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.renewed [aria-disabled="true"] { opacity: .5; cursor: default; } /* as pale as the buttons in base.css */
 .playing { padding: 8px 11px; border: 2px solid var(--ink); border-radius: calc(var(--radius) * .6); }
 .steps { align-items: stretch; }
 .main { flex: 2 1 200px; width: auto; }
