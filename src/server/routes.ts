@@ -13,6 +13,7 @@ import { isRefusal, logProblem, refuse, refuseUnreadable } from "./errors.ts";
 import { phoneRoutes } from "./phones.ts";
 import { tooDeep } from "./read.ts";
 import { comesFromOutside, readCookie, slowDown } from "./signin.ts";
+import type { Statbotics } from "./statbotics.ts";
 import { tableRoutes } from "./tables.ts";
 import type { Tba } from "./tba.ts";
 
@@ -21,12 +22,15 @@ export interface Deps {
   publicUrl: string;
   data: string; // folder of the photos
   tba: Tba;
+  statbotics?: Statbotics;
   build: string; // of the app this server hands out
   version: string; // of the release
   /** Free bytes for photos and uploads, see roomIn(). */
   room(): Promise<number | null>;
   /** Brings the tables for outside tools up to date. Nobody waits for it. */
   published(): void;
+  /** Refreshes TBA COPR/OPR/prior and Statbotics EPA for a newly loaded event in the background. Nobody waits for it. */
+  eventLoaded?(key: string): void;
 }
 
 /** What every group of addresses needs: who is asking, and what was sent. Each address checks the role itself. */

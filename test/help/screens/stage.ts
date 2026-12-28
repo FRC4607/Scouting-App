@@ -80,7 +80,7 @@ export function stage({ begin = "demo event", kind = "production", tba, then }: 
     return begin === "demo event" ? { ...config, database: null } : config;
   };
   const serve = (own?: number) => withPort(async wanted => {
-    running = await start(configFor(wanted), { db: here.db, dist, tba: alliance, run: standIn(here.db) });
+    running = await start(configFor(wanted), { db: here.db, dist, tba: alliance, statbotics: "http://127.0.0.1:1", run: standIn(here.db) });
     port = wanted;
   }, own);
 

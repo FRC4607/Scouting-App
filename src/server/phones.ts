@@ -114,7 +114,8 @@ export function phoneRoutes(app: Hono, { db, publicUrl, data, room, published }:
   app.get("/api/results", async c => {
     const { admin } = await joined(c), after = Number(c.req.query("after") ?? 0);
     if (!Number.isSafeInteger(after)) refuseUnreadable();
-    return c.json((await newResults(db, c.req.query("event") ?? "", after, admin)) satisfies NewResults);
+    const analysisAt = c.req.header("x-analysis-at") ?? "";
+    return c.json((await newResults(db, c.req.query("event") ?? "", after, admin, analysisAt)) satisfies NewResults);
   });
 
   app.get("/api/photos/:id", async c => {

@@ -194,3 +194,35 @@ export interface EventInfo {
   matches: Match[]; // in the order they are played
   updatedAt: string | null;
 }
+
+/* ---------- external analysis (TBA + Statbotics) ---------- */
+
+/** Per-phase point estimates from TBA COPR or Statbotics EPA. */
+export interface PhasePoints {
+  auto: number;
+  teleop: number;
+  endgame: number;
+}
+
+/** External TBA and Statbotics metrics for one team at an event. Scouted metrics blend live on-device. */
+export interface TeamMetrics {
+  copr?: PhasePoints;
+  priorCopr?: PhasePoints;
+  epa?: PhasePoints;
+  fouls?: number;
+  priorFouls?: number;
+  dpr?: number;
+  priorDpr?: number;
+  opr?: number;
+  /** False when prior events for the season were checked and none had COPR data (first event of the season). */
+  hasPrior?: boolean;
+}
+
+/** Event-level TBA + Statbotics analysis inputs for Picklist and Match Planner. */
+export interface EventAnalysis {
+  playedQuals: number;
+  totalQuals: number;
+  priorsLoaded: boolean;
+  teams: Record<string, TeamMetrics>;
+  updatedAt: string;
+}

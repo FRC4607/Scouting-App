@@ -74,13 +74,21 @@ export interface TestApp {
   report(columns?: Record<string, Answer>, more?: Partial<Report>, slug?: string): Promise<Report>;
 }
 
-export async function makeApp(db: Db, tba = { base: "http://127.0.0.1:1", key: null as string | null }, room?: () => Promise<number>): Promise<TestApp> {
+export async function makeApp(
+  db: Db,
+  tba = { base: "http://127.0.0.1:1", key: null as string | null },
+  room?: () => Promise<number>,
+  statbotics = { base: "http://127.0.0.1:1" },
+): Promise<TestApp> {
   await prepareTools(db);
   await firstStart(db);
   await updateViews(db);
   const data = tempFolder();
   makePhotoFolder(data);
-  const app = routes({ db, data, tba, publicUrl: "https://scouting.test", build: "build1", version: "1.0.0", room: room ?? (() => roomIn(data)), published: () => {} });
+  const app = routes({
+    db, data, tba, statbotics, publicUrl: "https://scouting.test", build: "build1", version: "1.0.0",
+    room: room ?? (() => roomIn(data)), published: () => {}, eventLoaded: () => {},
+  });
   const design = async (slug: string) => (await liveDesigns(db)).find(d => d.slug === slug)!;
   return {
     db, app, data, design,

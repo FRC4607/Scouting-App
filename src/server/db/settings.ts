@@ -11,6 +11,8 @@ export interface BackupState {
   problem: string | null;
 }
 
+export const DEFAULT_TEAM = "4607";
+
 interface Settings {
   step: number; // how many of the steps in steps.ts this database has seen
   store: string; // random; a restored backup gets a new one, so phones know they have to compare again
@@ -18,6 +20,7 @@ interface Settings {
   started: boolean; // the first forms are published
   sealKey: string; // makes the seal of every version, see sealOf. It is in every backup, because phones bring back what came after it
   teamCode: string; // the one secret admins must be able to read
+  ourTeam: string; // team number for Match Planner, e.g. "4607"
   event: string; // key of the active event
   changedAt: string; // when an admin has changed something that phones download, apart from a publish and an event that was loaded or typed
   checkedAt: string; // when somebody has last seen that the database takes changes

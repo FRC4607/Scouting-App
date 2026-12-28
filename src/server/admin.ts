@@ -10,15 +10,15 @@ import type { Sql } from "./db/open.ts";
 import { devices, inviteLink, lendRights, openInvite, removeDevice } from "./db/people.ts";
 import { publish } from "./db/publish.ts";
 import { countOdd, countStrays, keepFix, reportFile, reportList } from "./db/reports.ts";
-import { canStore, noteChange, saveSetting, setting, writeLog } from "./db/settings.ts";
+import { canStore, DEFAULT_TEAM, noteChange, saveSetting, setting, writeLog } from "./db/settings.ts";
 import { viewProblem } from "./db/views.ts";
 import { refuse, refuseUnreadable } from "./errors.ts";
-import { isText, readEdits, readEvent, readFix, readPerson, readPublish, readSeats, sparing, typed } from "./read.ts";
+import { isText, plain, readEdits, readEvent, readFix, readPerson, readPublish, readSeats, sparing, typed } from "./read.ts";
 import type { Ask, Deps } from "./routes.ts";
 import { fingerprint, giveCookie, makeSecret, makeTeamCode, showCode } from "./signin.ts";
-import { loadEvent } from "./tba.ts";
+import { loadEvent, refreshAnalysis } from "./tba.ts";
 
-export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: Deps, { admin, json, tries }: Ask): void {
+export function adminRoutes(app: Hono, { db, publicUrl, tba, statbotics, room, published, eventLoaded }: Deps, { admin, json, tries }: Ask): void {
   const status = async (): Promise<Status> => statusOf(db, tba.key !== null, await room());
   /** Rights that end after two hours must leave nothing behind: no other admin, no link that goes on working, and nobody without theirs. */
   const forGood = (who: Me) => who.adminUntil && refuse(403, "This device is an admin only for a while. Do this on your own phone or laptop.");
@@ -50,8 +50,17 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: 
     const event = typed(key, 30, "Type the key of the event, for example 2027ilch.").toLowerCase();
     await loadEvent(db, tba, event);
     await chooseEvent(db, event);
+    eventLoaded?.(event);
     await writeLog(db, who.name, "Loaded the event " + event);
     return c.json(await status());
+  });
+
+  app.post("/api/admin/analysis", async c => {
+    const who = await admin(c), event = await activeEvent(db);
+    if (!event) refuse(409, "No event is active.");
+    const analysis = await refreshAnalysis(db, tba, statbotics ?? { base: "" }, event.key);
+    await writeLog(db, who.name, "Refreshed TBA and Statbotics analysis for " + event.key);
+    return c.json({ analysis });
   });
 
   app.put("/api/admin/event", async c => {
@@ -64,12 +73,19 @@ export function adminRoutes(app: Hono, { db, publicUrl, tba, room, published }: 
   /* ---------- settings and people ---------- */
 
   app.put("/api/admin/settings", async c => {
-    const who = await admin(c), { event, seats, teamCode, exportKey } = await json(c);
+    const who = await admin(c), { event, ourTeam, seats, teamCode, exportKey } = await json(c);
     if (exportKey !== undefined) forGood(who);
     if (event !== undefined) {
       if (!isText(event) || !(await eventInfo(db, event))) refuse(404, "The server does not know this event. Load it first.");
       await chooseEvent(db, event);
       await writeLog(db, who.name, "Made " + event + " the active event");
+    }
+    if (ourTeam !== undefined) {
+      const team = plain(ourTeam).toUpperCase();
+      if (team && !/^[0-9A-Z]{1,10}$/.test(team)) refuse(400, "Type a team number, for example 4607.");
+      await saveSetting(db, "ourTeam", team || DEFAULT_TEAM);
+      await noteChange(db);
+      await writeLog(db, who.name, "Set our team number to " + (team || DEFAULT_TEAM));
     }
     if (seats !== undefined) {
       await saveSetting(db, "seats", readSeats(seats));
@@ -211,6 +227,7 @@ export async function statusOf(db: Sql, hasTbaKey: boolean, room: number | null)
   const event = await activeEvent(db), tables = [await setting(db, "toolsProblem"), await viewProblem(db)];
   return {
     teamCode: showCode((await setting(db, "teamCode")) ?? ""),
+    ourTeam: (await setting(db, "ourTeam")) ?? DEFAULT_TEAM,
     event,
     loaded: event !== null && (await loadedBefore(db, event.key)).loaded !== null,
     events: await eventList(db),

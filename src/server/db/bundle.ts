@@ -8,7 +8,7 @@ import { activeEvent } from "./events.ts";
 import type { Sql } from "./open.ts";
 import { photosById } from "./photos.ts";
 import { placesReported } from "./reports.ts";
-import { setting } from "./settings.ts";
+import { DEFAULT_TEAM, setting } from "./settings.ts";
 
 /** The tag is worked out from everything else, so nobody can change something and forget to change the tag. */
 export async function bundleFor(db: Sql, me: Me): Promise<Bundle> {
@@ -26,6 +26,7 @@ export async function bundleFor(db: Sql, me: Me): Promise<Bundle> {
     seats: (await setting(db, "seats")) ?? {},
     reported: event ? await placesReported(db, event.key) : {},
     me,
+    ourTeam: (await setting(db, "ourTeam")) ?? DEFAULT_TEAM,
     backedUpAt: (await setting(db, "backup"))?.copiedAt ?? null,
   };
   return { ...inside, tag: (await hashOf(inside)).slice(0, 20) };

@@ -16,7 +16,8 @@ import { developmentPages, readBuilt, servePages } from "./pages.ts";
 import { routes, type Deps } from "./routes.ts";
 import { showCode } from "./signin.ts";
 import { DEMO_CODE, openDatabase, prepareDatabase } from "./start.ts";
-import { BLUE_ALLIANCE, refreshEvent } from "./tba.ts";
+import { STATBOTICS } from "./statbotics.ts";
+import { BLUE_ALLIANCE, refreshActiveAnalysis, refreshAnalysis, refreshEvent } from "./tba.ts";
 
 const ROOT = join(import.meta.dirname, "../.."), MINUTE = 60_000;
 
@@ -25,6 +26,7 @@ interface Parts {
   db: Db;
   dist: string; // folder of the built app
   tba: string; // address of The Blue Alliance
+  statbotics: string; // address of Statbotics
   run: Run; // runs pg_dump
 }
 
@@ -40,16 +42,20 @@ export async function start(config: Config, parts: Partial<Parts> = {}): Promise
   await prepareDatabase(db, config);
   makePhotoFolder(config.data);
 
+  const stopping = new AbortController();
   const catchUp = () => updateViews(db);
+  const statbotics = { base: parts.statbotics ?? STATBOTICS };
   const deps: Deps = {
     db,
     publicUrl: config.publicUrl,
     data: config.data,
     tba: { base: parts.tba ?? BLUE_ALLIANCE, key: config.tbaKey },
+    statbotics,
     build: built?.build ?? "dev",
     version: JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version,
     room: () => roomIn(config.data),
     published: () => void catchUp().catch(e => logProblem("The tables for outside tools", e)),
+    eventLoaded: key => void refreshAnalysis(db, deps.tba, statbotics, key, stopping.signal).catch(e => logProblem("Analysis", e)),
   };
 
   const server = createServer();
@@ -73,10 +79,12 @@ export async function start(config: Config, parts: Partial<Parts> = {}): Promise
     throw e;
   }
 
-  const stopping = new AbortController();
   const timers = [
     every(MINUTE, "The tables for outside tools", catchUp),
-    every(5 * MINUTE, "The Blue Alliance", () => refreshEvent(db, deps.tba)),
+    every(5 * MINUTE, "The Blue Alliance", async () => {
+      await refreshEvent(db, deps.tba);
+      await refreshActiveAnalysis(db, deps.tba, statbotics, stopping.signal);
+    }),
   ];
   if (config.database && !config.dev) {
     const saving = { db, address: config.database, data: config.data, second: config.backup, run: parts.run ?? runProgram };

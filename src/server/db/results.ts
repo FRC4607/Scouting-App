@@ -1,10 +1,11 @@
 // What result screens show: every report of an event as it counts now, and where the missing ones are.
 import type { NewResults, Row } from "../../shared/api.ts";
+import { eventAnalysis } from "./events.ts";
 import type { Sql } from "./open.ts";
 import { TIME } from "./reports.ts";
 
 /** Everything since number after. Whoever is not an admin does not see who has scouted. */
-export async function newResults(db: Sql, event: string, after: number, withNames: boolean): Promise<NewResults> {
+export async function newResults(db: Sql, event: string, after: number, withNames: boolean, analysisAt = ""): Promise<NewResults> {
   // An answer that does not fit counts as left empty. Without its key it would read as if nobody had been asked. But one to a question that
   // no form has ever had is of use to nobody, and one report could have so many of them that every phone would load megabytes.
   const rows = await db.query<Row>(`
@@ -22,7 +23,14 @@ export async function newResults(db: Sql, event: string, after: number, withName
   const phones = await db.query<NewResults["phones"][number]>(`
     select name, waiting, unfinished, seen_at as "seenAt" from app.devices
     where $1 and joined_at is not null order by waiting desc, seen_at`, [withNames]);
-  return { rows: [...(after ? await movedAway(db, event) : []), ...rows], upTo: rows.at(-1)?.number ?? after, held, phones };
+  const analysis = event ? await eventAnalysis(db, event) : null;
+  return {
+    rows: [...(after ? await movedAway(db, event) : []), ...rows],
+    upTo: rows.at(-1)?.number ?? after,
+    held,
+    phones,
+    ...(analysis && analysis.updatedAt !== analysisAt && { analysis }),
+  };
 }
 
 /** Reports that were in this event once and are in another one now. Its numbers do not tell, and a phone would count them here for ever. */

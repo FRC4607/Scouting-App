@@ -1,6 +1,6 @@
 // Every address the app calls, with what it sends and what comes back.
 import type { Sent } from "./draft.ts";
-import type { About, Answers, Asked, Doc, EventInfo, Fix, FormDoc, Item, Report, Seat, Version } from "./types.ts";
+import type { About, Answers, Asked, Doc, EventAnalysis, EventInfo, Fix, FormDoc, Item, Report, Seat, Version } from "./types.ts";
 
 /** Errors always come back as JSON with a sentence a person can read. Anything else did not come from our server. */
 export interface ApiError {
@@ -41,6 +41,7 @@ export interface Bundle {
   seats: Partial<Record<Seat, string>>; // who watches which robot, first names
   reported: Record<string, string[]>; // by id of a form: what has a report at this event, from any phone: "qm14 red2", "qm14" or "9971"
   me: Me;
+  ourTeam?: string; // e.g. "4607", for highlighting our matches in Match Planner
   backedUpAt: string | null; // the last complete backup; a phone keeps its copies until one covers them
 }
 
@@ -140,6 +141,7 @@ export interface NewResults {
   upTo: number; // for after, the next time
   held: (Omit<Begun, "id" | "event"> & { name: string; begun: boolean })[]; // on some phone and not here yet. begun: it is not even saved there
   phones: Pick<Device, "name" | "waiting" | "unfinished" | "seenAt">[]; // only for admins, and so is every name
+  analysis?: EventAnalysis; // TBA COPR/OPR/prior + Statbotics EPA when present and newer than what this phone holds
 }
 
 /* ---------- admins only ---------- */
@@ -167,6 +169,7 @@ export interface Device {
 /** GET /api/admin/status: everything the Setup screen shows. Every address below that changes the setup answers with the new Status. */
 export interface Status {
   teamCode: string;
+  ourTeam?: string; // e.g. "4607", for Match Planner
   event: EventInfo | null;
   loaded: boolean; // this event came from The Blue Alliance, so it can be loaded again
   events: { key: string; name: string; starts: string; ends: string; practice: boolean }[];
@@ -217,6 +220,7 @@ export interface TypeEvent {
 /** PUT /api/admin/settings */
 export interface ChangeSettings {
   event?: string; // key of the active event
+  ourTeam?: string; // team number for Match Planner, e.g. "4607"
   teamCode?: "new"; // makes a new code; phones that joined stay joined
   seats?: Partial<Record<Seat, string>>;
   exportKey?: "new" | "off"; // for /export/match.csv?event=KEY&key=..., which needs no sign-in and leaves out the scouts' names

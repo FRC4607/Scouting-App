@@ -2,7 +2,7 @@
 import type { Status, TypeEvent } from "../../shared/api.ts";
 import { byNumber, byPlay } from "../../shared/schedule.ts";
 import { canonical } from "../../shared/text.ts";
-import type { EventInfo, Match, Team } from "../../shared/types.ts";
+import type { EventAnalysis, EventInfo, Match, Team } from "../../shared/types.ts";
 import { refuse } from "../errors.ts";
 import type { Db, Sql } from "./open.ts";
 import { noteChange, saveSetting, setting } from "./settings.ts";
@@ -121,4 +121,16 @@ export async function saveLoaded(db: Sql, key: string, { loaded, etags }: Loaded
   await db.query(`insert into app.events (key, loaded, etags, updated_at) values ($1, $2, $3, now())
     on conflict (key) do update set loaded = excluded.loaded, etags = excluded.etags, updated_at = now()`,
     [key, JSON.stringify(loaded), JSON.stringify(etags)]);
+}
+
+export async function eventAnalysis(db: Sql, key: string): Promise<EventAnalysis | null> {
+  const [row] = await db.query<{ analysis: EventAnalysis | null }>("select analysis from app.events where key = $1", [key]);
+  return row?.analysis ?? null;
+}
+
+/** Keeps external analysis separate from the event schedule so five-minute COPR/EPA refreshes do not churn bundle tags. */
+export async function saveAnalysis(db: Sql, key: string, analysis: EventAnalysis, etags: Record<string, string> = {}): Promise<void> {
+  await db.query(`insert into app.events (key, analysis, etags) values ($1, $2, $3)
+    on conflict (key) do update set analysis = excluded.analysis, etags = app.events.etags || excluded.etags`,
+    [key, JSON.stringify(analysis), JSON.stringify(etags)]);
 }
