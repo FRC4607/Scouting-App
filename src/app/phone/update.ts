@@ -15,7 +15,11 @@ const worker = import.meta.env.DEV ? undefined : navigator.serviceWorker; // whi
 let registration: ServiceWorkerRegistration | undefined;
 
 /** When Chrome is asked right after a page has opened, it can take half a minute and more instead of a second. */
-const calm = new Promise<void>(done => addEventListener("load", () => setTimeout(done, waits.calm), { once: true }));
+const calm = new Promise<void>(done => {
+  const wait = () => setTimeout(done, waits.calm);
+  if (document.readyState === "complete") wait();
+  else addEventListener("load", wait, { once: true });
+});
 
 /** On the Scout screen only. The page is loaded again as soon as the new version has taken over. */
 export async function updateNow(): Promise<void> {
@@ -35,13 +39,16 @@ function reload(): void {
 }
 
 async function look(): Promise<void> {
-  const active = !!registration?.active;
-  // When another window has switched to a newer version, the files of the one that this window still shows are gone.
-  const replaced = active && !(await caches.has("app-" + build));
+  const active = !!registration?.active, keys = active ? await caches.keys() : [];
+  // When another window has switched to a newer version, its cache is here and the one of this window is gone.
+  // If the browser evicted all caches instead, no newer version is waiting to replace it.
+  const own = "app-" + build, hasOwn = keys.includes(own);
+  const replaced = active && !hasOwn && keys.some(name => name.startsWith("app-"));
   updateReady.value = replaced || (active && !!registration?.waiting); // the very first version waits for a moment, too
   // Without this script the page stays empty, and a browser can lose it alone.
   const needed = ["/index.html", ...(replaced ? [] : [import.meta.url])];
-  appStored.value = active && (await Promise.all(needed.map(name => caches.match(name)))).every(Boolean);
+  const where = replaced ? undefined : { cacheName: own };
+  appStored.value = active && (await Promise.all(needed.map(name => caches.match(name, where)))).every(Boolean);
 }
 const follow = (one: ServiceWorker | null): void => one?.addEventListener("statechange", look);
 
@@ -67,6 +74,7 @@ async function check(): Promise<void> {
   }
 }
 document.addEventListener("visibilitychange", check);
+addEventListener("online", check);
 setInterval(check, waits.quiet);
 worker?.addEventListener("message", look); // files that the browser had lost are here again, see public/sw.js
 void check();

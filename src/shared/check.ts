@@ -152,11 +152,48 @@ function checkSample(item: Item, widget: Widget, name: string): string[] {
 const PICTURE = /^data:image\/(png;base64,iVBORw0KGgo[a-zA-Z0-9+/]{21}|jpeg;base64,\/9j\/|webp;base64,UklGR[a-zA-Z0-9+/]{6}XRUJQ)[a-zA-Z0-9+/]*=*$/;
 /** Every phone gets the logo again with every download of the forms, also over a very slow connection. */
 export const LARGEST_LOGO = 30_000; // letters, about 22 KB
-/** Even so few letters can hold a PNG that fills the memory of a phone. Its width and its height stand at the beginning. */
+/** Even so few letters can hold a PNG, JPEG or WebP that fills the memory of a phone. */
 function isHuge(logo: string): boolean {
-  const start = logo.startsWith("data:image/png") ? atob(logo.slice(22, 54)) : "";
-  const side = (at: number) => [...start.slice(at, at + 4)].reduce((sum, byte) => sum * 256 + byte.charCodeAt(0), 0);
-  return Math.max(side(16), side(20)) > 1024;
+  const comma = logo.indexOf(",");
+  if (comma < 0) return false;
+  let bytes: Uint8Array;
+  try {
+    const raw = atob(logo.slice(comma + 1));
+    bytes = Uint8Array.from(raw, ch => ch.charCodeAt(0));
+  } catch {
+    return true;
+  }
+  const u16be = (i: number) => ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
+  const u16le = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+  const u24le = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8) | ((bytes[i + 2] ?? 0) << 16);
+  const u32be = (i: number) => (((bytes[i] ?? 0) * 256 + (bytes[i + 1] ?? 0)) * 256 + (bytes[i + 2] ?? 0)) * 256 + (bytes[i + 3] ?? 0);
+  if (logo.startsWith("data:image/png")) return bytes.length < 24 || Math.max(u32be(16), u32be(20)) > 1024;
+  if (logo.startsWith("data:image/jpeg")) {
+    for (let i = 2; i + 8 < bytes.length;) {
+      if (bytes[i] !== 0xff) { i++; continue; }
+      while (bytes[i] === 0xff) i++;
+      const marker = bytes[i++] ?? 0;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if ((marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) continue;
+      const len = u16be(i);
+      if (len < 2 || i + len > bytes.length) break;
+      const isSof = (marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7)
+        || (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf);
+      if (isSof && i + 7 <= bytes.length) return Math.max(u16be(i + 3), u16be(i + 5)) > 1024;
+      i += len;
+    }
+    return false;
+  }
+  if (logo.startsWith("data:image/webp") && bytes.length >= 30) {
+    const chunk = String.fromCharCode(bytes[12]!, bytes[13]!, bytes[14]!, bytes[15]!);
+    if (chunk === "VP8X") return Math.max(u24le(24) + 1, u24le(27) + 1) > 1024;
+    if (chunk === "VP8 ") return Math.max(u16le(26) & 0x3fff, u16le(28) & 0x3fff) > 1024;
+    if (chunk === "VP8L") {
+      const bits = u16le(21) | (u16le(23) << 16);
+      return Math.max((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1) > 1024;
+    }
+  }
+  return false;
 }
 
 function checkLook(doc: LookDoc): string[] {

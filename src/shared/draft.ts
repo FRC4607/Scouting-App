@@ -92,13 +92,15 @@ function change(doc: Doc, edit: Edit): void {
   }
 }
 
-/** What parts are made of, and what never changes. */
-const FIXED = new Set(["id", "kind", "type", "pages", "items", "options", "set"]);
+/** What parts are made of, and what never changes. Also blocks prototype keys so an edit can never poison Object.prototype lookup. */
+const FIXED = new Set(["id", "kind", "type", "pages", "items", "options", "set", "__proto__", "constructor", "prototype"]);
+
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
 
 function set(doc: Doc, id: string, key: string, to: unknown): void {
   const part = id ? partIn(doc, id)?.part : doc, inside = key.startsWith("set."), name = inside ? key.slice(4) : key;
   const target = (inside ? (part as Item | undefined)?.set : part) as Record<string, unknown> | undefined;
-  if (!target || (!inside && FIXED.has(name))) return;
+  if (!target || name in Object.prototype || FORBIDDEN.has(name) || (!inside && FIXED.has(name))) return;
   if (to === null) delete target[name];
   else target[name] = to;
 }
@@ -123,6 +125,7 @@ function makeRoom(pages: FormPage[], at: number): boolean {
 
 /** A page comes without its questions, because those are parts of their own. */
 const alone = (part: Part): Part => ("items" in part ? { ...part, items: [] } : part);
+const bare = (part: Part): Part => ("options" in part && part.options ? { ...part, options: [] } : alone(part));
 const valuesOf = (x: object): [string, unknown][] => Object.entries(x).filter(([key]) => !FIXED.has(key));
 
 /**
@@ -139,15 +142,17 @@ export function editsTo(from: Doc, to: Doc): Edit[] {
   // First everything gets its place, page by page. What has turned into something else is a new part, although its id is the same.
   for (const { home, parts } of listsOf(to)) for (const [n, part] of parts.entries()) {
     const after = parts[n - 1]?.id ?? null, here = partIn(now, part.id);
-    const isSame = here && here.level === levelOf(part) && (here.part as Item).type === (part as Item).type;
+    const hasOptions = "options" in part && Boolean(part.options), hadOptions = here && "options" in here.part && Boolean(here.part.options);
+    const isSame = here && here.level === levelOf(part) && (here.part as Item).type === (part as Item).type && hasOptions === hadOptions;
     if (here && !isSame) make({ do: "remove", part: part.id });
-    if (!isSame) make({ do: "add", value: alone(part), home, after });
+    if (!isSame) make({ do: "add", value: bare(part), home, after });
     else if (here.home !== home || here.after !== after) make({ do: "move", part: part.id, home, after });
   }
   for (const { parts } of listsOf(now).toReversed()) for (const { id } of parts) if (!partIn(to, id)) make({ do: "remove", part: id });
   // Then what it says.
   for (const id of ["", ...listsOf(to).flatMap(({ parts }) => parts.map(part => part.id))]) {
-    const was = id ? partIn(now, id)!.part : now, will = id ? partIn(to, id)!.part : to;
+    const was = id ? partIn(now, id)?.part : now, will = id ? partIn(to, id)?.part : to;
+    if (!was || !will) continue;
     const compare = (inside: string, a: object, b: object) => {
       const old = Object.fromEntries(valuesOf(a)), next = Object.fromEntries(valuesOf(b));
       for (const key of new Set([...Object.keys(old), ...Object.keys(next)]))

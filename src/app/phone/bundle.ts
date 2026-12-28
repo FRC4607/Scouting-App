@@ -32,7 +32,8 @@ document.addEventListener("visibilitychange", tick);
  */
 export const isAdmin = computed(() => {
   const { admin = false, adminUntil = null } = bundle.value?.me ?? {};
-  return admin && !joinAgain.value && (!adminUntil || Date.parse(adminUntil) > phoneTime.value);
+  const now = phoneTime.value - (stored?.ahead ?? 0);
+  return admin && !joinAgain.value && (!adminUntil || Date.parse(adminUntil) > now);
 });
 /** The first form about one robot in a match. The Scout screen offers it for the next match. */
 export const matchForm = computed(() => bundle.value?.designs.find(({ live: { doc } }) => doc.kind === "form" && doc.about === "robot"));
@@ -46,6 +47,7 @@ interface Stored {
   name?: string; // of a scout who took over this phone, until the server has heard of it
   left?: string; // rights that were lent until then were given back here, perhaps before the server has heard of it
   since?: Record<string, number>; // by version: when it took the place of an older one here, in ms by the clock of this phone
+  ahead?: number; // ms that the clock of this phone was ahead of the server
 }
 let stored: Stored | null = null;
 let onDisk = false;
@@ -81,20 +83,21 @@ export async function refresh(): Promise<void> {
   const mine = ++asked;
   try {
     // Kept only here. When Chrome keeps it too, it lets a second download wait 20 seconds for a first one that has no answer.
-    const { reply } = await call<Bundle>("GET", "/api/bundle", undefined, { patience: waits.bundle, cache: "no-store" });
+    const { reply, at } = await call<Bundle>("GET", "/api/bundle", undefined, { patience: waits.bundle, cache: "no-store" });
     // A later one was faster, or somebody has joined, or another window has stored one. Is a newer one here or on its way?
     if (mine < taken) return mine === asked ? refresh() : undefined;
     const isBundle = Array.isArray(reply.designs) && reply.tag && reply.me;
     if (!isBundle) return;
     taken = mine;
-    await take(reply);
+    await take(reply, at);
     if (isGivenBack(stored, reply.me)) await call("POST", "/api/leave", {});
   } catch (e) {
     if (mustJoin(e)) joinAgain.value = session.value === "ready";
   }
 }
 
-async function take(fresh: Bundle): Promise<void> {
+async function take(fresh: Bundle, at: string | null = null): Promise<void> {
+  const ahead = at ? Date.now() - Date.parse(at) : undefined;
   const after = (now: Stored | null | undefined): Stored => {
     const before = liveOf(now?.bundle), news = liveOf(fresh).filter(v => before.some(old => old.design === v.design && old.id !== v.id));
     return {
@@ -103,18 +106,20 @@ async function take(fresh: Bundle): Promise<void> {
       name: now?.name === fresh.me.name ? undefined : now?.name,
       left: now?.left,
       since: { ...now?.since, ...Object.fromEntries(news.map(({ id }) => [id, Date.now()])) },
+      ahead: ahead ?? now?.ahead,
     };
   };
   let next: Stored;
   try {
     // Read and written in one step, as in change(): somebody may take over the phone at this very moment.
     next = await write(async d => {
-      const next = after(await d.get<Stored>("kv", "bundle"));
+      const [current, hasInstall] = await Promise.all([d.get<Stored>("kv", "bundle"), d.get("kv", "installation")]);
+      const next = after(current);
       d.put("kv", "bundle", next);
       // Kept apart as well: a report needs its version for as long as it is here, and the server may ask for a lost one.
       for (const design of fresh.designs) d.put("versions", design.live.id, design.live);
       // A browser can clear the storage and keep the sign-in. The reports of this phone still belong to the installation the server knows.
-      if (!(await d.get("kv", "installation"))) d.put("kv", "installation", fresh.me.installation);
+      if (!hasInstall) d.put("kv", "installation", fresh.me.installation);
       return next;
     }, "strict");
     onDisk = true;
@@ -137,7 +142,7 @@ onNews(news => {
   if (!("bundle" in news)) return;
   forgetAsked();
   // The other window has most likely talked to the server, so this one is signed in as well. If not, the next contact says so.
-  fromDisk().then(() => { joinAgain.value = false; }, () => {});
+  fromDisk().then(() => { if (news.bundle !== "end") joinAgain.value = false; }, () => {});
 });
 
 /* ---------- joining ---------- */
@@ -172,10 +177,10 @@ async function enter(path: string, body: Join | OpenInvite): Promise<void> {
 }
 
 async function signIn(path: string, body: Join | OpenInvite): Promise<void> {
-  const me = (await call<Me>("POST", path, body)).reply;
+  const { reply: me, at } = await call<Me>("POST", path, body), ahead = at ? Date.now() - Date.parse(at) : undefined;
   forgetAsked();
   // It counts at once, also on a full phone, and also when the download after it does not come.
-  const work = (now: Stored): Stored => ({ ...now, name: me.name, bundle: { ...now.bundle, me } });
+  const work = (now: Stored): Stored => ({ ...now, name: me.name, ahead: ahead ?? now.ahead, bundle: { ...now.bundle, me } });
   if (stored) await change(work).catch(() => show(work(stored!)));
   joinAgain.value = false;
 }
@@ -191,14 +196,14 @@ export async function rename(typed: string): Promise<void> {
   await change(now => ({ ...now, name }));
 }
 /** What changes here needs no signal: the server hears of it at the next contact. */
-async function change(work: (now: Stored) => Stored): Promise<void> {
+async function change(work: (now: Stored) => Stored, signal: true | "end" = true): Promise<void> {
   const next = await write(async d => {
     const next = work((onDisk ? await d.get<Stored>("kv", "bundle") : null) ?? stored!);
     d.put("kv", "bundle", next);
     return next;
   }, "strict");
   show(next);
-  tell({ bundle: true });
+  tell({ bundle: signal });
 }
 
 /** Made once on this phone. Only the installation that made a report may replace it. */
@@ -226,7 +231,7 @@ const withoutRights = (b: Bundle): Bundle => ({ ...b, tag: "", me: { ...b.me, ad
 /** They end here at once, also without signal and on a full phone. */
 async function endRights(left = stored?.left): Promise<void> {
   const work = (now: Stored): Stored => ({ ...now, left, bundle: withoutRights(now.bundle) });
-  await change(work).catch(() => show(work(stored!)));
+  await change(work, "end").catch(() => show(work(stored!)));
 }
 /** Somebody is done with a tablet that was lent the rights for a while. */
 export async function giveBack(): Promise<void> {

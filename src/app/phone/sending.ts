@@ -149,7 +149,7 @@ async function attempt(thing: Thing): Promise<void> {
     if (!(e instanceof Failed)) console.error(e);
     else if (!e.ours) await compare(); // is it the connection, or only this one thing? Without a connection this ends the pass
     countFailure(thing.id, (failures.value.get(thing.id) ?? 0) + 1);
-    if (e instanceof Failed && [400, 413, 415, 422].includes(e.status)) await thing.refused?.();
+    if (e instanceof Failed && (e.status === 413 || (e.ours && [400, 415, 422].includes(e.status)))) await thing.refused?.();
   }
 }
 

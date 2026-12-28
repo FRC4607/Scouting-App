@@ -130,7 +130,7 @@ function played(part: Partial<Report>) {
   <template v-else-if="doc && report">
     <Bumper
       class="bumper" :class="{ movable: isDraft }" :team="report.team" :name="teamName(report.team)" :match="report.match" :seat="report.seat"
-      :title="doc.title" :planned="planned"
+      :title="doc.title" :planned="planned" :inert="isSaving"
     >
       <button type="button" aria-label="Back" @click="go(wayBack)"><Icon name="left" :size="26" /></button>
       <button v-if="isDraft" type="button" class="change" :aria-label="'Change ' + about" @click="isMoving = true">

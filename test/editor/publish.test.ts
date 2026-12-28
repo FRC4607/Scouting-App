@@ -309,6 +309,7 @@ test("while the sheet still asks the server a different question has to wait, an
   await saved(page, draft);
   await page.route("**/api/admin/designs/match", async route => { await slow.promise; await route.continue(); });
   await button(page, "Publish").click();
+  await page.waitForFunction(() => !document.querySelector("dialog [inert]"));
   const different = answer(page, "Different question, Driver skill");
   assert.deepEqual(await different.evaluate(button => [button.ariaDisabled, getComputedStyle(button).opacity]), ["true", "0.5"]);
   assert.equal(await different.evaluate(async button => {

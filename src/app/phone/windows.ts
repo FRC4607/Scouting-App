@@ -9,7 +9,7 @@ export const THIS_WINDOW = newId("w");
 /** What one window has changed, so that the others look at it again. */
 type News =
   | { report: string } // id of a report that was changed, or taken away
-  | { bundle: true }
+  | { bundle: true | "end" }
   | { skipped: true } // a match that was skipped
   | { seat: true } // the robot this phone watches
   | { agreed: string[] | null } // see compare.ts
@@ -63,7 +63,9 @@ async function myTurn(run: () => Promise<void>, how: LockOptions): Promise<boole
     return true;
   } catch (e) {
     const wasTaken = e instanceof DOMException && e.name === "AbortError"; // by another window, while this one slept
+    const timedOut = e instanceof DOMException && e.name === "TimeoutError";
     if (started && !wasTaken) throw e;
+    if (!started && !wasTaken && !timedOut) throw e; // locks unavailable; avoid spinning at 100% CPU
     return started;
   }
 }

@@ -17,8 +17,9 @@ const number: Test = x => typeof x === "number" && Number.isFinite(x);
 const flag: Test = x => typeof x === "boolean";
 /** What a setting can hold. The words about it are put together from that, and with anything else no admin could open Setup or the editor. */
 const setting: Test = x => x === null || text(x) || number(x) || flag(x) || (Array.isArray(x) && x.every(text));
-/** None is called "constructor" or the like. Every object has something under these names, so nobody could take such a setting away again. */
-const settings: Test = x => isObject(x) && Object.entries(x).every(([name, value]) => !(name in Object.prototype) && setting(value));
+/** None is called "constructor", "prototype", "__proto__" or the like. */
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
+const settings: Test = x => isObject(x) && Object.entries(x).every(([name, value]) => !(name in Object.prototype) && !FORBIDDEN.has(name) && setting(value));
 
 const ITEM: Shape = {
   "id": text, "type": text, "label": text, "width": text, "set": settings,
@@ -68,9 +69,14 @@ export function readDoc(x: unknown): Doc | string {
   return parts > MOST ? "This has " + parts + " pages, questions and options, and more than " + MOST + " do not work" : doc;
 }
 
-/** False for a change that brings what no setting can hold. The server refuses it now, but a draft can have one from before. */
-export const isSound = (edit: Edit): boolean =>
-  (edit.do === "set" ? !edit.key.startsWith("set.") || settings({ [edit.key.slice(4)]: edit.to }) : edit.do !== "add" || settings((edit.value as Item | null)?.set ?? {}));
+/** False for a change that brings what no setting can hold, or tries to touch prototype keys. */
+export const isSound = (edit: Edit): boolean => {
+  if (edit.do === "set") {
+    if (edit.key in Object.prototype || FORBIDDEN.has(edit.key)) return false;
+    return !edit.key.startsWith("set.") || settings({ [edit.key.slice(4)]: edit.to });
+  }
+  return edit.do !== "add" || settings((edit.value as Item | null)?.set ?? {});
+};
 
 /** What it is called in the lists of an admin. */
 export const titleOf = (doc: Doc): string => (doc.kind === "look" ? "Look" : doc.title);

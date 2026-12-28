@@ -25,7 +25,8 @@ watch(answer, now => {
 <template>
   <div class="field">
     <input
-      type="text" autocomplete="off" enterkeyhint="done" :inputmode="item.set.min < 0 ? 'text' : item.set.whole ? 'numeric' : 'decimal'"
+      type="text" autocomplete="off" enterkeyhint="done"
+      :inputmode="item.set.min === null || item.set.min < 0 ? 'text' : item.set.whole ? 'numeric' : 'decimal'"
       :maxlength="MOST" :aria-label="item.label + (item.set.unit ? ', ' + item.set.unit : '')" :aria-invalid="typeof answer === 'string'"
       :value="typed ?? answer ?? ''" @input="type" @blur="typed = null" @keydown.enter="($event.target as HTMLElement).blur()"
     >

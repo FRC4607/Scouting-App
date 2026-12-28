@@ -71,7 +71,7 @@ export async function begin(form: Design, place: Place): Promise<string> {
   if (!event || !me) throw new Error("No event is active yet. An admin has to choose one first.");
   const version = plain(form.live) as Version<FormDoc>, draft = firstDraft(form, version.doc, place, event.key, me.name);
   const [entry, here] = await write(async d => {
-    const all = await d.all<Entry>("reports");
+    const all = await d.all<Entry>("reports"), keys = await d.keys("photos");
     const old = all.find(e => e.draft?.form === form.id && e.draft.event === event.key && isSamePlace(e.draft, place));
     const order = Math.max(0, ...all.map(e => e.order)) + 1;
     const fresh: Entry = {
@@ -82,7 +82,7 @@ export async function begin(form: Design, place: Place): Promise<string> {
       d.put("reports", fresh.id, fresh);
       d.put("versions", version.id, version);
     }
-    return [old ?? fresh, await d.keys("photos")] as const;
+    return [old ?? fresh, keys] as const;
   });
   remember(entry.id, entry, here);
   tell({ report: entry.id });

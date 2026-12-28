@@ -112,7 +112,7 @@ const matches = (n: number) => count(n, "match", "matches");
 /** "1st", "12th", "23rd" */
 const nth = (n: number) => n + ((n % 100 > 10 && n % 100 < 14 ? "" : ["", "st", "nd", "rd"][n % 10]) || "th");
 const listed = (...parts: (string | number | false)[]) => parts.filter(Boolean).join(", ");
-const exact = (x: number) => String(Math.round(x * 100) / 100); // "4", "4.5"
+const exact = (x: number) => (Number.isFinite(x * 100) ? String(Math.round(x * 100) / 100) : String(x)); // "4", "4.5"
 const isPlayed = (row: Row) => row.outcome === "played";
 const matchesIn = (all: { row: Row }[]) => new Set(all.map(({ row }) => row.match));
 const isReal = (row: Row) => !row.match?.startsWith("p");
@@ -179,7 +179,7 @@ function inWords(q: Question, all: Told[], how: string, asked: number, seen: num
   const isNamed = !isOne && (isExact || n >= FEW); // else the numbers stand there as they are
   const named = word + (n < asked ? ", from " : " of ") + (n < EARLY ? "only " : "") + on + soFar;
   // Rounded far behind the point. Else 0.1, 0.1 and 0.4 make more than 0.4, 0.1 and 0.1, and two equal teams would not share their place.
-  const value = Math.round(result * 1e9) / 1e9;
+  const value = Number.isFinite(result * 1e9) ? Math.round(result * 1e9) / 1e9 : result;
   return { value, text: unit ? text + " " + unit : text, from: isNamed ? named : from, note };
 }
 
@@ -218,11 +218,12 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
   /** Reports that were asked about this team, with the answer. A ranking has the team in its answer, all others in the report itself. */
   function answersOn(team: string, q: Question): Reported[] {
     if (q.kind !== "ranking") {
-      const those = (byTeam.get(team) ?? []).filter(row => row.form === q.form && q.id in row.answers && isPlayed(row));
+      const those = (byTeam.get(team) ?? []).filter(row => row.form === q.form && Object.hasOwn(row.answers, q.id) && isPlayed(row));
       return those.map(row => ({ row, value: row.answers[q.id]! }));
     }
     return (byForm.get(q.form) ?? []).flatMap(row => q.ids.flatMap(id => {
-      const place = ((row.answers[id] ?? {}) as Ranking)[team];
+      const table = row.answers[id] as Ranking | undefined;
+      const place = table && Object.hasOwn(table, team) ? table[team] : undefined;
       return place ? [{ row, value: place.place, isOut: place.out }] : [];
     }));
   }
@@ -258,7 +259,10 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     return reports.some(isPlayed) ? "Not asked" : "Did not play in " + matches(new Set(reports.map(row => row.match)).size);
   }
 
+  const sums = new Map<string, Sum>();
   function sum(team: string, q: Question, how = "Average"): Sum {
+    const key = team + "\0" + q.id + "\0" + how, cached = sums.get(key);
+    if (cached) return cached;
     const its = answersOn(team, q), watched = fromMatches(team), isOnlyPractice = ![...watched, ...its.map(({ row }) => row)].some(isReal);
     const reports = its.filter(({ row }) => isOnlyPractice || isReal(row)), those = tell(reports, q), asked = matchesIn(reports).size;
     const seen = new Set(watched.filter(isPlayed).map(row => row.match)).size;
@@ -266,10 +270,12 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
     const out = matchesIn(reports.filter(({ isOut }) => isOut)).size, stopped = out && "could not play on in " + out;
     const scale = those.length && scaleOf(q), old = q.until !== null && "no longer asked";
     const isSaid = !those.length && !seen && q.about !== "team"; // the line of a list begins with "Not watched yet"
-    return {
+    const result: Sum = {
       value, text, from: listed(from, scale, stopped, old), note: isSaid ? "" : listed(note, stopped),
       basis: q.kind === "yesno" ? asked : those.length,
     };
+    sums.set(key, result);
+    return result;
   }
 
   /**
@@ -301,13 +307,18 @@ export function resultsFrom(rows: Row[], all: Question[], event: EventInfo | nul
    * Best first, or last when it is turned round. Behind them those with few matches: one good match must not lead the list.
    * A team without an answer is not in it.
    */
+  const rankings = new Map<string, Ranked[]>();
   function ranked(q: Question, how?: string, isTurned = false): Ranked[] {
+    const key = q.id + "\0" + (how ?? "") + "\0" + (isTurned ? "1" : "0"), cached = rankings.get(key);
+    if (cached) return cached;
     const up = isTurned === (q.kind === "ranking") ? -1 : 1; // there 1 is best
     const all = teams.map(team => ({ ...team, ...sum(team.number, q, how) })).filter(({ value }) => value !== null);
     const most = q.kind === "yesno" ? 1 : Math.max(...all.map(({ value }) => value!));
     const sorted = all.map(team => ({ ...team, share: shareOf(q, team.value!, most), isFew: q.about !== "team" && team.basis < FEW }))
       .sort((a, b) => Number(a.isFew) - Number(b.isFew) || up * (a.value! - b.value!) || b.basis - a.basis);
-    return sorted.map(team => ({ ...team, place: team.isFew ? 0 : sorted.findIndex(({ value }) => value === team.value) + 1 }));
+    const out = sorted.map(team => ({ ...team, place: team.isFew ? 0 : sorted.findIndex(({ value }) => value === team.value) + 1 }));
+    rankings.set(key, out);
+    return out;
   }
 
   /** "12th highest of 36", in a ranking "3rd of 36". Empty where it would mean nothing: after few matches, for a yes or no or a choice. */

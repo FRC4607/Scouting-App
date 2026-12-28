@@ -38,7 +38,7 @@ const questions = computed(() =>
 );
 const start = useId();
 const idOf = (item: Item, part: string) => start + "-" + item.id + "-" + part;
-const noticeOf = (item: Item) => wrong[item.id] ?? (want.includes(item.id) && isEmpty(answers[item.id]) ? "No answer yet" : "");
+const noticeOf = (item: Item) => (Object.hasOwn(wrong, item.id) ? wrong[item.id] : "") || (want.includes(item.id) && isEmpty(answers[item.id]) ? "No answer yet" : "");
 /** Below a big button there is no room for a notice, so it takes the place of the help text. */
 const withNotice = (item: Item) => (noticeOf(item) ? { ...item, help: noticeOf(item) } : item);
 

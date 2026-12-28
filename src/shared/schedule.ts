@@ -28,11 +28,11 @@ export function matchName(key: string, short = false): string {
  */
 export function byPlay(a: string | null, b: string | null): number {
   const [, la, sa, ga] = KEY.exec(a ?? "") ?? [], [, lb, sb, gb] = KEY.exec(b ?? "") ?? [];
-  return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(ga ?? 1) - Number(gb ?? 1) || Number(sa) - Number(sb);
+  return LEVEL.indexOf(la ?? "") - LEVEL.indexOf(lb ?? "") || Number(ga ?? 1) - Number(gb ?? 1) || Number(sa ?? 0) - Number(sb ?? 0);
 }
 
 /** Sorts teams by their numbers, and 9980B behind 9980. */
-export const byNumber = (a: Team, b: Team): number =>
+export const byNumber = (a: Pick<Team, "number">, b: Pick<Team, "number">): number =>
   (Number.parseInt(a.number) || 0) - (Number.parseInt(b.number) || 0) || a.number.localeCompare(b.number);
 
 /* ---------- days ---------- */

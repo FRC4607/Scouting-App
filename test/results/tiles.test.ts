@@ -479,6 +479,7 @@ test("in the contrast themes of Windows the titles, the bars and the arrow of th
     await publishNow(here, "team", (doc: PageDoc) => ({ ...doc, items }));
     const page = await here.admin({ forcedColors: "active", colorScheme, viewport: { width: 1280, height: 720 } });
     await open(page, here.url + "/results/team/9974");
+    await page.locator(".bars li:not(.own) i").first().waitFor();
     const seen = await page.evaluate(() => {
       const style = (place: string) => getComputedStyle(document.querySelector(place)!), { backgroundColor: ground } = style(".question");
       const [bar, own, number] = [style(".bars li:not(.own) i"), style(".own"), style(".stat b")];

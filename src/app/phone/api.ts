@@ -50,7 +50,7 @@ export async function call<T>(method: string, path: string, body?: object, more:
   const response = await fetch(path, {
     method,
     body: data,
-    headers: body ? { "content-type": isPicture ? "image/jpeg" : "application/json", ...headers } : {},
+    headers: body ? { "content-type": isPicture ? "image/jpeg" : "application/json", ...headers } : (headers ?? {}),
     cache, // no-cache asks the server every time, and it says quickly when nothing is new
     signal: AbortSignal.timeout(patience + size / SLOW),
   }).catch(() => null);

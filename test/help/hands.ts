@@ -64,6 +64,7 @@ export async function scrollFrom(...places: Locator[]): Promise<number> {
   const finger = await fingersOn(first.page());
   for (let n = 1; n <= starts.length; n++) await finger.down(...starts.slice(0, n));
   for (let step = 1; step <= 12; step++) await finger.move(...starts.map(({ x, y }) => ({ x, y: y - step * 15 })));
+  await first.page().waitForTimeout(100);
   await finger.up();
   await first.page().waitForTimeout(300);
   const box = (await first.boundingBox())!;

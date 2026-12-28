@@ -14,13 +14,20 @@ const emit = defineEmits<{ done: [] }>();
 
 /* ---------- the link of an admin ---------- */
 
-// The secret stands after the #, because browsers never send that part. Another link in the same window changes only this part.
-const hash = ref(location.hash);
-const readHash = () => { hash.value = location.hash; };
+// The secret stands after the #, because browsers never send that part. Take it out of the address at once so it does not stay in history.
+const secret = ref("");
+function readHash() {
+  if (location.pathname !== "/open") return;
+  if (location.hash) {
+    secret.value = location.hash.slice(1);
+    history.replaceState(history.state, "", "/open");
+  }
+}
+readHash();
 addEventListener("hashchange", readHash);
 onUnmounted(() => removeEventListener("hashchange", readHash));
 
-const invite = computed(() => (path.value === "/open" ? hash.value.slice(1) : null));
+const invite = computed(() => (path.value === "/open" ? secret.value : null));
 
 /* ---------- one step after the other ---------- */
 
@@ -48,7 +55,7 @@ function joined() {
 </script>
 
 <template>
-  <ScreenHead class="head" :title="titles[step]" />
+  <ScreenHead class="head" :title="titles[step]" no-chip />
   <main class="screen-body">
     <section v-if="step === 'ready'" class="card" aria-label="Ready for no signal">
       <h2>Ready for no signal</h2>

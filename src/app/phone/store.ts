@@ -123,7 +123,12 @@ async function once<T>(work: Work<T>, mode: IDBTransactionMode, durability: IDBT
     const over = () => { clearTimeout(clock); running.delete(t); };
     running.add(t);
     t.oncomplete = () => { over(); ok(result); };
-    t.onabort = () => { over(); no(problem ?? t.error ?? new DOMException("Aborted", "AbortError")); };
+    t.onabort = () => {
+      over();
+      // A failing put() aborts the transaction with QuotaExceededError while pending reads reject with AbortError; keep QuotaExceededError.
+      const cause = t.error?.name === "QuotaExceededError" ? t.error : problem ?? t.error ?? new DOMException("Aborted", "AbortError");
+      no(cause);
+    };
     const run = async () => work(deskOf(t));
     run().then(r => {
       result = r;

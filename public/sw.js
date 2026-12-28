@@ -9,7 +9,12 @@ const NAMES = new Set(FILES.map(([name]) => name));
  */
 async function store() {
   const cache = await caches.open(CACHE);
-  await cache.addAll(FILES.map(([name, hash]) => new Request(name, { cache: "reload", integrity: hash })));
+  try {
+    await cache.addAll(FILES.map(([name, hash]) => new Request(name, { cache: "reload", integrity: hash })));
+  } catch (e) {
+    await caches.delete(CACHE);
+    throw e;
+  }
 }
 self.addEventListener("install", event => event.waitUntil(store()));
 
