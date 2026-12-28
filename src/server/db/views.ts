@@ -104,7 +104,11 @@ async function updateView(tx: Sql, id: string, slug: string): Promise<void> {
   // Whoever wants to read has to stand in line behind us while we wait, so we do not wait long.
   await tx.query("set local lock_timeout = '2s'");
   await tx.query(sql);
-  await tx.query("grant select on public." + name(slug + "_reports") + " to tools");
+  await tx.query(`do $$ begin
+    if exists (select from pg_roles where rolname = 'tools') then
+      execute ${text("grant select on public." + name(slug + "_reports") + " to tools")};
+    end if;
+  end $$`);
   await tx.query("update app.designs set view_made = $2, view_problem = null where id = $1", [id, made]);
 }
 
@@ -140,6 +144,7 @@ export async function letToolsIn(db: Db, password: string | null): Promise<void>
     if (password === null) await tx.query("alter role tools nologin password null");
     else await tx.query(`
       alter role tools login password '${verifier(password)}' connection limit 10;
+      alter role tools set statement_timeout = '60s';
       alter role tools set idle_in_transaction_session_timeout = '15min'`);
     await saveSetting(tx, "toolsMayEnter", password !== null);
   });

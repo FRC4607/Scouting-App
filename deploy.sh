@@ -269,7 +269,7 @@ main() {
     exit
   fi
   if command -v flock > /dev/null; then
-    exec 9< deploy.sh
+    exec 9>> "$log"
     flock --nonblock 9 || stop "Somebody else is putting a release on this server right now. Try again in some minutes."
   fi
   read_images

@@ -54,7 +54,7 @@ function damagedPart(r: Record<string, unknown>, id: string): string | null {
     outcome: r.outcome === "played" || r.outcome === "no_show",
     takenBack: r.takenBack === undefined || r.takenBack === true,
     answers: isObject(r.answers),
-    untapped: Array.isArray(r.untapped) && r.untapped.every(x => typeof x === "string"),
+    untapped: Array.isArray(r.untapped) && r.untapped.length <= 500 && r.untapped.every(x => typeof x === "string"),
     startedAt: typeof r.startedAt === "string",
     savedAt: typeof r.savedAt === "string",
   };

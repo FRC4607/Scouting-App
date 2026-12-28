@@ -1,7 +1,7 @@
 // The files that pg_dump makes: what they are called, where they lie, and how many are kept.
 // At the end stands how the programs of PostgreSQL are called that save a database into a file and put it back.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { clearHalves, halfOf } from "../files.ts";
@@ -36,8 +36,17 @@ export async function makeDump({ address, data, run }: DumpParts, name: string, 
   return file;
 }
 
-/** Every dump in this format starts with the same five letters. */
-export const isDump = (file: string): boolean => existsSync(file) && readFileSync(file).toString("latin1", 0, 5) === "PGDMP";
+/** Every dump in this format starts with the same five letters. Reads only those bytes so huge dumps never fill RAM. */
+export function isDump(file: string): boolean {
+  if (!existsSync(file)) return false;
+  const fd = openSync(file, "r");
+  try {
+    const head = Buffer.alloc(5);
+    return readSync(fd, head, 0, 5, 0) === 5 && head.toString("latin1") === "PGDMP";
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Keeps the last daily ones, and all files with other names. */
 export function clearOldDumps(data: string): void {
@@ -69,11 +78,12 @@ function environmentFor(address: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot, // Windows cannot open a connection without it
-    PGHOST: hostname,
+    PGHOST: hostname.replace(/^\[|\]$/g, ""),
     PGPORT: port || "5432",
     PGUSER: decodeURIComponent(username),
     PGPASSWORD: decodeURIComponent(password),
     PGDATABASE: databaseName(address),
+    PGCONNECT_TIMEOUT: "15",
     ...(sslmode && { PGSSLMODE: sslmode }),
   };
 }

@@ -5,10 +5,10 @@ import { basename } from "node:path";
 import { count } from "../../shared/text.ts";
 import { lastPublish } from "../db/designs.ts";
 import type { Db } from "../db/open.ts";
-import { copyAllAgain, photoCopied, photosToCopy, type PhotoRow } from "../db/photos.ts";
+import { copyAllAgain, photoCopied, photosById, photosToCopy, type PhotoRow } from "../db/photos.ts";
 import { saveSetting, setting, type BackupState } from "../db/settings.ts";
 import { logProblem } from "../errors.ts";
-import { photoFile, readPhoto } from "../files.ts";
+import { inTurn, photoFile, readPhoto } from "../files.ts";
 import { fingerprint } from "../signin.ts";
 import { clearOldDumps, dumpName, makeDump, type DumpParts } from "./dumps.ts";
 import { makeFolder, putFile, type SecondMachine } from "./webdav.ts";
@@ -104,7 +104,7 @@ async function copyToSecond({ db, data, second }: BackupParts, dump: string, sto
   let refused = await send("backups/" + basename(dump), new Uint8Array(readFileSync(dump))), missing = 0;
   if (!refused)
     for (const photo of await photosToCopy(db)) {
-      const bytes = await wholePhoto(data, photo);
+      const bytes = await wholePhoto(db, data, photo);
       if (!bytes) {
         missing += isRecent(photo) ? 1 : 0;
         continue;
@@ -130,10 +130,14 @@ async function reached<T>(work: Promise<T>): Promise<T> {
 /** After a month no phone has the photo any more, and one that is lost must not keep the backup open for ever. */
 const isRecent = (photo: PhotoRow) => Date.parse(photo.received_at) > Date.now() - 30 * DAY;
 
-/** null when the file is gone or damaged. A damaged one is taken away, so that the server asks the phone for it again. */
-async function wholePhoto(data: string, { id, sha256 }: PhotoRow): Promise<Uint8Array<ArrayBuffer> | null> {
-  const bytes = await readPhoto(data, id);
-  if (!bytes || fingerprint(bytes) === sha256) return bytes;
-  rmSync(photoFile(data, id), { force: true });
-  return null;
+/** null when the file is gone or damaged. Re-checks the database inside inTurn so a newly replaced photo is never deleted. */
+async function wholePhoto(db: Db, data: string, { id, sha256 }: PhotoRow): Promise<Uint8Array<ArrayBuffer> | null> {
+  return inTurn(id, async () => {
+    const bytes = await readPhoto(data, id);
+    if (!bytes || fingerprint(bytes) === sha256) return bytes;
+    const [latest] = await photosById(db, [id]);
+    if (latest && latest.sha256 !== sha256) return null; // replaced while backup was running; next backup will copy the new one
+    rmSync(photoFile(data, id), { force: true });
+    return null;
+  });
 }

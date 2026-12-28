@@ -39,7 +39,10 @@ export function slowDown(step = 50, most = 2000) {
       wrong = wrong.filter(at => at > Date.now() - 60_000);
       await new Promise(done => setTimeout(done, Math.min(most, wrong.length * step)));
     },
-    missed: () => void wrong.push(Date.now()),
+    missed: () => {
+      wrong.push(Date.now());
+      if (wrong.length > 500) wrong = wrong.slice(-500);
+    },
   };
 }
 

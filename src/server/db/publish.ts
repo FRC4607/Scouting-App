@@ -83,10 +83,13 @@ export async function publish(db: Db, slug: string, wish: Publish, by: string): 
   return db.tx(async tx => {
     await lock(tx, "versions"); // as in handBack
     const { design, live, doc, number, stops, asks, changes } = await look(tx, slug, wish), hash = await hashOf(doc);
-    if (design) await dropEdits(tx, design.id, wish.edits ?? []); // when anything below is refused, they stay
-    if (live?.hash === hash) return live; // it is live already, for example because the answer got lost and somebody pressed again
+    if (live?.hash === hash) {
+      if (design && wish.base === live.id) await dropEdits(tx, design.id, wish.edits ?? []);
+      return live; // it is live already, for example because the answer got lost and somebody pressed again
+    }
     if (!doc || stops.length) refuse(409, stops.map(sentence).join(" "));
     if (asks.length) refuse(409, "Say first if this still means the same: " + asks.map(a => a.was + " is now " + a.now).join(", ") + ".");
+    if (design) await dropEdits(tx, design.id, wish.edits ?? []);
 
     const id = design?.id ?? (await addDesign(tx, newId("d"), slug, doc.kind)), version = newId("v"), note = clean(wish.note).slice(0, 500);
     await addVersion(tx, { id: version, design: id, number, doc, hash, note, by });

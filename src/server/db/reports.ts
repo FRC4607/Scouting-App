@@ -31,7 +31,10 @@ export async function keepReport(db: Db, installation: string, { report, hash, c
       if (isRepeat || held!.revision > revision) return { id, revision: held!.revision, hash: held!.hash };
       await tx.query(`
         update app.reports set form = $2, version = $3, revision = $4, hash = $5, sent = $6, clock_off = $7, received_at = now(),
-          earlier = earlier || jsonb_build_object('report', sent, 'hash', hash, 'receivedAt', received_at)
+          earlier = (select coalesce(jsonb_agg(item order by n), '[]') from (
+            select item, n from jsonb_array_elements(earlier || jsonb_build_object('report', sent, 'hash', hash, 'receivedAt', received_at))
+              with ordinality as list(item, n) order by n desc limit 50
+          ) kept)
         where id = $1`, [id, form, version, revision, hash, JSON.stringify(report), clockOff]);
     }
     await workOut(tx, id);

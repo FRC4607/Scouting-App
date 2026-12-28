@@ -1,6 +1,6 @@
 // Puts a backup back. What was there before is saved in a file first, so a mistake can be undone.
 import { existsSync } from "node:fs";
-import { uuid } from "../../shared/text.ts";
+import { uuid, UUID } from "../../shared/text.ts";
 import { allPhotos } from "../db/photos.ts";
 import { countLost, keepPeople, moveAside, moveBack } from "../db/replace.ts";
 import { saveSetting, writeLog } from "../db/settings.ts";
@@ -30,7 +30,7 @@ export async function restore(parts: BackupParts, file: string): Promise<Restore
   await moveAside(db);
   try {
     // In one transaction: a phone that sends something right now meets either no tables or all of them.
-    const args = ["--single-transaction", "--exit-on-error", "--no-owner", "--no-acl", "--dbname=" + databaseName(address), file];
+    const args = ["--single-transaction", "--exit-on-error", "--no-owner", "--no-acl", "--dbname=" + databaseName(address), "--", file];
     await run("pg_restore", args, address);
     // First of all a new store id. Phones see by it that they have to compare everything again, and dumps get new names, see dumpName.
     await saveSetting(db, "store", uuid());
@@ -38,7 +38,7 @@ export async function restore(parts: BackupParts, file: string): Promise<Restore
     await firstStart(db); // and at once, before a phone hands back a screen of this release: that would never go live by itself
   } catch (e) {
     await moveBack(db);
-    await updateViews(db);
+    if (await hasTables(db)) await updateViews(db);
     throw new Error("The backup could not be put back. Everything is as it was before.", { cause: e });
   }
   // The data is back. Trouble from here on is told, but it is no reason to undo that.
@@ -72,6 +72,7 @@ async function bringBackPhotos({ db, data, second }: BackupParts): Promise<Pick<
   const out = { photosBack: 0, photosMissing: 0 };
   makePhotoFolder(data);
   for (const { id, sha256, bytes } of await allPhotos(db)) {
+    if (!UUID.test(id)) continue;
     if (await hasPhoto(data, id, bytes)) continue;
     const copy = second && (await getFile(second, "photos/" + id + ".jpg", bytes).catch(() => null));
     if (copy && fingerprint(copy) === sha256) {

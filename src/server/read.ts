@@ -171,8 +171,9 @@ const FIELD = /^(event|match|team|seat|outcome|counted|answers\.[a-z][\w-]{2,60}
 export function readFix(id: string, { report, field, value = null, was = null, reason, undone }: Body): SendFix {
   if (!/^[\w-]{8,80}$/.test(id) || !isText(report, 80) || !isText(field) || !FIELD.test(field))
     refuse(400, "The server could not read this correction. Reload the page and try again.");
-  if (!isValueFor(field, value)) refuse(400, "The new value does not fit. Reload the page and try again.");
-  const fix = { id, report, field, value, was, reason: isText(reason, 500) ? reason : "", undone: undone === true };
+  const normalized = field === "team" && typeof value === "string" ? plain(value).toUpperCase() : value;
+  if (!isValueFor(field, normalized)) refuse(400, "The new value does not fit. Reload the page and try again.");
+  const fix = { id, report, field, value: normalized, was, reason: isText(reason, 500) ? reason : "", undone: undone === true };
   return fix as SendFix;
 }
 
@@ -182,5 +183,7 @@ function isValueFor(field: string, value: unknown): boolean {
   if (field === "counted") return typeof value === "boolean";
   if (field === "outcome") return value === "played" || value === "no_show";
   if (field === "seat") return value === null || SEATS.includes(value as Seat);
-  return (value === null && field !== "event") || (isText(value, 40) && value !== "");
+  if (field === "match") return value === null || isMatchKey(value);
+  if (field === "team") return value === null || (isText(value, 10) && value !== "");
+  return isText(value, 40) && value !== "";
 }

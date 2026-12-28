@@ -46,7 +46,8 @@ export async function keepPeople(db: Db): Promise<boolean> {
       delete from app.devices;
       insert into app.devices (${PEOPLE}) select ${PEOPLE} from ${BEFORE}.devices;
       delete from app.settings where key in ${DOORS};
-      insert into app.settings (key, value) select key, value from ${BEFORE}.settings where key in ${DOORS}`);
+      insert into app.settings (key, value) select key, value from ${BEFORE}.settings where key in ${DOORS};
+      insert into app.settings (key, value) select key, value from ${BEFORE}.settings where key = 'sealKey' on conflict (key) do nothing`);
     else await tx.query("delete from app.devices where joined_at is null");
     return isSame;
   });
