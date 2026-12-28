@@ -62,7 +62,7 @@ address of one, such as `postgres://postgres:password@localhost:5432/postgres`. 
 | `src/shared` | what phones and server have in common: rules for forms, answers and matches. `types.ts` says what a form and a report look like, `api.ts` what goes over the network, `draft.ts` what a change in the editor is, and `results.ts` what the numbers of a team mean |
 | `src/widgets` | the parts of a form, and in the folder `results` the tiles of result screens. Each one is two files with the same name: the `.ts` file says what it is and what can be set, the `.vue` file draws it. `index.ts` lists them |
 | `src/app` | what runs on the phone. `App.vue` says which screen belongs to which address |
-| `src/app/scout`, `fill`, `join`, `pits`, `results`, `mine`, `print` | the screens, one folder for each. `scout` is the first one, `fill` the open form |
+| `src/app/scout`, `fill`, `join`, `pits`, `results`, `mine` | the screens, one folder for each. `scout` is the first one, `fill` the open form |
 | `src/app/setup`, `editor`, `reports`, `guide` | the screens for admins: everything about an event, the editor for forms, result screens and the look, corrections, and the guide for an event |
 | `src/app/common` | what at least two screens use |
 | `src/app/form` | how a form is drawn: a page of it, the bumper on top, the last look at the counts, and Undo. `PageView.vue` draws result screens and the canvas of the editor too |
@@ -199,7 +199,7 @@ question("scale", "Scale", { most: 7 }),
 
 **A new kind of answer**, such as a time, begins with `Kind` and `AnswerOf` in `src/shared/types.ts`. The compiler then names
 `src/shared/answers.ts` and `src/server/db/views.ts`. It is silent about these: `inWords` and `wordsAbove` in `src/shared/results.ts` put it into
-words, the lists `kinds` in `src/widgets/results` say which tiles can show it, and `src/app/print/PaperQuestion.vue` gives it a place to write.
+words, and the lists `kinds` in `src/widgets/results` say which tiles can show it.
 
 **A new kind of setting** goes into `Setting` in `src/widgets/widget.ts`. The compiler names both files that have to know it.
 

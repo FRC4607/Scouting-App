@@ -1,5 +1,4 @@
 // The page for the tests of the phone. It holds the real modules, and hands that do what a screen would do.
-// Only under /print the real screens come as well.
 import "./hurry.ts"; // first, before anything starts
 import { rest } from "../../../../src/app/common/rest.ts";
 import * as bundle from "../../../../src/app/phone/bundle.ts";
@@ -12,8 +11,6 @@ import * as update from "../../../../src/app/phone/update.ts";
 import { waits } from "../../../../src/app/phone/waits.ts";
 import { sha256 } from "../../../../src/shared/text.ts";
 import type { Answer, Report } from "../../../../src/shared/types.ts";
-import { widgets } from "../../../../src/widgets/index.ts";
-import { defineWidget, type Widget } from "../../../../src/widgets/widget.ts";
 import { watchEffect } from "vue";
 
 /** A screen has its own copy of the draft it shows. */
@@ -164,12 +161,3 @@ declare global {
   }
 }
 window.phone = phone;
-
-if (location.pathname.startsWith("/print/")) {
-  // Made up, as if somebody had just added a widget and not thought of paper.
-  const stopwatch = defineWidget({
-    type: "stopwatch", name: "Stopwatch", hint: "Seconds", icon: "clock", kind: "number", on: ["form"], minWidth: 156, settings: [], sample: () => 12,
-  });
-  (widgets as Map<string, Widget>).set(stopwatch.type, stopwatch as unknown as Widget);
-  await import("../../../../src/app/main.ts");
-}

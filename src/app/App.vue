@@ -15,7 +15,6 @@ import Mine from "./mine/Mine.vue";
 import { bundle, giveBack, isAdmin, session } from "./phone/bundle.ts";
 import { waiting } from "./phone/queue.ts";
 import Pits from "./pits/Pits.vue";
-import Print from "./print/Print.vue";
 import Report from "./reports/Report.vue";
 import Reports from "./reports/Reports.vue";
 import Results from "./results/Results.vue";
@@ -60,7 +59,7 @@ setTimeout(() => { isSlow.value = true; }, PATIENCE);
 interface Found {
   screen: Component;
   props?: Record<string, string>;
-  place: "bar" | "whole" | "paper"; // with the bar at the bottom, without it, or outside the frame of a phone
+  place: "bar" | "whole"; // with the bar at the bottom, or without it
 }
 /** Any other address leads to the Scout screen. */
 const found = computed((): Found => {
@@ -73,7 +72,6 @@ const found = computed((): Found => {
   if (name === "setup" && isAdmin.value) return { screen: Setup, place: "bar" };
   if (name === "reports" && isAdmin.value) return which ? { screen: Report, props: { id: which }, place: "bar" } : { screen: Reports, place: "bar" };
   if (name === "edit" && which && isAdmin.value) return { screen: Editor, props: { slug: which }, place: "whole" };
-  if (name === "print" && which) return { screen: Print, props: { slug: which }, place: "paper" };
   return { screen: Scout, place: "bar" };
 });
 const isJoining = computed(() => isNew.value || path.value === "/open");
@@ -108,7 +106,6 @@ const isHere = (address: string) => (address === "/" ? path.value === "/" : path
     </p>
     <span v-else class="hidden-text">The app is opening</span>
   </div>
-  <component :is="found.screen" v-else-if="!isJoining && found.place === 'paper'" v-bind="found.props" />
   <div v-else class="screen">
     <div class="rests" :inert="resting">
       <Join v-if="isJoining" @done="start" />

@@ -5,7 +5,6 @@ import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import { DAYS, PLACES, TROUBLE } from "../../src/app/guide/words.ts";
 import { faultsOn, resize } from "../help/measure.ts";
-import { pagesIn, printed } from "../help/print/paper.ts";
 import { looks } from "../help/samples.ts";
 import { publishNow } from "../help/screens/event.ts";
 import { open, press, title } from "../help/screens/scout.ts";
@@ -92,7 +91,10 @@ for (const [name, look] of Object.entries(looks))
 test("everything comes out of the printer, also the answers to questions that are closed, and on three pages at most", async () => {
   const page = await here.admin({ viewport: { width: 1280, height: 720 } });
   await open(page, here.url + "/guide");
-  assert.ok(pagesIn(await printed(page)).length <= 3);
+  const chrome = await page.context().newCDPSession(page);
+  const { data } = await chrome.send("Page.printToPDF", { preferCSSPageSize: true, displayHeaderFooter: true });
+  const pageCount = (Buffer.from(data, "base64").toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
+  assert.ok(pageCount > 0 && pageCount <= 3, String(pageCount));
   await page.emulateMedia({ media: "print" });
   const { hidden, shown } = await page.evaluate(() => {
     const isShown = (one: Element) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().height > 0;
