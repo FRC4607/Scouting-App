@@ -55,6 +55,7 @@ test("every photo has its question below it, a tap shows one large, and there ar
   const page = await here.admin();
   await open(page, here.url + "/results/board");
   await open(page, here.url + ADDRESS);
+  await gallery(page).waitFor();
   assert.deepEqual(await names(page), ["Whole robot photo 1", "Whole robot photo 2", "Intake photo 1"]);
   const small = await widthOf(photo(page, "Whole robot photo 2"));
   for (const way of ["button", "Escape", "the phone goes back"]) {

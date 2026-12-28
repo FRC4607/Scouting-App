@@ -42,6 +42,7 @@ test("on a wide screen the tiles stand on the lines of the header, as on the oth
   const admin = await here.admin({ viewport: { width: 1280, height: 720 } });
   for (const address of ["/results", "/results/board"]) {
     await open(admin, here.url + address);
+    await admin.locator("[data-question]").first().waitFor();
     const [mark, first, chip] = await admin.evaluate(() => ["header :is(img, svg)", "[data-question]", ".chip"].map(place => {
       const { left, right } = document.querySelector(place)!.getBoundingClientRect();
       return { left, right };

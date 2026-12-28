@@ -40,17 +40,21 @@ export const trouble = ref(""); // why there is nothing newer
 
 const pickedList = ref<string[]>([]);
 export const pickedTeams = computed(() => new Set(pickedList.value));
+let pickedFor = "";
 
-function pickedKey(): string {
-  return "picked:" + (bundle.value?.event?.key ?? "none");
+function pickedKey(event = bundle.value?.event?.key): string {
+  return "picked:" + (event ?? "none");
 }
 
 function loadPicked(): void {
-  const key = pickedKey();
+  const event = bundle.value?.event?.key;
+  if (!event || event === pickedFor) return;
+  pickedFor = event;
+  const key = pickedKey(event);
   void read(d => d.get<string[]>("kv", key)).then(saved => {
-    if (pickedKey() === key) pickedList.value = Array.isArray(saved) ? saved.filter(x => typeof x === "string") : [];
+    if (bundle.value?.event?.key === event) pickedList.value = Array.isArray(saved) ? saved.filter(x => typeof x === "string") : [];
   }, () => {
-    if (pickedKey() === key) pickedList.value = [];
+    if (bundle.value?.event?.key === event) pickedList.value = [];
   });
 }
 
@@ -112,14 +116,24 @@ function show(next: Kept | null): void {
 
 let opened: Promise<void> | null = null;
 /** What this phone has from the last time. The first look at the server waits for it, and then asks only for what is new since. */
-const open = (): Promise<void> => (opened ??= read(d => d.get<Kept>("kv", "results"))
-  .then(found => {
-    const good = fitting(found);
-    if (good) {
-      show(good);
-      if (good !== found) void keepCopy(d => d.put("kv", "results", good));
-    }
-  }, () => {}));
+const open = (): Promise<void> => (opened ??= read(async d => {
+  const event = bundle.value?.event?.key;
+  const [found, picked] = await Promise.all([
+    d.get<Kept>("kv", "results"),
+    event ? d.get<string[]>("kv", pickedKey(event)) : Promise.resolve(undefined),
+  ]);
+  return { found, picked, event };
+}).then(({ found, picked, event }) => {
+  if (event && bundle.value?.event?.key === event) {
+    pickedFor = event;
+    if (Array.isArray(picked)) pickedList.value = picked.filter(x => typeof x === "string");
+  }
+  const good = fitting(found);
+  if (good) {
+    show(good);
+    if (good !== found) void keepCopy(d => d.put("kv", "results", good));
+  }
+}, () => {}));
 
 let work: Promise<void> | null = null;
 let isWanted = false; // also while a look is under way, because its answer can lack what has come since
@@ -172,15 +186,15 @@ function merge(before: Row[], fresh: Row[]): Row[] {
 
 /* ---------- when ---------- */
 
-watch(() => bundle.value?.event?.key, () => loadPicked(), { immediate: true });
 watch(() => [bundle.value?.event?.key, bundle.value?.store, isAdmin.value].join(), () => {
   const good = fitting(kept.value);
   if (good !== kept.value) show(good);
   if (good) void keepCopy(d => d.put("kv", "results", good));
-  else if (!isAdmin.value) void keepCopy(async d => {
+  else if (bundle.value && !isAdmin.value) void keepCopy(async d => {
     const stored = await d.get<Kept>("kv", "results");
     if (stored?.names) d.put("kv", "results", withoutNames(stored));
   });
+  if (opened) loadPicked();
   void refreshResults();
 }, { immediate: true });
 // This phone has just sent something, or the signal is back.
