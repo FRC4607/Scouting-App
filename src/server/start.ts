@@ -2,13 +2,13 @@
 // to practice with. An older one becomes current. Development also gets an event that is going on right now.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { madeUpAnswers, SCOUTS } from "../shared/madeup.ts";
+import { madeUpAnalysis, madeUpAnswers, SCOUTS } from "../shared/madeup.ts";
 import { SEATS, teamIn } from "../shared/schedule.ts";
 import { hashOf, uuid } from "../shared/text.ts";
 import type { EventInfo, FormDoc, Match, Report, Seat, Version } from "../shared/types.ts";
 import type { Config } from "./config.ts";
 import { freeSlug, hasFirst, liveDesigns, renewAsked } from "./db/designs.ts";
-import { chooseEvent, eventInfo, saveTyped } from "./db/events.ts";
+import { chooseEvent, eventInfo, saveAnalysis, saveTyped } from "./db/events.ts";
 import { openEmbedded, openServer, waitUntilReady, type Db } from "./db/open.ts";
 import { publish } from "./db/publish.ts";
 import { keepReport, resultsOf } from "./db/reports.ts";
@@ -55,7 +55,7 @@ async function refuseRealData(db: Db): Promise<void> {
 
 /* ---------- the first start ---------- */
 
-const FIRST = ["match", "pit", "ranking", "look", "teams", "board", "team"]; // files in start/, in the order in which people see them
+const FIRST = ["match", "pit", "ranking", "look", "teams", "board", "picklist", "planner", "team"]; // files in start/, in the order in which people see them
 
 /* 18 made-up teams, and a plan in which each of them plays nine times. */
 const TEAMS = {
@@ -122,6 +122,7 @@ export async function startDemo(db: Db): Promise<void> {
   await saveSetting(db, "seats", SCOUTS);
 
   const design = (await liveDesigns(db)).find(d => d.slug === "match"), event = (await eventInfo(db, EVENT))!;
+  if (event) await saveAnalysis(db, EVENT, madeUpAnalysis(event, PLAYED));
   if (!design || (await resultsOf(db, EVENT, design.id)).length) return;
   // Not from the last two: whoever joins now is offered these as well, and would only hear that somebody has reported them already.
   for (const [n, match] of event.matches.slice(0, PLAYED - 2).entries())

@@ -167,7 +167,7 @@ onBothWithBackup("a backup from before this release brings no phone without resu
   const designs = async () => (await scout.call<Bundle>("GET", "/api/bundle")).body.designs;
   const pages = async () => (await designs()).filter(({ kind }) => kind === "page").map(({ slug }) => slug), before = await pages();
   await restore(parts, dump);
-  assert.deepEqual([screens.length, await pages()], [3, before]);
+  assert.deepEqual([screens.length, await pages()], [5, before]);
 });
 
 onBothWithBackup("a restore that fails leaves everything as it was", async ({ db, scout, boss, data, parts, report }) => {

@@ -243,7 +243,7 @@ test("development starts by itself with a demo event that is going on now, whate
     assert.equal(event!.starts, new Date().toLocaleDateString("en-CA", { timeZone: TZ }), "or the app would say that it begins tomorrow");
     assert.equal(event!.matches.filter(m => m.time! < now).length, 8);
     assert.ok(event!.matches[8]!.time! - now < 600, "the next match starts soon");
-    assert.equal(designs.length, 7);
+    assert.equal(designs.length, 9);
 
     const opened = await send("/api/admin/open", { invite, name: "Sam", installation: uuid() });
     const boss = opened.headers.get("set-cookie")!.split(";")[0]!;

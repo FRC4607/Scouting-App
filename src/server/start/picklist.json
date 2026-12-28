@@ -1,0 +1,14 @@
+{
+  "kind": "page",
+  "title": "Picklist",
+  "about": "event",
+  "items": [
+    {
+      "id": "t_4c7e9b21a601",
+      "type": "picklist",
+      "label": "Picklist",
+      "width": "full",
+      "set": {}
+    }
+  ]
+}

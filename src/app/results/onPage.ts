@@ -3,11 +3,13 @@ import { ref, type InjectionKey, type Ref } from "vue";
 import type { NewResults } from "../../shared/api.ts";
 import type { Coverage } from "../../shared/coverage.ts";
 import type { Results } from "../../shared/results.ts";
-import type { PageDoc, Seat } from "../../shared/types.ts";
+import type { EventAnalysis, PageDoc, Seat } from "../../shared/types.ts";
 
 export interface OnPage {
   page: PageDoc;
   results: Results; // of all reports of the event that count
+  analysis: EventAnalysis | null; // external TBA COPR/OPR/prior + Statbotics EPA
+  ourTeam: string; // e.g. "4607", for highlighting our matches in Match Planner
   team: string | null; // the one the screen is about
   coverage: Coverage | null; // which match reports are in and where the others are. null without an event
   phones: NewResults["phones"];

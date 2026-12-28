@@ -66,10 +66,10 @@ onBoth("it says when phones got something new for the last time, whoever has cha
 
 onBoth("a form or a screen moves up in its own list, and the first of a list stays where it is", async db => {
   const { admin } = await makeApp(db), boss = await admin(), order = async () => (await statusOf(boss)).designs.map(({ slug }) => slug);
-  assert.deepEqual(await order(), ["match", "pit", "ranking", "look", "teams", "board", "team"]);
+  assert.deepEqual(await order(), ["match", "pit", "ranking", "look", "teams", "board", "picklist", "planner", "team"]);
   const up = (slug: string) => boss.call("PUT", "/api/admin/designs/" + slug, { up: true });
   for (const slug of ["ranking", "team", "match", "teams"]) assert.equal((await up(slug)).status, 200);
-  assert.deepEqual(await order(), ["match", "ranking", "pit", "look", "teams", "team", "board"], "teams is above all other screens already, although the look stands above it");
+  assert.deepEqual(await order(), ["match", "ranking", "pit", "look", "teams", "board", "picklist", "team", "planner"], "teams is above all other screens already, although the look stands above it");
   assert.equal((await up("nothing")).status, 404);
 });
 

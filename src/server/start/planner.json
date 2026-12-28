@@ -1,0 +1,14 @@
+{
+  "kind": "page",
+  "title": "Match planner",
+  "about": "event",
+  "items": [
+    {
+      "id": "t_7a3d8f12c902",
+      "type": "planner",
+      "label": "Match planner",
+      "width": "full",
+      "set": {}
+    }
+  ]
+}

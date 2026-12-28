@@ -46,6 +46,10 @@
   --accent: #0b5cad;
   --on-accent: #ffffff;
   --wrong: #ff8f87;
+  --good: #4ade80;
+  --warn: #facc15;
+  --blue-ink: #60b8ff;
+  --red-ink: #ff8f87;
   --radius: 6px;
   --edge: 1px;
   --text: 1;

@@ -138,7 +138,7 @@ onBoth("many drafts together have a limit too, or a few minutes with a lent tabl
 
 onBoth("nobody can begin so many forms that Setup would take minutes to open", async db => {
   const { admin } = await makeApp(db), boss = await admin(), doc = { kind: "form", title: "Climb", about: "robot", pages: [] };
-  await db.query("insert into app.designs (id, slug, kind, position) select 'd_' || n, 'extra_' || n, 'form', 10 + n from generate_series(1, 92) n");
+  await db.query("insert into app.designs (id, slug, kind, position) select 'd_' || n, 'extra_' || n, 'form', 10 + n from generate_series(1, 90) n");
   assert.deepEqual([(await boss.call("POST", "/api/admin/designs", { doc })).status, (await boss.call("POST", "/api/admin/designs", { doc })).status], [200, 409]);
   const own: FormDoc = { kind: "form", title: "Hang", about: "robot", pages: [{ id: "p_hang", title: "Hang", items: [counter("q_hang1", "Hangs")] }] };
   assert.equal((await publish(boss, "hang", { doc: own, base: null, same: [], note: "" })).body.error, "There are 100 forms and screens already, and more do not work.");

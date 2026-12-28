@@ -47,6 +47,27 @@ function forget() {
   typed.value = {};
   tell("");
 }
+
+/* ---------- our team number (for Match Planner) ---------- */
+
+const typedTeam = ref<string | null>(null);
+const ourTeamValue = computed(() => typedTeam.value ?? status.value!.ourTeam ?? "4607");
+const teamChanged = computed(() => ourTeamValue.value.trim().toUpperCase() !== (status.value!.ourTeam ?? "4607").toUpperCase());
+const teamWork = useWork(useTemplateRef<HTMLElement>("teamTitle"));
+
+async function saveTeam() {
+  const sent = ourTeamValue.value.trim().toUpperCase();
+  const isSaved = await teamWork.run(async () => {
+    await change("PUT", "/api/admin/settings", { ourTeam: sent } satisfies ChangeSettings);
+  });
+  if (!isSaved) return;
+  if (typedTeam.value !== null && typedTeam.value.trim().toUpperCase() === sent) typedTeam.value = null;
+  teamWork.tell("Saved. Match planner highlights team " + (status.value!.ourTeam || "4607") + ".");
+}
+function forgetTeam() {
+  typedTeam.value = null;
+  teamWork.tell("");
+}
 </script>
 
 <template>
@@ -80,6 +101,27 @@ function forget() {
       <button type="button" class="key" @click="forget()">Undo</button>
     </div>
     <Outcome :outcome="outcome" />
+  </form>
+
+  <form class="card stack" novalidate @submit.prevent="saveTeam">
+    <h3 ref="teamTitle" tabindex="-1">Our team</h3>
+    <p><small>Match planner highlights this team’s matches first.</small></p>
+    <label for="our-team" class="labeled">
+      Our team number
+      <span class="field">
+        <input
+          id="our-team" type="text" maxlength="10" autocomplete="off" inputmode="text" placeholder="4607"
+          :value="ourTeamValue" @input="typedTeam = ($event.target as HTMLInputElement).value"
+        >
+      </span>
+    </label>
+    <div v-if="teamChanged" class="keys">
+      <button type="submit" class="key" :aria-disabled="teamWork.busy.value">
+        {{ teamWork.busy.value ? "One moment" : "Save team number" }}
+      </button>
+      <button type="button" class="key" @click="forgetTeam()">Undo team number</button>
+    </div>
+    <Outcome :outcome="teamWork.outcome.value" />
   </form>
 </template>
 

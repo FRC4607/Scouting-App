@@ -459,7 +459,7 @@ async function toNextReport(page: Page): Promise<void> {
 }
 async function toEditor(page: Page): Promise<void> {
   await press(page, "Setup");
-  await page.getByRole("link", { name: "Edit Match" }).click();
+  await page.getByRole("link", { name: "Edit Match", exact: true }).click();
   await title(page, "Edit Match");
 }
 for (const [where, goOn] of [["a form", toForm], ["another report", toNextReport], ["a form in the editor", toEditor]] as const)

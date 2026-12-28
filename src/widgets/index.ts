@@ -16,6 +16,8 @@ import coverage from "./results/coverage.ts";
 import gallery from "./results/gallery.ts";
 import missing from "./results/missing.ts";
 import phones from "./results/phones.ts";
+import picklist from "./results/picklist.ts";
+import planner from "./results/planner.ts";
 import rest from "./results/rest.ts";
 import stat from "./results/stat.ts";
 import table from "./results/table.ts";
@@ -23,7 +25,7 @@ import trend from "./results/trend.ts";
 
 const all = [
   counter, rating, yesno, choice, number, text, photo, ranking,
-  stat, trend, bars, table, comments, gallery, rest, coverage, missing, phones,
+  stat, trend, bars, table, picklist, planner, comments, gallery, rest, coverage, missing, phones,
   heading, note,
 ];
 

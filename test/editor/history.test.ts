@@ -100,7 +100,7 @@ test("after going back the note for the scouts says so, and never what the versi
   await said(page, "This is version 1 again." + DRAFT);
   await page.getByRole("link", { name: "Pit", exact: true }).click(); // a look at another form changes nothing about it
   await page.waitForFunction(() => document.title.startsWith("Edit Pit"));
-  await page.getByRole("link", { name: /^Match/ }).click();
+  await page.getByRole("link", { name: /^Match( not published)?$/ }).click();
   await page.waitForFunction(() => document.title.startsWith("Edit Match"));
   assert.equal(await noteNow(), "Version 1 is back.");
   await button(page, "Undo").click();
@@ -456,7 +456,7 @@ test("a form that only phones still have is downloaded under Safety, opened here
   await safety.getByText("Open that form under Forms and screens, or add one that is still empty.").waitFor();
   const [coming] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /^Download it as it was sent/ }).click()]);
   const upload = readFileSync(await coming.path(), "utf8");
-  await page.getByRole("link", { name: "Edit Match" }).click();
+  await page.getByRole("link", { name: "Edit Match", exact: true }).click();
   await openHistory(page);
   await openFile(page, upload);
   await said(page, "The file is in the editor." + DRAFT);

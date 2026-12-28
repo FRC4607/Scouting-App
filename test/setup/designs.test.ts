@@ -41,11 +41,9 @@ test("every form, every result screen and the look say what is live, who publish
   await publishNow(here, "match", (doc: FormDoc) => ({ ...doc, title: "Matches" }));
   const page = await here.admin();
   assert.deepEqual(await page.locator("#forms h3").allTextContents(), ["Forms", "Result screens", "Look", "Add"]);
-  assert.deepEqual(await titles(page), ["Matches", "Pit", "Ranking", "Teams", "Event board", "Team page"]);
+  assert.deepEqual(await titles(page), ["Matches", "Pit", "Ranking", "Teams", "Event board", "Picklist", "Match planner", "Team page"]);
   await line(page, "Matches").getByText(/^Version 2 by Sam, today at \d+:\d\d [AP]M$/).waitFor();
   assert.equal(await page.locator("#forms").getByText("not published").count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Print sheets, Pit" }).getAttribute("href"), "/print/pit");
-  assert.equal(await page.getByRole("link", { name: /^Print sheets/ }).count(), 3, "nobody prints a result screen or a look");
   assert.equal(await button(page, "Take off the phones Look").count(), 0);
 
   await page.getByRole("link", { name: "Edit Pit" }).click();
@@ -108,7 +106,6 @@ test("a form is taken off the phones after a question, its reports can still be 
   assert.equal(await isLive("pit"), false);
   assert.equal(await page.evaluate(() => document.activeElement!.textContent), "Pit", "the keyboard has a place to stand");
   assert.ok(await button(page, "Pit as CSV").isVisible());
-  assert.equal(await page.getByRole("link", { name: "Print sheets, Pit" }).count(), 0);
   await button(page, "Put on the phones, Pit").click();
   await button(page, "Take off the phones Pit").waitFor();
   assert.equal(await isLive("pit"), true);

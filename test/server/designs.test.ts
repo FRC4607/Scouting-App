@@ -16,10 +16,10 @@ onBoth("the first start publishes the forms, the look and the result screens, an
   const { phone } = await makeApp(db), bundle = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
   assert.deepEqual(bundle.designs.map(d => [d.slug, d.kind, d.position, d.live.number]), [
     ["match", "form", 1, 1], ["pit", "form", 2, 1], ["ranking", "form", 3, 1], ["look", "look", 4, 1],
-    ["teams", "page", 5, 1], ["board", "page", 6, 1], ["team", "page", 7, 1],
+    ["teams", "page", 5, 1], ["board", "page", 6, 1], ["picklist", "page", 7, 1], ["planner", "page", 8, 1], ["team", "page", 9, 1],
   ]);
   for (const { live } of bundle.designs) assert.equal(live.hash, await hashOf(live.doc));
-  assert.deepEqual(bundle.designs.map(d => d.asked.length), [6, 34, 2, 0, 0, 0, 0]);
+  assert.deepEqual(bundle.designs.map(d => d.asked.length), [6, 34, 2, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(bundle.designs[0]!.live.needs, ["counter", "rating", "text", "yesno"]);
   assert.deepEqual([
     bundle.event!.key, bundle.event!.teams.length, bundle.event!.matches.length, bundle.event!.practice,
@@ -27,7 +27,7 @@ onBoth("the first start publishes the forms, the look and the result screens, an
   assert.ok(bundle.event!.matches.every(m => m.time === null && new Set([...m.red, ...m.blue]).size === 6));
   const again = await makeApp(db);
   assert.equal((await (await again.phone()).call<Bundle>("GET", "/api/bundle")).body.store, bundle.store);
-  assert.equal((await db.query("select count(*) as n from app.design_versions"))[0]!.n, 7);
+  assert.equal((await db.query("select count(*) as n from app.design_versions"))[0]!.n, 9);
 });
 
 /** As if the release before had left this database. It had no result screens. */
@@ -43,7 +43,7 @@ onBoth("after an update all three result screens are there, also when a form has
   await publish(boss, "team_2", await wish(boss, "team_2", page => { page.title = "One robot"; }));
   await firstStart(db); // it stays with these three, whatever they are called by then
   const { designs } = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
-  assert.deepEqual(designs.filter(({ kind }) => kind === "page").map(({ slug, live }) => [slug, (live.doc as PageDoc).about]), [["teams", "event"], ["board", "event"], ["team_2", "team"]]);
+  assert.deepEqual(designs.filter(({ kind }) => kind === "page").map(({ slug, live }) => [slug, (live.doc as PageDoc).about]), [["teams", "event"], ["board", "event"], ["picklist", "event"], ["planner", "event"], ["team_2", "team"]]);
 });
 
 onBoth("after an update a table sorts the options as the form offers them now, before anybody publishes again", async db => {
@@ -343,7 +343,7 @@ onBoth("result screens and looks pass through the same publish, storage and bund
     (await publish(boss, "look", { doc: page, base: (await design("look")).live.id })).body.error!, /A look cannot turn into a result screen/,
   );
   const bundle = (await (await phone()).call<Bundle>("GET", "/api/bundle")).body;
-  assert.deepEqual(bundle.designs.map(d => d.slug), ["match", "pit", "ranking", "look", "teams", "board", "team", "drivers"]);
+  assert.deepEqual(bundle.designs.map(d => d.slug), ["match", "pit", "ranking", "look", "teams", "board", "picklist", "planner", "team", "drivers"]);
   assert.deepEqual(bundle.designs.at(-1)!.live.doc, page);
   assert.deepEqual(bundle.designs.at(-1)!.asked, []);
 });

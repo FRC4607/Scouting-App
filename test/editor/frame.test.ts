@@ -49,7 +49,7 @@ const label = (part: string, to: string) => ({ do: "set" as const, part, key: "l
 
 test("a tab leads to every form, every result screen and the look, and a dot says what is not published", async () => {
   const page = await begin(here, "match");
-  assert.deepEqual(await tabs(page).allInnerTexts(), ["Match", "Pit", "Ranking", "Look", "Teams", "Event board", "Team page"]);
+  assert.deepEqual(await tabs(page).allInnerTexts(), ["Match", "Pit", "Ranking", "Look", "Teams", "Event board", "Picklist", "Match planner", "Team page"]);
   assert.equal(await page.getByRole("link", { name: "Match", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await page.locator(".state b").innerText(), "Version 1 is live");
   assert.equal(await stateOn(page), "Nothing to publish");
@@ -118,7 +118,7 @@ test("a row of many tabs keeps its height, and a shade at its edge says that the
       }
     });
     await openEditor(page, "match");
-    assert.deepEqual([await tabs(page).count(), await heightOf()], [12, height]);
+    assert.deepEqual([await tabs(page).count(), await heightOf()], [14, height]);
     assert.deepEqual([await colorAt(page, 50, 4) === INK, await colorAt(page, 1278, 4) === INK], [true, false], "there is more on the right");
     await tabs(page).last().scrollIntoViewIfNeeded();
     assert.deepEqual([await colorAt(page, 50, 4) === INK, await colorAt(page, 1278, 4) === INK], [false, true], "and now on the left");
@@ -151,7 +151,7 @@ test("nobody reads that it is live before that is known, and the first answer is
   await until(async () => asked === 2, "one more question to the server");
   first.resolve();
   await state.getByText(/^Version \d is off the phones$/).waitFor();
-  assert.equal(await tabs(page).count(), 7);
+  assert.equal(await tabs(page).count(), 9);
 });
 
 test("a form that a phone has brought back after a backup is not called new", async () => {
@@ -265,7 +265,7 @@ test("a change that the server refuses is taken back, and a form that is not the
   await page.goto(here.url + "/edit/nothing");
   await page.getByText(/There is no form, result screen or look with this name/).waitFor();
   await tabs(page).first().waitFor(); // they come with an answer of their own
-  assert.equal(await tabs(page).count(), 7, "all others are still one tap away");
+  assert.equal(await tabs(page).count(), 9, "all others are still one tap away");
 });
 
 test("two admins work on one form at the same time, and each sees what the other one does", async () => {

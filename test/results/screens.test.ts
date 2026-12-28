@@ -24,14 +24,14 @@ test("Results opens the first screen about all teams, the others are tabs with a
   const { page, end } = await begin(here);
   await press(page, "Results");
   await title(page, "Teams");
-  assert.deepEqual([await isAt(page), await lines(page, ".tabs button")], [["Teams", "Results"], ["Teams", "Event board"]]);
+  assert.deepEqual([await isAt(page), await lines(page, ".tabs button")], [["Teams", "Results"], ["Teams", "Event board", "Picklist", "Match planner"]]);
   await press(page, "Event board");
   await title(page, "Event board");
   assert.deepEqual(await isAt(page), ["Event board", "Results"]);
   assert.deepEqual([new URL(page.url()).pathname, await page.title()], ["/results/board", "Event board, CIS Scouting"]);
   await page.goBack();
   await title(page, "Teams");
-  for (const [slug, wanted] of [["teams", "Teams"], ["board", "Event board"], ["nothing", "Teams"], ["team", "Teams"]] as const) {
+  for (const [slug, wanted] of [["teams", "Teams"], ["board", "Event board"], ["picklist", "Picklist"], ["planner", "Match planner"], ["nothing", "Teams"], ["team", "Teams"]] as const) {
     await open(page, here.url + "/results/" + slug);
     await title(page, wanted);
   }
@@ -118,7 +118,7 @@ test("while there is nothing to see, one sentence says why and what to do", asyn
     await open(page, here.url + "/results/board");
     await until(page, AGE, ["Practice event. " + first]);
   });
-  for (const slug of ["teams", "board", "team"]) await putAway(here, slug);
+  for (const slug of ["teams", "board", "picklist", "planner", "team"]) await putAway(here, slug);
   await lookAtServer(page);
   await says("/results", "There is no result screen yet. An admin can add one.");
   await end();
@@ -207,6 +207,8 @@ test("whoever comes back from a team finds the screen as it was: scrolled, sorte
 const TILES: Record<string, string[]> = {
   "Teams": ["All teams"],
   "Event board": ["Reports by match", "Not in yet", "Take these to a signal", "Teleop cycles", "Latest comments"],
+  "Picklist": ["Picklist"],
+  "Match planner": ["Match planner"],
   "Team 9974, Team page": [
     "Team 9974", "Teleop cycles", "Auto cycles", "Teleop cycles by match", "Driver rank", "Broke down?",
     "What scouts wrote", "Everything else", "Photos",
@@ -215,7 +217,7 @@ const TILES: Record<string, string[]> = {
 test("a screen reader finds one title on every result screen, titles in the table, and a name on all that can be pressed", async () => {
   await here.fresh();
   const admin = await here.admin();
-  for (const [slug, title] of [["", "Teams"], ["board", "Event board"], ["team/9974", "Team 9974, Team page"]] as const) {
+  for (const [slug, title] of [["", "Teams"], ["board", "Event board"], ["picklist", "Picklist"], ["planner", "Match planner"], ["team/9974", "Team 9974, Team page"]] as const) {
     await open(admin, here.url + "/results/" + slug);
     await admin.locator("[data-question]").first().waitFor();
     const spoken = await spokenOn(admin), titles = spoken.filter(({ role, states }) => role === "heading" && states.level === 1);
@@ -237,7 +239,7 @@ test("with letters twice as large everything is still inside the screen, in ever
   const admin = await here.admin(), faults: string[] = [];
   for (const [name, look] of Object.entries(looks)) {
     await publishNow(here, "look", () => look);
-    for (const address of ["/results", "/results/board", "/results/team/9974"]) {
+    for (const address of ["/results", "/results/board", "/results/picklist", "/results/planner", "/results/team/9974"]) {
       await open(admin, here.url + address);
       await admin.locator("[data-question]").first().waitFor();
       for (const width of [320, 390]) {

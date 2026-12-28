@@ -30,16 +30,15 @@ export const DAYS: Record<string, string[]> = {
     "Open the app with signal on every device, and tap *Update now* when it is there. Under [My reports], *Ready for no signal* has a "
       + "check for everything but the schedule. Only iPhones and iPads need the app on the home screen.",
     "Set the automatic lock of every device to five minutes or more, so that no screen goes dark during a match.",
-    "Write into [Setup, Scouts] who watches which robot, and every phone opens on its robot. Results do not tell scouts who has written a "
-      + "report. That is a courtesy and no secret, because every phone has this plan.",
-    "Print blank sheets in [Setup, Forms and screens], in case devices fail. Pack them with pens, chargers and power banks.",
+    "Write into [Setup, Scouts] who watches which robot, and set *Our team number* so *Match planner* follows your team, see Before alliances are picked.",
+    "Pack chargers and power banks for every device.",
     "Your own Wi-Fi or hotspot is against the rules at an event. A cable that gives a tablet the signal of a phone is not (rules of 2026).",
   ],
   "In the morning": [
     "The schedule comes half an hour before the first match at the latest, and not always on the day before. The server looks for it every "
       + "five minutes. *Refresh now* in [Setup, Event] looks at once, and *Change by hand* takes one that you paste or type.",
     "Then take each device without mobile data to a signal, until it shows the first match. [Setup, Phones and admins] says which lack it.",
-    "No time for that? Scouts tap *Different match or robot* and type match and team, or they write on the blank sheets.",
+    "No time for that? Scouts tap *Different match or robot* and type match and team.",
     "Compare some matches with the printed schedule. Does every phone show the right robot?",
   ],
   "During the day": [
@@ -59,7 +58,7 @@ export const DAYS: Record<string, string[]> = {
   "Before alliances are picked": [
     "Begin an hour before, because there may be only minutes between the last match and the first pick. Take every device to a signal "
       + "until it says *All sent*, and put right what the event board and the top of [Setup] name.",
-    "Under [Results], tap a title to sort the table of all teams, or a team to see its page. Teams with fewer than 3 matches stand last.",
+    "Under [Results], *Picklist* ranks teams from The Blue Alliance, Statbotics and scouting, and *Match planner* compares all six robots.",
     "Take a phone to the field. It has the results without signal too, and says how old they are. A laptop has no internet there.",
     "For a pick list of your own, save the *Files for a spreadsheet* in [Setup, Reports and tables].",
     "Do you scout the playoffs too? Their schedule comes after the picks. Take devices without mobile data to a signal for it once more.",
@@ -67,7 +66,7 @@ export const DAYS: Record<string, string[]> = {
   "In the evening": [
     "Open the app with signal on every device until it says *All sent*. If it says 1 not finished, finish that report under [My reports].",
     "[Setup, Phones and admins] says when every device was last seen. That should be this evening, with nothing waiting.",
-    "Correct the reports that need a look, and charge every device. Type in the sheets of the day, see The phones cannot be used at all.",
+    "Correct the reports that need a look, and charge every device.",
   ],
   "After the event": [
     "Wait for *All sent* on every device once more. Nobody has to delete anything: old reports go by themselves later.",
@@ -79,7 +78,7 @@ export const DAYS: Record<string, string[]> = {
     "Tap *Edit* in [Setup, Forms and screens], and then a question to change it. Every change is saved at once, but no scout sees it "
       + "before you tap *Publish*. *Try it* fills in the form without saving anything.",
     "Publish says what happens to saved answers, and reports on every version count. At an event, publish between two matches: phones with "
-      + "signal have the new version within five minutes. Sheets have to be printed again.",
+      + "signal have the new version within five minutes.",
     "*History* has every version. Go back to one, and publish it. *Take off the phones* puts away what nobody needs, and its reports stay.",
     "Result screens and the look change in the same way. On the page of a team, a new question stands under *Everything else* by itself.",
   ],
@@ -112,11 +111,10 @@ export const TROUBLE: Record<string, string> = {
       + "version, the words can stay for a while, and nobody has to do anything.",
   "The app looks broken on one phone": "Close it and open it again. Never delete the app or its data, or you delete what is not sent.",
   "A phone is lost or broken":
-    "What it has sent is safe, and the event board says what is missing. Remove it in [Setup, Phones and admins], and go on with another one "
-      + "or a sheet.",
-  "The phones cannot be used at all":
-    "Write on the printed sheets, on every sheet the name of its scout. Somebody types them in later, one scout after the other: "
-      + "*Change name* under [My reports], and then *Different match or robot* for each sheet. The counts can be typed on the last page. At "
+    "What it has sent is safe, and the event board says what is missing. Remove it in [Setup, Phones and admins], and go on with another one.",
+  "A phone cannot be used at all":
+    "Use another joined phone, or write notes and type them in later: "
+      + "*Change name* under [My reports], and then *Different match or robot* for each match. The counts can be typed on the last page. At "
       + "the end the phone gets the name of its own scout again.",
   "The server does not answer, or its disk is full":
     "Tell the person who looks after it. Phones go on without the server for the whole event. Nobody puts a backup back because something "

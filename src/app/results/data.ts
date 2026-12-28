@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import type { NewResults, Row } from "../../shared/api.ts";
 import { coverageOf, type Coverage } from "../../shared/coverage.ts";
 import { questionsIn, resultsFrom, type Results } from "../../shared/results.ts";
-import type { PageDoc } from "../../shared/types.ts";
+import type { EventAnalysis, PageDoc } from "../../shared/types.ts";
 import { aboutOf } from "../common/lookup.ts";
 import { sentenceOf } from "../common/said.ts";
 import { call, online } from "../phone/api.ts";
@@ -30,9 +30,49 @@ export const results = computed(() => {
 });
 const held = computed(() => kept.value?.held ?? []);
 export const phones = computed(() => kept.value?.phones ?? []);
+/** External TBA + Statbotics analysis inputs for the active event, cached offline alongside rows. */
+export const analysis = computed<EventAnalysis | null>(() => kept.value?.analysis ?? null);
 /** The time of the last answer. null: this phone has never got any results of this event. */
 export const askedAt = computed(() => kept.value?.at ?? null);
 export const trouble = ref(""); // why there is nothing newer
+
+/* ---------- picked teams (alliance selection cross-off, persisted per event in IndexedDB) ---------- */
+
+const pickedList = ref<string[]>([]);
+export const pickedTeams = computed(() => new Set(pickedList.value));
+
+function pickedKey(): string {
+  return "picked:" + (bundle.value?.event?.key ?? "none");
+}
+
+function loadPicked(): void {
+  const key = pickedKey();
+  void read(d => d.get<string[]>("kv", key)).then(saved => {
+    if (pickedKey() === key) pickedList.value = Array.isArray(saved) ? saved.filter(x => typeof x === "string") : [];
+  }, () => {
+    if (pickedKey() === key) pickedList.value = [];
+  });
+}
+
+export function togglePicked(team: string): void {
+  const next = new Set(pickedList.value);
+  if (next.has(team)) next.delete(team);
+  else next.add(team);
+  const arr = [...next];
+  pickedList.value = arr;
+  void keepCopy(d => d.put("kv", pickedKey(), arr));
+}
+
+export function clearPicked(): void {
+  pickedList.value = [];
+  void keepCopy(d => d.put("kv", pickedKey(), []));
+}
+
+/** Admin action: immediately refreshes TBA COPR/OPR/prior + Statbotics EPA on the server, then pulls results. */
+export async function refreshAnalysisNow(): Promise<void> {
+  await call("POST", "/api/admin/analysis", {}, { patience: 75_000 });
+  await refreshResults();
+}
 
 /** In ms. The clock of a phone can be hours off, and it would say that old numbers are new. */
 export const serverTime = computed(() => phoneTime.value - (kept.value?.ahead ?? 0));
@@ -73,7 +113,13 @@ function show(next: Kept | null): void {
 let opened: Promise<void> | null = null;
 /** What this phone has from the last time. The first look at the server waits for it, and then asks only for what is new since. */
 const open = (): Promise<void> => (opened ??= read(d => d.get<Kept>("kv", "results"))
-  .then(found => { const good = fitting(found); if (good) show(good); }, () => {}));
+  .then(found => {
+    const good = fitting(found);
+    if (good) {
+      show(good);
+      if (good !== found) void keepCopy(d => d.put("kv", "results", good));
+    }
+  }, () => {}));
 
 let work: Promise<void> | null = null;
 let isWanted = false; // also while a look is under way, because its answer can lack what has come since
@@ -97,14 +143,18 @@ async function get(): Promise<void> {
   const nothing: Kept = { event: event.key, store, names: isAdmin.value, rows: [], upTo: 0, held: [], phones: [], at: null, ahead: 0 };
   const before = fitting(kept.value) ?? nothing;
   const path = "/api/results?event=" + encodeURIComponent(event.key) + "&after=" + before.upTo;
-  const { reply, at } = await call<NewResults>("GET", path, undefined, { patience: waits.bundle });
+  const headers = before.analysis ? { "x-analysis-at": before.analysis.updatedAt } : undefined;
+  const { reply, at } = await call<NewResults>("GET", path, undefined, { patience: waits.bundle, headers });
   if (fitting(before) !== before) return get(); // another event was chosen meanwhile, and these are the reports of the old one
   const ahead = at ? Date.now() - Date.parse(at) : before.ahead;
-  const next: Kept = { ...before, ...reply, rows: merge(before.rows, reply.rows), at, ahead };
+  const mergedAnalysis = reply.analysis ?? before.analysis;
+  const next: Kept = {
+    ...before, ...reply, ...(mergedAnalysis && { analysis: mergedAnalysis }), rows: merge(before.rows, reply.rows), at, ahead,
+  };
   show(next);
   trouble.value = "";
   // Hundreds of reports are not stored again for a newer time alone, only now and then, so that it is nearly right without signal too.
-  if (next.rows === before.rows && performance.now() - storedAt < waits.quiet) return;
+  if (next.rows === before.rows && next.analysis === before.analysis && performance.now() - storedAt < waits.quiet) return;
   storedAt = performance.now();
   void keepCopy(d => d.put("kv", "results", next)); // a full phone goes on with what it has shown, and asks for it again the next time
 }
@@ -122,10 +172,15 @@ function merge(before: Row[], fresh: Row[]): Row[] {
 
 /* ---------- when ---------- */
 
+watch(() => bundle.value?.event?.key, () => loadPicked(), { immediate: true });
 watch(() => [bundle.value?.event?.key, bundle.value?.store, isAdmin.value].join(), () => {
   const good = fitting(kept.value);
   if (good !== kept.value) show(good);
   if (good) void keepCopy(d => d.put("kv", "results", good));
+  else if (!isAdmin.value) void keepCopy(async d => {
+    const stored = await d.get<Kept>("kv", "results");
+    if (stored?.names) d.put("kv", "results", withoutNames(stored));
+  });
   void refreshResults();
 }, { immediate: true });
 // This phone has just sent something, or the signal is back.

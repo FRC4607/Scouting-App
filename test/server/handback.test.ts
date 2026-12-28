@@ -68,7 +68,7 @@ onBoth("a version of a form nobody knows any more brings its form back, without 
   const lost = await lostFrom(db, live, doc => { doc.title = "Match"; }, { design: "d_lost00000001", number: 1 });
   assert.deepEqual(await giveBack(scout, lost), receiptOf(lost));
   assert.deepEqual((await db.query("select slug, live from app.designs where id = 'd_lost00000001'"))[0], { slug: "match_2", live: null });
-  assert.equal((await scout.call<Bundle>("GET", "/api/bundle")).body.designs.length, 7);
+  assert.equal((await scout.call<Bundle>("GET", "/api/bundle")).body.designs.length, 9);
 });
 
 onBoth("a version that is not what it says is set aside with a receipt, so the phone stops sending it", async db => {
@@ -193,7 +193,7 @@ onBoth("a new server takes the reports of the one that is gone when both began w
   await scout.send(late);
   await updateViews(db);
   assert.deepEqual(await db.query("select auto_cycles as n, form_version as v from match_reports order by 1"), [{ n: 4, v: 1 }, { n: 6, v: 1 }]);
-  assert.equal((await db.query("select id from app.designs")).length, 7, "no second form is there now");
+  assert.equal((await db.query("select id from app.designs")).length, 9, "no second form is there now");
   const { versions } = (await boss.call<DesignFile>("GET", "/api/admin/designs/match")).body;
   assert.equal(versions.length, 1, "for a person it is the same version");
   assert.equal((await boss.call<Status>("GET", "/api/admin/status")).body.designs[0]!.versions, 1);

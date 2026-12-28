@@ -4,6 +4,7 @@
 import { computed, inject, ref, watch } from "vue";
 import { MOST_BIG } from "../../shared/check.ts";
 import { checkAnswers } from "../../shared/form.ts";
+import { madeUpAnalysis } from "../../shared/madeup.ts";
 import type { LookDoc } from "../../shared/types.ts";
 import { appName, look } from "../common/lookup.ts";
 import { focusOn } from "../common/work.ts";
@@ -12,7 +13,7 @@ import CountCheck from "../form/CountCheck.vue";
 import PageView from "../form/PageView.vue";
 import Undo from "../form/Undo.vue";
 import { matchForm } from "../phone/bundle.ts";
-import { coverageFrom } from "../results/data.ts";
+import { analysis as liveAnalysis, coverageFrom } from "../results/data.ts";
 import TeamHead from "../results/TeamHead.vue";
 import TilePage from "../results/TilePage.vue";
 import { Icon } from "../style/icons.ts";
@@ -35,6 +36,7 @@ const { form, pages, page, next, robot, answers, taps, untapped, answer, undo } 
 }, openPage, isTrying);
 const { screen, shown, isMadeUp, team, chosen } = useScreen(() => (doc.value!.kind === "page" ? doc.value : null), () => questions.value);
 const coverage = computed(() => coverageFrom(shown.value));
+const previewAnalysis = computed(() => (isMadeUp.value ? madeUpAnalysis(shown.value.event) : (liveAnalysis.value ?? madeUpAnalysis(shown.value.event))));
 const isEditing = computed(() => !isTrying && !made.value);
 
 const box = ref<HTMLElement>();
@@ -98,7 +100,7 @@ function letGo({ target }: Event): void {
             <template v-if="isEditing" #over="{ item }"><Handles :item="item" /></template>
           </PageView>
         </template>
-        <TilePage v-if="screen" :doc="screen" :results="shown" :coverage="coverage" :team="team">
+        <TilePage v-if="screen" :doc="screen" :results="shown" :coverage="coverage" :team="team" :analysis="previewAnalysis">
           <template #over="{ item }"><Handles :item="item" /></template>
         </TilePage>
         <template v-if="isEditing">
